@@ -8599,6 +8599,8 @@ body.p-lock { overflow: hidden; }
 .x-site .s-film .s-h2 { margin-inline: auto; }
 .x-site .s-film-frame { max-width: 960px; margin: 0 auto; border-radius: 18px; overflow: hidden; border: 1px solid var(--hair); box-shadow: 0 40px 80px -50px rgba(15,22,48,.45); background: var(--ink); aspect-ratio: 16 / 9; }
 .x-site .s-film-frame video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.x-site .s-film-credit { max-width: 960px; margin: 10px auto 0; text-align: center; font-size: 12px; color: var(--muted, #6b7280); }
+.x-site .s-film-credit a { color: inherit; text-decoration: underline; }
 
 /* hero shows the real demo screenshot only, no sample stats */
 .x-site .s-collage .s-fc { display: none; }
@@ -9973,7 +9975,8 @@ body.p-lock { overflow: hidden; }
   function film() {
     return '<section class="s-sec s-film" id="s-film" aria-label="Explainer video"><div class="s-w">' +
       '<div class="s-head s-center">' + pill('See it in 47 seconds') + '<h2 class="s-h2">What Bookingbooster does for your holiday let.</h2></div>' +
-      '<div class="s-film-frame"><video controls preload="none" playsinline poster="/media/explainer.jpg" src="/media/explainer.mp4" aria-label="Bookingbooster explainer video"></video></div>' +
+      '<div class="s-film-frame"><video controls preload="none" playsinline poster="/media/explainer.jpg" src="/media/explainer.mp4?v=pulsar" aria-label="Bookingbooster explainer video"></video></div>' +
+      '<p class="s-film-credit">Music: <a href="https://www.silvermansound.com/free-music/pulsar" target="_blank" rel="noopener">Pulsar</a> by Shane Ivers, silvermansound.com. Licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>' +
       '</div></section>';
   }
 
