@@ -158,7 +158,8 @@
   function film() {
     return '<section class="s-sec s-film" id="s-film" aria-label="Explainer video"><div class="s-w">' +
       '<div class="s-head s-center">' + pill('See it in 47 seconds') + '<h2 class="s-h2">What Bookingbooster does for your holiday let.</h2></div>' +
-      '<div class="s-film-frame"><video controls preload="none" playsinline poster="/media/explainer.jpg" src="/media/explainer.mp4" aria-label="Bookingbooster explainer video"></video></div>' +
+      '<div class="s-film-frame"><video controls preload="none" playsinline poster="/media/explainer.jpg" src="/media/explainer.mp4?v=pulsar" aria-label="Bookingbooster explainer video"></video></div>' +
+      '<p class="s-film-credit">Music: <a href="https://www.silvermansound.com/free-music/pulsar" target="_blank" rel="noopener">Pulsar</a> by Shane Ivers, silvermansound.com. Licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>' +
       '</div></section>';
   }
 
