@@ -748,3 +748,4 @@
 .ag .ag-rd-opt summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
 .ag .ag-rd-acts { margin-top: 12px; align-items: center; flex-wrap: wrap; }
 .ag .ag-rd-ask { margin-top: 12px; }
+.ag .ag-card > .a-card-h + .ag-note { margin: 0 0 12px; }

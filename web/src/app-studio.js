@@ -73,6 +73,12 @@
     ['Google and AI search', null, [['seoTitle', 'Google title', 'Up to 62 characters', 0, 62], ['seoDescription', 'Google description', 'Up to 160 characters', 1, 160]]],
   ];
 
+  // Before a first design: say what Site builder is for, and that it designs from the details in Website & SEO.
+  function intro(p) {
+    const c = BB.ready && BB.ready.check ? BB.ready.check(p) : null, early = c && !c.complete;
+    return '<div class="ag-banner ' + (early ? 'warn' : 'info') + ' sb-intro">' + I(early ? 'pen' : 'spark') + '<div><p><b>Optional.</b> Your home already has a ready-made site with the look you chose in Website & SEO. Site builder gives it a one-of-a-kind design instead, made from the same details and photos, and you can switch back any time.' +
+      (early ? ' <b>Fill in your home first (' + c.pct + '% done)</b>, so Claude has real photos and words to design with.' : '') + '</p></div><button class="btn sm" data-ag-nav="website">' + I('web') + (early ? 'Finish my details' : 'Open Website & SEO') + '</button></div>';
+  }
   function siteOf(pid) { return (((S().studio || {}).sites) || {})[pid] || null; }
   function busy(inst) {
     const n = inst.st.sb_step || 0;
@@ -190,7 +196,7 @@
   }
 
   V.builder = {
-    label: 'Site builder', group: 'Get found', icon: 'spark', order: 5,
+    label: 'Site builder', group: 'Get found', icon: 'spark', order: 12,
     render(inst) {
       const s = S(), st = inst.st, M = meta(inst);
       const p = s.properties.find(x => x.id === st.sb_pid) || s.properties[0];
@@ -216,6 +222,7 @@
           '<ul>' + M.principles.slice(0, 4).map(x => '<li>' + I('check') + esc(x.split('. ')[0]) + '</li>').join('') + '</ul></div></div>';
       return '<div class="ag sb">' + vh('Site builder', 'Claude designs a premium, direct-booking website for each home. Every page follows a tested design system, so it never looks like a template or like AI.', acts) + tabsH +
         (pubd && !dirty ? '<div class="ag-banner good">' + I('check') + '<p>Live on <b class="mono">' + esc(p.domain || '') + '</b> since ' + ago(site.publishedAt) + '. Search engines see the same structured data as before.</p></div>' : '') +
+        (sp ? '' : intro(p)) +
         '<div class="sb-cols">' + left + right + '</div></div>';
     },
     after: previewAfter,
