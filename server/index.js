@@ -1141,8 +1141,13 @@ async function adminPage(req, res, note, section, err) {
       '<div class="adm-two">' + field('join_url', st.join_url, 'https://meet.google.com/…', '', 'Joining link') + field('replay_url', st.replay_url, 'https://…', '', 'Replay link (sent after the session)') + '</div>' +
       '<div class="adm-two">' + field('meeting_url', st.meeting_url, 'https://meet.google.com/…', '', 'Walkthrough call joining link') + field('book_call_url', st.book_call_url, 'https://…/book-call', '', 'Page where people book a walkthrough') + '</div>' +
       field('sample_report_url', st.sample_report_url, 'https://…/sample-report', '', 'Sample audit report page') + '<div class="row"><button class="btn primary">Save</button></div></form>');
+    const hub = effects.channex.pub(), gf = googleVr.feedUrl();
+    const ch = A.card('Channel connections', hub.live ? 'All channels is on' : hub.ready ? 'Waiting for ' + Math.max(0, hub.need - hub.paying) + ' more paying hosts' : 'Channel key not added yet',
+      '<p class="adm-help" style="margin:0 0 10px">All channels: ' + (hub.ready ? 'the channel key is set. ' + hub.paying + ' of ' + hub.need + ' paying hosts needed before hosts see it.' : 'add the secret CHANNEX_API_KEY in the live settings to switch it on.') + '</p>' +
+      '<p class="adm-help" style="margin:0 0 6px">Google Vacation Rentals feed (give these to Google after approval):</p>' +
+      '<p style="margin:0 0 4px;word-break:break-all"><code>' + E(gf) + '</code></p><p style="margin:0;word-break:break-all"><code>' + E(gf.replace(/listings\.zip$/, 'pos.xml')) + '</code></p>');
     const bk = A.card('Backups', backup.list().length + ' kept', '<p class="adm-help" style="margin:0 0 12px">' + backup.list().length + ' daily database backups kept on the server.</p><a class="btn sm" href="/admin/backup">' + A.icon('down') + 'Download the latest</a>');
-    return shell({ title: 'Settings', heading: 'Stripe, links and backups', active: 'settings', sub: 'Payments, the links the lead emails use, and backups.', body: '<div class="adm-cols"><div class="adm-stack">' + stripeCard + bk + '</div>' + links + '</div>' });
+    return shell({ title: 'Settings', heading: 'Stripe, links and backups', active: 'settings', sub: 'Payments, the links the lead emails use, and backups.', body: '<div class="adm-cols"><div class="adm-stack">' + stripeCard + ch + bk + '</div>' + links + '</div>' });
   }
   // overview
   const since = Date.now() - 30 * 864e5;

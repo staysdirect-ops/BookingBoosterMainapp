@@ -203,3 +203,17 @@ test('hosts never see the Channex name: not in the app, the styles or the errors
   assert.ok(!/error = 'Channex/.test(src), 'errors shown to hosts do not name Channex');
   assert.ok(!/email: s\.account\.email/.test(src), 'the host email is never given to Channex, so it cannot email them');
 });
+
+test('the team settings page shows the channel key status and the Google feed links', async () => {
+  const t2 = await require('./harness')({ ADMIN_EMAILS: 'host@example.co.uk' });
+  try {
+    await t2.signup();
+    const r = await t2.call('/admin/settings');
+    assert.equal(r.status, 200);
+    const html = String(r.body);
+    assert.match(html, /Channel connections/);
+    assert.match(html, /CHANNEX_API_KEY/);
+    const m = html.match(/\/feeds\/google-vr\/([a-f0-9]{24})\/listings\.zip/); assert.ok(m, 'feed link shown');
+    assert.equal((await t2.call('/feeds/google-vr/' + m[1] + '/pos.xml')).status, 200, 'the shown link works');
+  } finally { t2.stop(); }
+});
