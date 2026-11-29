@@ -69,7 +69,7 @@ function jsonLd(base, co) {
       hasOfferCatalog: { '@type': 'OfferCatalog', name: 'Bookingbooster pricing', itemListElement: [
         offer('Monthly plan', PRICE.month, 'MON', { description: 'No setup fee. Everything included for up to ' + PRICE.homes + ' homes. No commission. Cancel anytime.' }),
         offer('Yearly plan', PRICE.year, 'ANN', { description: 'The same plan paid yearly: two months free. No setup fee.' }),
-        offer('All channels add-on', PRICE.addon, 'MON', { description: 'Lists your homes on Airbnb, Booking.com, Vrbo, Expedia and 70+ more sites, with open dates kept in step everywhere.' }),
+        offer('All channels add-on', PRICE.addon, 'MON', { description: 'Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync, with open dates kept in step everywhere.' }),
         offer('All channels add-on with price sync', PRICE.allChannels, 'MON', { description: 'Everything in the All channels add-on, plus nightly prices and minimum stays sent to every site.' }),
       ] } },
     { '@type': 'FAQPage', '@id': url + '#faq', mainEntity: allFaq().map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
@@ -96,7 +96,7 @@ function content(base, co) {
     '<h2>Everything a host needs to go direct</h2>' + FEATURES.map(([h, p]) => '<h3>' + esc(h) + '</h3><p>' + esc(p) + '</p>').join('') +
     '<h2>How it works</h2><ol>' + STEPS.map(([h, p]) => '<li><strong>' + esc(h) + '.</strong> ' + esc(p) + '</li>').join('') + '</ol>' +
     '<h2>Pricing</h2><p>One plan, done for you. £' + PRICE.month + ' a month, with no setup fee. No commission on bookings. Cancel anytime. Prices include VAT. Covers up to ' + PRICE.homes + ' homes.</p>' +
-    li(INCLUDED) + '<p>Optional All channels add-on, to list your homes on Airbnb, Booking.com, Vrbo and 70+ more sites from one calendar: £' + PRICE.addon + ' a month, or £' + PRICE.allChannels + ' with price sync.</p>' +
+    li(INCLUDED) + '<p>Optional All channels add-on, to keep your existing Airbnb, Booking.com, Vrbo and 70+ other listings on one calendar: £' + PRICE.addon + ' a month, or £' + PRICE.allChannels + ' with price sync.</p>' +
     '<h2>Questions hosts ask</h2>' + allFaq().map(([q, a]) => '<h3>' + esc(q) + '</h3><p>' + esc(a) + '</p>').join('') +
     '<p>Something else? Email <a href="mailto:' + esc(co.support) + '">' + esc(co.support) + '</a>.</p>' +
     '<p><a href="/direct-booking-website">Direct booking websites</a> · <a href="/ai-search-for-holiday-lets">Getting found in AI search</a> · <a href="/seo-for-holiday-lets">SEO, AEO and GEO explained</a> · <a href="/holiday-let-seo-checklist">Holiday let SEO checklist</a> · <a href="/guides">Free guides</a> · <a href="/help">Help</a> · <a href="/partners">Partner programme</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>' +

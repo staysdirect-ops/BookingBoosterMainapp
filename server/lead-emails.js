@@ -98,7 +98,7 @@ module.exports = function (t) {
           subject: 'Do I have to leave Airbnb?', preview: 'No. Here is how hosts use both.',
           body: () => ['The question we hear most in our DMs: ‘Do I have to leave Airbnb?’',
             'No. Platforms are good at finding first-time guests. Keep them for that. The aim is to make the second booking, and the Google search, come to you direct.',
-            'If you want to stay on the platforms too, the optional All channels add-on (from £15 a month) lists your homes on Airbnb, Booking.com, Vrbo and more from one calendar, so you never double book.'],
+            'If you want to stay on the platforms too, the optional All channels add-on (from £15 a month) keeps your existing Airbnb, Booking.com, Vrbo and other listings on one calendar, so you never double book.'],
           cta: () => ({ label: 'See how Growth works', href: t.app('/pricing') }) },
         { key: 'G4', when: c => (c.v.consent === 'yes' ? t.dayAt(c.start, 8) : false),
           subject: 'Your direct booking site, set up for you', preview: 'Growth: £197 a month, no setup fee, cancel anytime.',
