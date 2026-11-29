@@ -774,7 +774,7 @@ async function route(req, res) {
     const co = publicCompany();
     return send(res, 200, pages.page({ title: p === '/start' ? 'Start your booking site · Bookingbooster' : mkt.TITLE, description: mkt.DESCRIPTION,
       head: mkt.head(cfg.baseUrl, p) + (p === '/' ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : '') + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : '') + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : '') : ''), content: p === '/' ? mkt.content(cfg.baseUrl, co) : '',
-      boot: { mode: 'marketing', state: marketing(), opts: Object.assign({ view }, pre), company: co, signupUrl: '/api/signup', dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', payFirst: stripe.enabled, loggedIn: !!await me(req) } }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' });
+      boot: { mode: 'marketing', state: marketing(), opts: Object.assign({ view }, pre), company: co, signupUrl: '/api/signup', hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', payFirst: stripe.enabled, loggedIn: !!await me(req) } }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' });
   }
   if (m === 'GET' && Object.hasOwn(answers.PAGES, p)) { const a = answers.render(cfg.baseUrl, p); return send(res, 200, pages.plain({ title: a.title, head: a.head, body: a.body, wide: 'read', index: true }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' }); }
   if (p === '/robots.txt') return send(res, 200, seo.robots(cfg.baseUrl + '/sitemap.xml'), 'text/plain; charset=utf-8');
@@ -896,7 +896,7 @@ async function route(req, res) {
     if (p === '/app/setup' && m === 'GET') {
       if (!await needsSetup(req, w)) return redirect(res, '/app');
       return send(res, 200, pages.page({ title: 'Set up your site · Bookingbooster', robots: 'noindex',
-        boot: { mode: 'marketing', setup: true, setupUrl: '/api/setup', state: marketing(), opts: { view: 'onboard' }, company: publicCompany(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', loggedIn: true } }), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
+        boot: { mode: 'marketing', setup: true, setupUrl: '/api/setup', hub: effects.channex.pub(), state: marketing(), opts: { view: 'onboard' }, company: publicCompany(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', loggedIn: true } }), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
     }
     if (p === '/api/setup' && m === 'POST') return await setupHome(req, res, w);
     if ((p === '/app' || p === '/app/phone') && await needsSetup(req, w)) return redirect(res, '/app/setup');

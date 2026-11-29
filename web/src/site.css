@@ -682,3 +682,6 @@
 .x-site .s-own-next span { color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
 .x-site .s-own-next span span { color: var(--fg); }
 @media (max-width: 560px) { .x-site .s-own-r { grid-template-columns: 52px minmax(0, 1fr); } .x-site .s-own-r > span:last-child { grid-column: 1 / -1; } .x-site .s-own-th > span:last-child { display: none; } }
+/* sign-up account fields: two per row so labels and hints are not cut off */
+.x-site .s-acct .s-grid2, .s-acct .s-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 560px) { .x-site .s-acct .s-grid2, .s-acct .s-grid2 { grid-template-columns: minmax(0, 1fr); } }

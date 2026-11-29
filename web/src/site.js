@@ -16,12 +16,14 @@
   const ADDON = { name: 'All channels add-on', price: 15, all: 29 };
   // What the add-on adds a month: £15 for dates on every site, £29 with prices and minimum stays too (instead, not on top).
   const addonP = ob => ob.addon ? (ob.allCh ? ADDON.all : ADDON.price) : 0;
+  const hubWait = () => !!(BB.BOOT && BB.BOOT.mode === 'marketing' && BB.BOOT.hub && BB.BOOT.hub.need && !BB.BOOT.hub.live);
   function addonCard(ob, u) {
     const opt = (v, t, price, d) => '<button type="button" class="s-allch' + (ob.addon && !!ob.allCh === (v === 'prices') ? ' on' : '') + '" data-act="allch" data-v="' + v + '" aria-pressed="' + (ob.addon && !!ob.allCh === (v === 'prices')) + '"><b>' + t + ' <em>£' + price + '/mo</em></b><small>' + d + '</small></button>';
     return '<div class="s-conn s-conn-addon' + (ob.addon ? ' on' : '') + '"><div class="s-conn-top"><span class="s-conn-ic">' + icon('sync') + '</span><span class="s-conn-t"><b>' + ADDON.name + '<span class="s-need">Optional · from £' + ADDON.price + ' a month</span></b><em>Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync. A booking anywhere closes the dates everywhere, and every booking lands in your console. No channel manager to pay for.</em></span>' +
       '<button type="button" class="switch" role="switch" id="s-addon-' + u + '" data-act="addon" aria-checked="' + !!ob.addon + '" aria-label="' + ADDON.name + '"></button></div>' +
       (ob.addon ? '<div class="s-allchs">' + opt('dates', 'Dates on every site', ADDON.price, 'Open dates kept in step everywhere, plus calendar links.') + opt('prices', 'Dates and prices', ADDON.all, 'Also sends your prices and minimum stays to every site.') + '</div>' +
-        '<p class="s-addon-note">' + icon('check') + 'Added for £' + addonP(ob) + ' a month. Your homes are set up for every site automatically; you link Airbnb, Booking.com or Vrbo in your console.</p>' : '') + '</div>';
+        '<p class="s-addon-note">' + icon('check') + 'Added for £' + addonP(ob) + ' a month. After sign-up you link your existing Airbnb, Booking.com or Vrbo listings in your console, under Connections.</p>' +
+        (hubWait() ? '<p class="s-addon-note">' + icon('sync') + 'All channels switches on for everyone once ' + BB.BOOT.hub.need + ' hosts have joined. Until then calendar links keep your dates in step, included in the price.</p>' : '') : '') + '</div>';
   }
   const plan = id => PLANS.find(p => p.id === id) || PLANS[0];
   const perMonth = (p, annual) => annual ? Math.round(p.price * 10 / 12) : p.price;
@@ -150,7 +152,7 @@
   }
 
   function logos() {
-    const names = ['Stripe', 'Apple Pay', 'Google Pay', 'Nuki', 'Yale', 'Google Business Profile', 'Google Search Console', 'Email', 'Text messages'];
+    const names = ['Stripe', 'Apple Pay', 'Google Pay', 'Nuki', 'Google Business Profile', 'Google Search Console', 'Email', 'Text messages'];
     return '<section class="s-logos" aria-label="Tools we run for you"><div class="s-w"><p class="eyebrow">Runs on tools you can trust</p><ul>' +
       names.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div></section>';
   }
@@ -181,7 +183,7 @@
     const G = [
       { t: 't-yellow', pill: 'Guest app', h: 'Your house guide in <span class="s-hl">every guest’s pocket.</span>',
         p: 'No download. Guests open it from their booking email, check in online in about three minutes, and the door code arrives on its own when they are done.',
-        pts: ['ID check, rental agreement and deposit hold', 'Door codes for Nuki and Yale smart locks', 'House guide, local tips and messages in one place'],
+        pts: ['ID check, rental agreement and deposit hold', 'Door codes for Nuki smart locks', 'House guide, local tips and messages in one place'],
         alt: 'The guest app on two phones: the trip page and messages',
         vis: phoneF('phone-guest', 's-fv-p1') + phoneF('phone-inbox', 's-fv-p2') + ncard('Check-in done', 'Door code sent', 'key', 's-fv-nc'),
         cta: ['Open the guest app', go('guest', { bookingId: (BB.q.upcoming()[0] || {}).id })] },
@@ -441,7 +443,7 @@
   const LAUNCH = ['Publishing your site', 'Writing 6 local SEO pages', 'Adding AI-ready answers', 'Setting up guest check-in', 'Starting your guest list'];
   const CONNECT = [
     ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay, and hold deposits. Payouts go to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
-    ['lock', 'lock', 'Smart lock', 'Recommended', 'Nuki, Yale or Ultion. A unique door code for every stay, sent when check-in is done.', ['Create and remove door codes', 'Read lock battery and status']],
+    ['lock', 'lock', 'Smart lock', 'Recommended', 'Nuki smart locks. A unique door code for every stay, sent when check-in is done. Add it from your console any time.', ['Create and remove door codes', 'Read lock battery and status']],
   ];
 
   function newOb(planId) {
@@ -598,7 +600,7 @@
       ['Home', d.name ? esc(d.name) + (d.area ? '<em>' + esc(d.area) + '</em>' : '') : null, ob.step > 2],
       ['Look', ob.step > 3 || ob.step === 3 ? THEMES[ob.theme].label + ' theme' : null, ob.step > 3],
       ['Domain', ob.domain ? esc(ob.domain) : null, ob.step > 4],
-      ['Connected', ob.step >= 5 ? (conns.length ? conns.join(', ') : 'Nothing yet') + (ob.addon ? '<em>+ All channels add-on</em>' : '') : null, ob.step > 5],
+      ['Connected', ob.step >= 5 ? (REAL() ? 'Stripe, first thing in your console' : conns.length ? conns.join(', ') : 'Nothing yet') + (ob.addon ? '<em>+ All channels add-on</em>' : '') : null, ob.step > 5],
       ['Plan', ob.step >= 6 ? p.name + ' · £' + (perMonth(p, ob.annual) + addonP(ob)) + '/mo' + (ob.annual ? '<em>billed yearly</em>' : '') : null, ob.step > 6],
     ].filter(r => !SETUP() || (r[0] !== 'Connected' && r[0] !== 'Plan'));
     return '<aside class="s-rail" aria-label="Your setup so far"><p class="eyebrow">Your site so far</p>' +
@@ -657,6 +659,13 @@
           '<form data-form="next" class="s-ob-form">' + navRow(ob.domain ? 'Use ' + ob.domain : 'Choose a domain', !ob.domain) + '</form>';
       }
       case 5: {
+        // A real sign-up cannot connect Stripe or a lock yet (that needs the account), so say plainly when it happens
+        // instead of a pretend "Connect" that the console then contradicts.
+        if (REAL()) return '<h1 class="s-ob-h">Payments, door codes and other sites.</h1><p class="s-ob-sub">Here is what you connect after sign-up, from your console. Nothing to do on this step except choose any add-on.</p>' +
+          '<div class="s-conns">' + CONNECT.map(([k, ic, name, need, desc]) => '<div class="s-conn"><div class="s-conn-top"><span class="s-conn-ic">' + icon(ic) + '</span><span class="s-conn-t"><b>' + name + '<span class="s-need ' + (k === 'stripe' ? 'req' : '') + '">' + (k === 'stripe' ? 'Needed' : 'Optional') + '</span></b><em>' + desc + '</em></span>' + BB.pill(k === 'stripe' ? 'info' : 'muted', k === 'stripe' ? 'First step in your console' : 'Any time') + '</div>' +
+            (k === 'stripe' ? '<p class="s-fine">Your console opens with this as step 1. It takes about 5 minutes with your UK bank details. Until then your site takes booking requests.</p>' : '') + '</div>').join('') +
+          addonCard(ob, u) + '</div>' +
+          '<form data-form="next" class="s-ob-form">' + navRow('Continue') + '</form>';
         const ready = ob.conn.stripe === 'on';
         return '<h1 class="s-ob-h">Connect payments and keys.</h1><p class="s-ob-sub">So guests can pay you directly and door codes send themselves. Each one takes a few seconds.</p>' +
           '<div class="s-conns">' + CONNECT.map(([k, ic, name, need, desc, perms]) => {
@@ -691,7 +700,7 @@
             '<div><dt>Home</dt><dd><b>' + esc(d.name) + '</b><span>' + esc(d.area) + ' · ' + $(+d.nightly) + ' a night · sleeps ' + esc(d.sleeps) + ' · ' + esc(d.bedrooms) + ' bedrooms · ' + (d.pets ? 'pets welcome' : 'no pets') + '</span></dd><button class="btn sm ghost" data-goto="2">Edit</button></div>' +
             '<div><dt>Look</dt><dd><b>' + THEMES[ob.theme].label + '</b><span>' + THEMES[ob.theme].note + '</span></dd><button class="btn sm ghost" data-goto="3">Edit</button></div>' +
             '<div><dt>Domain</dt><dd><b>' + esc(ob.domain) + '</b><span>' + (ob.dMode === 'own' ? 'Your own domain. Add the DNS records after launch, your free address works until then' : /bookingbooster\.site$/.test(ob.domain) ? 'Free address' : buying(ob) ? 'We register it in your name once your first payment goes through. ' + domainNote() : 'Included free for the first year') + '</span></dd><button class="btn sm ghost" data-goto="4">Edit</button></div>' +
-            (SETUP() ? '' : '<div><dt>Connected</dt><dd><b>' + (on.length ? on.map(c => c[2]).join(', ') : 'Nothing yet') + '</b><span>' + (ob.addon ? 'Plus the All channels add-on' : on.length < 2 ? 'Add a smart lock from your console any time' : 'Payments and door codes are ready') + '</span></dd><button class="btn sm ghost" data-goto="5">Edit</button></div>' +
+            (SETUP() ? '' : '<div><dt>Connected</dt><dd><b>' + (REAL() ? 'Stripe payments, after sign-up' : on.length ? on.map(c => c[2]).join(', ') : 'Nothing yet') + '</b><span>' + (REAL() ? 'Your console opens with it as step 1' + (ob.addon ? '. Plus the All channels add-on' : '') : ob.addon ? 'Plus the All channels add-on' : on.length < 2 ? 'Add a smart lock from your console any time' : 'Payments and door codes are ready') + '</span></dd><button class="btn sm ghost" data-goto="5">Edit</button></div>' +
             '<div><dt>Plan</dt><dd><b>' + p.name + (ob.addon ? ' + add-on' : '') + ' · £' + total + ' a month</b><span>' + (ob.annual ? 'Plan billed ' + $(p.price * 10) + ' a year' : 'Billed monthly') + ', inc. VAT. No setup fee</span></dd><button class="btn sm ghost" data-goto="6">Edit</button></div>') +
           '</dl>' +
           '<form data-form="launch" class="s-ob-form" novalidate>' + (SETUP() ? (buying(ob) || ob.acctErr ? '<div class="s-acct">' + (buying(ob) ? regFields(inst) : '') + (ob.acctErr ? '<p class="s-err" role="alert">' + esc(ob.acctErr) + '</p>' : '') + '</div>' : '') : REAL() ? acctFields(inst) : '') + '<div class="s-ob-nav"><button type="button" class="btn ghost lg" data-act="back">' + icon('back') + 'Back</button><button class="btn primary lg s-glow" type="submit">' + icon('bolt') + (PAYFIRST() ? 'Continue to payment' : 'Launch my site') + '</button></div></form>';
@@ -890,7 +899,7 @@
         if (kind === 'own') { const h = cleanOwn(ob.own), e = ownProblem(h); ob.ownErr = e; ob.domain = e ? '' : h; if (!e) ob.own = h; inst.render(); return; }
         if (kind === 'next') {
           if (ob.step === 4 && !ob.domain) return;
-          if (ob.step === 5 && ob.conn.stripe !== 'on') return;
+          if (ob.step === 5 && ob.conn.stripe !== 'on' && !REAL()) return;
           ob.step = nextStep(ob.step); if (ob.step === 4 && !ob.dRes && ob.dMode !== 'own') { ob.dq = ob.dq || slug(ob.d.name) + '.co.uk'; inst.render(); checkDomain(inst); } else inst.render();
           scrollTopOb(); return;
         }
