@@ -461,7 +461,7 @@
     const g = (BB.BOOT && BB.BOOT.hub) || null, waiting = s.live && (!g || !g.live);
     if (!i.connected) {
       if (s.account.hideHub) return '';
-      return '<div class="a-s12"><section class="a-card a-hub"><div class="a-hub-t"><span class="eyebrow">Add-on</span><h3>List your homes on every booking site, from here</h3><p>Airbnb, Booking.com, Vrbo, Expedia and 70+ more, all fed from your one calendar. A booking anywhere closes the dates everywhere, a price change here updates every site, and every booking lands in this console. From £' + BB.ALL_CHANNELS.addon + ' a month, with no channel manager to pay for.</p></div>' +
+      return '<div class="a-s12"><section class="a-card a-hub"><div class="a-hub-t"><span class="eyebrow">Add-on</span><h3>Keep every booking site in sync, from here</h3><p>Airbnb, Booking.com, Vrbo, Expedia and 70+ more, all fed from your one calendar. A booking anywhere closes the dates everywhere, a price change here updates every site, and every booking lands in this console. From £' + BB.ALL_CHANNELS.addon + ' a month, with no channel manager to pay for.</p></div>' +
         '<ul class="a-hub-p"><li>' + ic('check') + 'No double bookings</li><li>' + ic('check') + 'One price list everywhere</li><li>' + ic('check') + 'Every booking in one place</li></ul>' +
         '<div class="a-hub-a"><button class="btn primary sm" data-a="nav" data-view="connections">See All channels' + ic('arrow') + '</button><button class="btn ghost sm" data-hidehub>Not now</button></div></section></div>';
     }
@@ -470,7 +470,7 @@
     const live = Object.values(i.map || {}).filter(m => m && m.rate).length;
     const sub = waiting ? 'Switching on soon' + (g && g.need ? ' · ' + Math.min(g.paying, g.need) + ' of ' + g.need + ' hosts' : '') : i.error ? 'Needs a look' : plural(live, 'home') + ' listed';
     return '<div class="a-s12"><section class="a-card a-hub on"><div class="a-hub-t"><span class="eyebrow">All channels · ' + (s.account.tier === 'all' ? 'dates and prices' : 'dates') + '</span><h3>' + (waiting ? 'You are on the list for All channels' : 'Your homes are in step on every site') + '</h3><p>' +
-      (waiting ? 'Your homes are listed automatically the moment it switches on. Calendar links keep you covered until then.' : i.error ? esc(i.error) : (i.lastSync ? 'Last sent ' + esc(BB.ago(i.lastSync)) + '. ' : '') + (sites.length ? 'Bookings from ' + esc(sites.join(', ')) + ' land here by themselves.' : 'Connect Airbnb, Booking.com or Vrbo to each home and their bookings land here by themselves.')) + '</p></div>' +
+      (waiting ? 'Your listings are linked automatically the moment it switches on. Calendar links keep you covered until then.' : i.error ? esc(i.error) : (i.lastSync ? 'Last sent ' + esc(BB.ago(i.lastSync)) + '. ' : '') + (sites.length ? 'Bookings from ' + esc(sites.join(', ')) + ' land here by themselves.' : 'Connect Airbnb, Booking.com or Vrbo to each home and their bookings land here by themselves.')) + '</p></div>' +
       '<div class="a-minis"><div><span>Status</span><b>' + esc(sub) + '</b></div><div><span>Coming up from other sites</span><b class="num">' + fut.length + '</b></div><div><span>Sites with bookings</span><b class="num">' + sites.length + '</b></div></div>' +
       '<div class="a-hub-a"><button class="btn sm" data-a="nav" data-view="connections">' + (waiting ? 'See details' : 'Connect sites') + ic('arrow') + '</button></div></section></div>';
   }

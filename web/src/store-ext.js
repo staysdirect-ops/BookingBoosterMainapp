@@ -459,7 +459,7 @@
   // All channels: one connection that lists every home on Airbnb, Booking.com, Vrbo, Expedia and 70+ more,
   // keeps open dates (and, on the All channels plan, prices and minimum stays) in step everywhere, and brings their
   // bookings back here. Bookingbooster runs the connection, so the host never needs an account of their own.
-  BB.SYNC_EXTRA.push({ id: 'hub', name: 'All channels', group: 'Add-ons', addon: true, hub: true, connected: false, detail: 'List your homes on Airbnb, Booking.com, Vrbo, Expedia and 70+ more sites from one place. Dates, and on the All channels plan prices, stay in step everywhere, and every booking lands here.', lastSync: null });
+  BB.SYNC_EXTRA.push({ id: 'hub', name: 'All channels', group: 'Add-ons', addon: true, hub: true, connected: false, detail: 'Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync from one place. Dates, and on the All channels plan prices, stay in step everywhere, and every booking lands here.', lastSync: null });
   BB.CHANNEL.hub = 'All channels';
   BB.ALL_CHANNELS = { price: 29, addon: 15 };
   // Short names for the booking sites a booking can come from.
