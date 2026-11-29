@@ -748,3 +748,70 @@
 .ag .ag-rd-opt summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
 .ag .ag-rd-acts { margin-top: 12px; align-items: center; flex-wrap: wrap; }
 .ag .ag-rd-ask { margin-top: 12px; }
+
+/* ---------- Connections: setup checklist, tabs, "where else do guests book" chooser ---------- */
+.ag .ag-cn-issues { margin: 0; }
+.ag .ag-cn-setup { display: grid; gap: 14px; }
+.ag .ag-cn-setup-h { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.ag .ag-cn-setup-h h3 { margin: 4px 0 2px; font: 700 18px var(--font-display); letter-spacing: -.02em; }
+.ag .ag-cn-setup-h p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.ag .ag-cn-meter { flex: 0 0 180px; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.ag .ag-cn-meter i { display: block; height: 100%; background: var(--good); border-radius: inherit; transition: width .3s; }
+.ag .ag-cn-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.ag .ag-cn-steps button { width: 100%; height: 100%; display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; position: relative; }
+.ag .ag-cn-steps button:hover { border-color: var(--line-2); }
+.ag .ag-cn-steps .need button { border-color: color-mix(in oklab, var(--warn) 45%, var(--line)); background: color-mix(in oklab, var(--warn) 7%, var(--surface)); }
+.ag .ag-cn-n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 600 12px var(--mono); background: var(--surface-2); border: 1px solid var(--line); }
+.ag .ag-cn-steps .done .ag-cn-n { background: var(--good); border-color: var(--good); color: #fff; }
+.ag .ag-cn-n svg { width: 14px; height: 14px; }
+.ag .ag-cn-t { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.ag .ag-cn-t b { font-size: 14px; }
+.ag .ag-cn-t small { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.ag .ag-cn-steps em { display: block; margin-top: 4px; font: 600 10.5px var(--mono); font-style: normal; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ag .ag-cn-steps .need em { color: var(--warn); }
+.ag .ag-cn-steps .done em { color: var(--good); }
+.ag .ag-cn-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); position: sticky; top: 8px; z-index: 3; }
+.ag .ag-cn-tabs button { display: grid; gap: 1px; text-align: left; padding: 9px 12px; border: 0; border-radius: 10px; background: transparent; cursor: pointer; font: inherit; color: inherit; }
+.ag .ag-cn-tabs button:hover { background: var(--primary-soft); }
+.ag .ag-cn-tabs button[aria-selected="true"] { background: var(--primary); color: #fff; }
+.ag .ag-cn-tabs b { font-size: 14px; }
+.ag .ag-cn-tabs small { font-size: 12px; opacity: .75; }
+.ag .ag-cn-body { display: grid; gap: 22px; }
+.ag .ag-cn-soon, .ag .ag-cn-next { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--line-2, var(--line)); color: var(--muted); font-size: 13.5px; }
+.ag .ag-cn-soon svg, .ag .ag-cn-next svg { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.ag .ag-cn-ask { display: grid; gap: 14px; }
+.ag .ag-cn-ask h3 { margin: 4px 0 2px; font: 700 18px var(--font-display); letter-spacing: -.02em; }
+.ag .ag-cn-ask p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.ag .ag-cn-paths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ag .ag-cn-path { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+.ag .ag-cn-path:hover { border-color: var(--line-2); }
+.ag .ag-cn-path.on { border-color: var(--primary); background: var(--primary-soft); }
+.ag .ag-cn-path > svg { flex: none; width: 20px; height: 20px; color: var(--primary); margin-top: 1px; }
+.ag .ag-cn-path span { display: grid; gap: 2px; }
+.ag .ag-cn-path small { color: var(--muted); font-size: 12.5px; }
+.ag .ag-cn-answer { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--primary-soft); color: var(--fg) !important; }
+.ag .ag-cn-answer.good { background: var(--good-soft); }
+.ag .ag-cn-answer > svg { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--primary); }
+.ag .ag-cn-answer.good > svg { color: var(--good); }
+.ag .ag-cn-how { list-style: none; margin: 6px 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ag .ag-cn-how li { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; }
+.ag .ag-cn-how b { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: #fff; font: 600 12px var(--mono); }
+.ag .ag-flash { animation: ag-flash 1.6s ease-out; }
+@keyframes ag-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--primary); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (max-width: 900px) {
+  .ag .ag-cn-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); position: static; }
+  .ag .ag-cn-paths, .ag .ag-cn-how { grid-template-columns: minmax(0, 1fr); }
+  .ag .ag-cn-meter { flex-basis: 100%; }
+}
+.ag .ag-cn-opts { display: grid; gap: 8px; }
+.ag .ag-cn-opt { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+.ag .ag-cn-opt:hover { border-color: var(--primary); }
+.ag .ag-cn-opt > svg { flex: none; width: 20px; height: 20px; color: var(--primary); margin-top: 1px; }
+.ag .ag-cn-opt span { display: grid; gap: 2px; flex: 1; }
+.ag .ag-cn-opt small { color: var(--muted); font-size: 13px; }
+.ag .ag-cn-opt em { flex: none; font: 600 12.5px var(--mono); font-style: normal; color: var(--fg); white-space: nowrap; }
+@media (max-width: 600px) {
+  .ag .ag-cn-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ag .ag-cn-steps button { padding: 10px; gap: 8px; }
+  .ag .ag-cn-t small { display: none; }
+}
