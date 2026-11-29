@@ -10,7 +10,7 @@ These are the forms only the company owner can submit. The software side is buil
   - Company: Bookingbooster Ltd, direct-booking websites for UK holiday lets. Every listing is an entire home with instant booking on the host's own site.
   - Technical contact: the person who will receive Hotel Center access.
   - Support: email support at the support address in `SUPPORT_EMAIL`, plus in-app help.
-  - Listing feed: XML in Google's local feed format, zipped, fetched daily from `https://booking-booster.co.uk/feeds/google-vr/<key>/listings.zip`. The key is shown on the team page; it is an HMAC of the server secret.
+  - Listing feed: XML in Google's local feed format, zipped, fetched daily from `https://booking-booster.co.uk/feeds/google-vr/<key>/listings.zip`. The full link is shown on the team settings page (/admin/settings, Channel connections).
   - Point of Sale file: `https://booking-booster.co.uk/feeds/google-vr/<key>/pos.xml`. The landing link opens the home's own site with the guest's dates and party size set.
   - Pricing: ARI (OTA_HotelRateAmountNotifRQ, OTA_HotelAvailNotifRQ, OTA_HotelInvCountNotifRQ). We start sending these once Google gives us the push endpoint.
 - **After approval:** set `GOOGLE_VR_PARTNER` to the partner name Google assigns.
