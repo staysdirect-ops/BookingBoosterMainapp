@@ -439,8 +439,8 @@
     });
     return out;
   }
-  function needItems() {
-    const s = S(), t = s.today, out = setupItems();
+  function needItems(skipSetup) {
+    const s = S(), t = s.today, out = skipSetup ? [] : setupItems();
     needsCheckin().sort(byIn).forEach(b => {
       const g = gOf(b), c = b.checkin, onlyDep = c.id && c.selfie && c.agreement && !c.deposit, r = remindedAt(b.id);
       out.push({ tone: b.checkIn === t ? 'bad' : 'warn', icon: onlyDep ? 'card' : 'key', title: g.name + (onlyDep ? ': deposit pending' : ': check-in unfinished'),
@@ -455,9 +455,17 @@
   }
   function needRow(n) { return '<div class="a-row a-need t-' + n.tone + '" ' + n.open + ' role="link" tabindex="0"><span class="a-ico">' + ic(n.icon) + '</span><span class="a-row-t"><b>' + esc(n.title) + '</b><span>' + esc(n.sub) + '</span></span><span class="a-row-m">' + (n.btn || '') + '</span></div>'; }
 
+  // A new host's first screen: the few steps between them and their first direct booking, in order, at the top.
+  function getStarted(steps) {
+    if (!steps.length) return '';
+    return '<div class="a-s12"><section class="a-card a-start"><div class="a-start-h"><div><span class="eyebrow">Get ready for your first direct booking</span><h3>' + (steps.length === 1 ? 'One step left' : plural(steps.length, 'step') + ' left') + '</h3><p>Do these in order. Each one takes a few minutes, and the rest of this dashboard fills in as bookings come.</p></div></div>' +
+      '<ol class="a-start-l">' + steps.map((n, k) => '<li class="a-need t-' + n.tone + '" ' + n.open + ' role="link" tabindex="0"><span class="a-start-n">' + (k + 1) + '</span><span class="a-row-t"><b>' + esc(n.title) + '</b><span>' + esc(n.sub) + '</span></span><span class="a-row-m">' + (n.btn || '') + '</span></li>').join('') +
+      '<li class="a-start-then"><span class="a-start-n">' + ic('send') + '</span><span class="a-row-t"><b>Then share your booking site</b><span>Put the link in your Airbnb guidebook, Instagram bio and emails to past guests. Every booking through it is commission free.</span></span></li></ol></section></div>';
+  }
   // All channels on the dashboard: what it is doing for the host when on, and what they would get when off.
-  function allChannels() {
+  function allChannels(setupLeft) {
     const s = S(), i = BB.q.integration('hub'); if (!i) return '';
+    if (setupLeft && !i.connected) return ''; // finish the basics first; it is always in Connections
     const g = (BB.BOOT && BB.BOOT.hub) || null, waiting = s.live && (!g || !g.live);
     if (!i.connected) {
       if (s.account.hideHub) return '';
@@ -492,7 +500,7 @@
         '<div class="a-s3"><div class="a-kpi hi"><span>Fees saved this year</span><b class="num">' + BB.money(m.saved) + '</b><em class="up">' + plural(m.directYearCount, 'direct stay') + '</em><small>vs paying Airbnb’s 15.5% host fee</small></div></div>' +
         '<div class="a-s3"><div class="a-kpi"><span>Occupancy, next 30 days</span><b class="num">' + pct(m.occ) + '</b>' + delta(m.occ, prevOcc, 'pts') + '<small>vs the last 30 days</small></div></div>';
       const today = [...arr.map(b => bookingRow(b, 'arr')), ...dep.map(b => bookingRow(b, 'dep')), ...un.map(threadRowMini)];
-      const needs = needItems();
+      const steps = setupItems(), needs = needItems(true);
       const ai = BB.aiScore(), task = s.ai.tasks.find(x => !x.done);
       const sent = s.campaigns.filter(c => c.status === 'sent').sort((a, b) => (b.sentAt || '').localeCompare(a.sentAt || ''))[0];
       const vis = m.visitors;
@@ -506,10 +514,10 @@
         '<span class="a-tile-f">' + BB.money(sent.revenue) + ' in direct bookings' + ic('arrow') + '</span></button>' : '<div class="a-empty"><p>No campaigns sent yet.</p><button class="btn sm" data-a="nav" data-view="campaigns">Write your first campaign</button></div>';
       return vh(hello + ', ' + esc(fst(s.account.owner)), esc(D.fmt(t, { weekday: 'long', month: 'long' })) + ' · ' + sum,
           '<button class="btn sm" data-a="nav" data-view="calendar">' + ic('cal') + 'Calendar</button><button class="btn sm" data-a="nav" data-view="checkin">' + ic('key') + 'Check-in board</button>') +
-        '<div class="a-grid">' + kpis + allChannels() +
+        '<div class="a-grid">' + getStarted(steps) + kpis + allChannels(steps.length > 0) +
           '<div class="a-s8">' + card('Direct revenue: new vs returning guests', 'Earned per night, GBP', revChart(m)) + '</div>' +
           '<div class="a-s4 a-last">' + card('Today', D.fmt(t, { weekday: 'short' }), today.length ? '<div class="a-list a-today">' + today.join('') + '</div>' : '<div class="a-empty"><p>No arrivals, departures or messages today.</p></div>') + '</div>' +
-          '<div class="a-s8">' + card('Needs you', needs.length ? plural(needs.length, 'item') : 'All clear', needs.length ? '<div class="a-list a-needs">' + needs.map(needRow).join('') + '</div>' : '<div class="a-empty">' + ic('check') + '<p>You are all caught up. Deposits, check-ins and messages are handled.</p></div>') + '</div>' +
+          '<div class="a-s8">' + card('Needs you', needs.length ? plural(needs.length, 'item') : steps.length ? 'Nothing else' : 'All clear', needs.length ? '<div class="a-list a-needs">' + needs.map(needRow).join('') + '</div>' : '<div class="a-empty">' + ic('check') + '<p>' + (steps.length ? 'Nothing else needs you. Finish the steps above first.' : 'You are all caught up. Deposits, check-ins and messages are handled.') + '</p></div>') + '</div>' +
           '<div class="a-s4 a-last">' + card('Where bookings came from', 'Last 12 months', sources) + '</div>' +
           '<div class="a-s4">' + card('AI visibility', ai.total + ' tracked questions', '<button class="a-tile a-ai" data-a="nav" data-view="ai">' + gauge(ai.score) + '<span><b>Mentioned in ' + ai.mentioned + ' of ' + ai.total + '</b><span class="muted">' + (task ? 'Next: ' + esc(task.text) + '.' : s.ai.checkedAt ? 'Every suggested fix is done.' : 'Not checked yet.') + '</span></span></button>') + '</div>' +
           '<div class="a-s4">' + card('Last campaign', sent ? 'Sent ' + D.fmt(sent.sentAt) : '', camp) + '</div>' +
