@@ -617,3 +617,20 @@
 .x-app .a-hub .a-minis { grid-column: 1 / -1; }
 .x-app .a-hub-a { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 720px) { .x-app .a-hub { grid-template-columns: minmax(0, 1fr); } }
+
+/* Dashboard: a new host's first steps, in order */
+.x-app .a-start { display: grid; gap: 14px; background: linear-gradient(120deg, var(--primary-soft), var(--surface) 65%); border-color: color-mix(in oklab, var(--primary) 30%, var(--line)); }
+.x-app .a-start-h h3 { margin: 4px 0 2px; font: 700 20px var(--font-display); letter-spacing: -.02em; }
+.x-app .a-start-h p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.x-app .a-start-l { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.x-app .a-start-l > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); cursor: pointer; }
+.x-app .a-start-l > li:hover { border-color: var(--line-2); }
+.x-app .a-start-l > li.a-start-then { cursor: default; border-style: dashed; background: transparent; }
+.x-app .a-start-l .a-row-t > span { white-space: normal; }
+.x-app .a-start-n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 600 13px var(--mono); background: var(--primary); color: #fff; }
+.x-app .a-start-then .a-start-n { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+.x-app .a-start-n svg { width: 14px; height: 14px; }
+@media (max-width: 700px) {
+  .x-app .a-start-l > li { grid-template-columns: auto minmax(0, 1fr); }
+  .x-app .a-start-l > li .a-row-m { grid-column: 2; justify-content: flex-start; }
+}
