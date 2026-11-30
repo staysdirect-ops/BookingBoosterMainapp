@@ -1,5 +1,5 @@
 // Partner programme: anyone joins at /partners, their link or code credits the hosts they send, and they earn a one-off
-// £50 bonus on each host's first plan payment, with refunds taken back and payouts marked by the team.
+// £25 bonus on each host's first plan payment, with refunds taken back and payouts marked by the team.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -34,7 +34,7 @@ test('anyone can join and gets their own link and code', async () => {
   partner = setCookie(r, 'bb_aff'); assert.ok(partner);
   const dash = await (await raw('/partners/dashboard', { headers: { cookie: partner } })).text();
   code = dash.match(/\/r\/([a-z0-9]+)/)[1]; assert.match(code, /^priya\d{3}$/);
-  assert.match(dash, /£50/); assert.doesNotMatch(dash, /25%/); assert.match(dash, /Nobody yet/);
+  assert.match(dash, /£25/); assert.doesNotMatch(dash, /25%/); assert.match(dash, /Nobody yet/);
   assert.match(dash, /Add where we pay you/, 'asks for payout details until they are saved');
   assert.match(await (await raw('/sitemap.xml')).text(), /\/partners</, 'the programme page is in the sitemap');
   assert.equal((await t.sql("SELECT count(*)::int AS n FROM outbox WHERE recipient = 'priya@example.com'"))[0].n, 1, 'welcome email with the link');
@@ -75,10 +75,10 @@ test('a typed code wins over the cookie, a mistyped one is refused, and nobody c
   assert.equal((await t.sql('SELECT * FROM referrals WHERE workspace_id = ?', await wsOf('priya@example.com'))).length, 0, 'no self-referral');
 });
 
-test('a one-off £50 bonus on the first plan payment, recorded once, and nothing for later payments', async () => {
+test('a one-off £25 bonus on the first plan payment, recorded once, and nothing for later payments', async () => {
   await hook({ type: 'invoice.paid', data: { object: { id: 'in_setup', amount_paid: 20000, billing_reason: 'subscription_create', customer: 'cus_a', charge: 'ch_setup', subscription_details: { metadata: { workspace: hostA, kind: 'plan' } } } } });
   await hook({ type: 'invoice.paid', data: { object: { id: 'in_setup', amount_paid: 20000, billing_reason: 'subscription_create', customer: 'cus_a', charge: 'ch_setup', subscription_details: { metadata: { workspace: hostA, kind: 'plan' } } } } }); // Stripe retries
-  const c = await comm('stripe:in_setup'); assert.equal(c.amount, 5000); assert.equal(c.kind, 'bonus'); assert.equal(c.gross, 20000);
+  const c = await comm('stripe:in_setup'); assert.equal(c.amount, 2500); assert.equal(c.kind, 'bonus'); assert.equal(c.gross, 20000);
   // checkout completes and links the Stripe customer; later invoices carry only the customer
   await hook({ type: 'checkout.session.completed', data: { object: { id: 'cs_a', customer: 'cus_a', metadata: { workspace: hostA, kind: 'plan', plan: 'Growth' } } } });
   await hook({ type: 'invoice.paid', data: { object: { id: 'in_m1', amount_paid: 20000, billing_reason: 'subscription_cycle', customer: 'cus_a', charge: 'ch_m1' } } });
@@ -94,15 +94,15 @@ test('refunds and lost chargebacks take the same share of the bonus back, and a 
   // a second referred host, newer Stripe API shape: the charge has no invoice, so the refund is matched by payment intent
   const hostA2 = await wsOf('a2@example.co.uk');
   await hook({ type: 'invoice.paid', data: { object: { id: 'in_new', amount_paid: 20000, billing_reason: 'subscription_create', parent: { subscription_details: { metadata: { workspace: hostA2 } } } } } });
-  assert.equal((await comm('stripe:in_new')).amount, 5000, 'newer Stripe API shape');
+  assert.equal((await comm('stripe:in_new')).amount, 2500, 'newer Stripe API shape');
   await hook({ type: 'charge.refunded', data: { object: { id: 'ch_x', payment_intent: 'pi_new', amount: 20000, amount_refunded: 10000 } } });
-  let c = await comm('stripe:in_new'); assert.equal(c.reversed, 2500); assert.equal(c.note, 'Part refunded');
+  let c = await comm('stripe:in_new'); assert.equal(c.reversed, 1250); assert.equal(c.note, 'Part refunded');
   await hook({ type: 'charge.refunded', data: { object: { id: 'ch_x', payment_intent: 'pi_new', amount: 20000, amount_refunded: 20000 } } });
-  assert.equal((await comm('stripe:in_new')).reversed, 5000);
+  assert.equal((await comm('stripe:in_new')).reversed, 2500);
   await hook({ type: 'invoice.paid', data: { object: { id: 'in_new2', amount_paid: 20000, billing_reason: 'subscription_cycle', parent: { subscription_details: { metadata: { workspace: hostA2 } } } } } });
-  assert.equal((await comm('stripe:in_new2')).amount, 5000, 'they paid again after a full refund');
+  assert.equal((await comm('stripe:in_new2')).amount, 2500, 'they paid again after a full refund');
   await hook({ type: 'invoice.paid', data: { object: { id: 'in_small', amount_paid: 1500, billing_reason: 'subscription_create', customer: 'cus_b', subscription_details: { metadata: { workspace: await wsOf('b@example.co.uk') } } } } });
-  assert.equal(await comm('stripe:in_small'), undefined, 'a payment under £50 earns no bonus');
+  assert.equal(await comm('stripe:in_small'), undefined, 'a payment under £25 earns no bonus');
   await hook({ type: 'charge.dispute.closed', data: { object: { id: 'dp_1', charge: 'ch_setup', amount: 20000, status: 'won' } } });
   assert.equal((await comm('stripe:in_setup')).reversed, 0, 'a won dispute changes nothing');
   await t.sql("DELETE FROM commissions WHERE workspace_id = ?", hostA2); // keep the rest of the story about host A
@@ -110,17 +110,17 @@ test('refunds and lost chargebacks take the same share of the bonus back, and a 
 
 test('commission is on hold for 30 days, then the team pays it and marks it paid', async () => {
   let dash = await (await raw('/partners/dashboard', { headers: { cookie: partner } })).text();
-  assert.match(dash, /£50\.00<\/div><small[^>]*>pending \(on hold\)/); assert.match(dash, /on hold until/); assert.match(dash, /Host 1/); assert.doesNotMatch(dash, /Ref Host|a@example\.co\.uk/, 'no host names');
+  assert.match(dash, /£25\.00<\/div><small[^>]*>pending \(on hold\)/); assert.match(dash, /on hold until/); assert.match(dash, /Host 1/); assert.doesNotMatch(dash, /Ref Host|a@example\.co\.uk/, 'no host names');
   assert.equal((await raw('/admin/affiliates', { headers: { cookie: partner } })).status, 404, 'team only');
   await t.sql('UPDATE commissions SET clears_at = ?', Date.now() - DAY);
   const page = await (await raw('/admin/affiliates', { headers: { cookie: admin } })).text();
-  assert.match(page, /Due £50\.00/);
+  assert.match(page, /Due £25\.00/);
   const id = (await t.sql('SELECT id FROM affiliates WHERE code = ?', code))[0].id;
-  assert.equal((await post('/admin/affiliates/payout', { id, amount: '60', reference: 'BB-1' }, admin)).status, 400, 'not more than is due');
-  assert.equal((await post('/admin/affiliates/payout', { id, amount: '50.00', reference: 'BB-1' }, admin)).status, 200);
+  assert.equal((await post('/admin/affiliates/payout', { id, amount: '30', reference: 'BB-1' }, admin)).status, 400, 'not more than is due');
+  assert.equal((await post('/admin/affiliates/payout', { id, amount: '25.00', reference: 'BB-1' }, admin)).status, 200);
   dash = await (await raw('/partners/dashboard', { headers: { cookie: partner } })).text();
-  assert.match(dash, /£50\.00<\/div><small[^>]*>paid to you/); assert.match(dash, /BB-1/);
-  assert.ok((await t.sql("SELECT subject FROM outbox WHERE recipient = 'priya@example.com'")).some(m => m.subject === 'We have paid you £50.00'));
+  assert.match(dash, /£25\.00<\/div><small[^>]*>paid to you/); assert.match(dash, /BB-1/);
+  assert.ok((await t.sql("SELECT subject FROM outbox WHERE recipient = 'priya@example.com'")).some(m => m.subject === 'We have paid you £25.00'));
   assert.equal((await post('/partners/details', { name: 'Priya Shah', payout: 'P Shah 12-34-56 12345678' }, partner)).status, 200);
   assert.match(await (await raw('/admin/affiliates', { headers: { cookie: admin } })).text(), /12-34-56 12345678/);
 });
@@ -132,12 +132,12 @@ test('bank transfers the team records can earn the bonus too, once per host, and
   await hook({ type: 'charge.refunded', data: { object: { id: 'ch_setup', amount: 20000, amount_refunded: 20000 } } });
   assert.equal((await post('/admin/affiliates/bank', { workspace: hostA, amount: '200.00', kind: 'plan', reference: 'HOSTA-JAN' }, admin)).status, 200);
   assert.equal((await post('/admin/affiliates/bank', { workspace: hostA, amount: '200.00', kind: 'plan', reference: 'HOSTA-JAN' }, admin)).status, 200);
-  const rows = await t.sql("SELECT * FROM commissions WHERE source = 'bank'"); assert.equal(rows.length, 1); assert.equal(rows[0].amount, 5000);
+  const rows = await t.sql("SELECT * FROM commissions WHERE source = 'bank'"); assert.equal(rows.length, 1); assert.equal(rows[0].amount, 2500);
   await post('/admin/affiliates/reverse', { id: rows[0].id }, admin);
   const id = (await t.sql('SELECT id FROM affiliates WHERE code = ?', code))[0].id;
-  assert.match(await (await raw('/admin/affiliates', { headers: { cookie: admin } })).text(), /Due -£50\.00/);
+  assert.match(await (await raw('/admin/affiliates', { headers: { cookie: admin } })).text(), /Due -£25\.00/);
   assert.equal((await post('/admin/affiliates/reverse', { id: rows[0].id }, admin)).status, 200);
-  assert.equal((await comm(rows[0].id)).reversed, 5000);
+  assert.equal((await comm(rows[0].id)).reversed, 2500);
   assert.ok(id);
 });
 
