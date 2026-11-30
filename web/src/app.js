@@ -94,12 +94,13 @@
       html += '<button class="a-nav" data-a="nav" data-view="' + it.k + '" aria-current="' + (act === it.k ? 'page' : 'false') + '">' + ic(it.icon) + '<span>' + esc(it.label) + '</span>' + badgeOf(it) + '</button>';
     });
     if (grp !== null) html += '</div>';
-    const soonIds = (s.live && BB.BOOT && BB.BOOT.soon) || [], core = s.integrations.filter(i => !i.addon && !soonIds.includes(i.id)), on = core.filter(i => i.connected).length, dropped = s.live ? core.some(i => !i.connected && i.lastSync) : on < core.length - 3;
+    const soonIds = (s.live && BB.BOOT && BB.BOOT.soon) || [], core = s.integrations.filter(i => !i.addon && !soonIds.includes(i.id)), on = core.filter(i => i.connected).length, must = core.filter(i => i.id === 'stripe' || i.id === 'email'), mustOff = must.filter(i => !i.connected), dropped = s.live ? core.some(i => !i.connected && i.lastSync) : on < core.length - 3;
     return '<aside class="a-side" aria-label="Console navigation">' +
       '<div class="a-side-top">' + BB.lockup() + '</div>' +
       '<button class="a-biz" data-a="nav" data-view="dashboard"><i></i><span><b>' + esc(s.account.business) + ' · ' + plural(s.properties.length, 'home') + '</b><em>' + esc(s.account.plan) + ' plan</em></span></button>' +
       '<nav class="a-navs">' + html + '</nav>' +
-      '<button class="a-side-foot" data-a="nav" data-view="connections"><span class="a-pulse' + (dropped ? ' warn' : '') + '"></span><span><b>' + on + ' of ' + core.length + ' connections on</b><em>Checked ' + esc(s.clock) + '</em></span></button>' +
+      (mustOff.length ? '<button class="a-side-foot" data-a="nav" data-view="connections" data-id="setup"><span class="a-pulse warn"></span><span><b>Finish setup: ' + (must.length - mustOff.length) + ' of ' + must.length + ' must-haves on</b><em>' + esc(mustOff.map(i => i.id === 'stripe' ? 'Card payments' : i.id === 'email' ? 'Guest emails' : i.name).join(' and ')) + ' still off</em></span></button>'
+        : '<button class="a-side-foot" data-a="nav" data-view="connections"><span class="a-pulse' + (dropped ? ' warn' : '') + '"></span><span><b>' + on + ' of ' + core.length + ' connections on</b><em>Checked ' + esc(s.clock) + '</em></span></button>') +
       '</aside>';
   }
   function strip(inst) {
@@ -463,7 +464,7 @@
       if (s.account.hideHub) return '';
       return '<div class="a-s12"><section class="a-card a-hub"><div class="a-hub-t"><span class="eyebrow">Add-on</span><h3>Keep every booking site in sync, from here</h3><p>Airbnb, Booking.com, Vrbo, Expedia and 70+ more, all fed from your one calendar. A booking anywhere closes the dates everywhere, a price change here updates every site, and every booking lands in this console. From £' + BB.ALL_CHANNELS.addon + ' a month, with no channel manager to pay for.</p></div>' +
         '<ul class="a-hub-p"><li>' + ic('check') + 'No double bookings</li><li>' + ic('check') + 'One price list everywhere</li><li>' + ic('check') + 'Every booking in one place</li></ul>' +
-        '<div class="a-hub-a"><button class="btn primary sm" data-a="nav" data-view="connections">See All channels' + ic('arrow') + '</button><button class="btn ghost sm" data-hidehub>Not now</button></div></section></div>';
+        '<div class="a-hub-a"><button class="btn primary sm" data-a="nav" data-view="connections" data-id="sites">See All channels' + ic('arrow') + '</button><button class="btn ghost sm" data-hidehub>Not now</button></div></section></div>';
     }
     const fut = s.blocks.filter(k => k.sync === 'hub' && k.to > s.today);
     const sites = [...new Set(s.blocks.filter(k => k.sync === 'hub' && k.ota).map(k => k.ota))];
@@ -472,7 +473,7 @@
     return '<div class="a-s12"><section class="a-card a-hub on"><div class="a-hub-t"><span class="eyebrow">All channels · ' + (s.account.tier === 'all' ? 'dates and prices' : 'dates') + '</span><h3>' + (waiting ? 'You are on the list for All channels' : 'Your homes are in step on every site') + '</h3><p>' +
       (waiting ? 'Your listings are linked automatically the moment it switches on. Calendar links keep you covered until then.' : i.error ? esc(i.error) : (i.lastSync ? 'Last sent ' + esc(BB.ago(i.lastSync)) + '. ' : '') + (sites.length ? 'Bookings from ' + esc(sites.join(', ')) + ' land here by themselves.' : 'Connect Airbnb, Booking.com or Vrbo to each home and their bookings land here by themselves.')) + '</p></div>' +
       '<div class="a-minis"><div><span>Status</span><b>' + esc(sub) + '</b></div><div><span>Coming up from other sites</span><b class="num">' + fut.length + '</b></div><div><span>Sites with bookings</span><b class="num">' + sites.length + '</b></div></div>' +
-      '<div class="a-hub-a"><button class="btn sm" data-a="nav" data-view="connections">' + (waiting ? 'See details' : 'Connect sites') + ic('arrow') + '</button></div></section></div>';
+      '<div class="a-hub-a"><button class="btn sm" data-a="nav" data-view="connections" data-id="sites">' + (waiting ? 'See details' : 'Connect sites') + ic('arrow') + '</button></div></section></div>';
   }
   V.dashboard = {
     label: 'Dashboard', group: 'Run', icon: 'dash', order: 10,
@@ -592,7 +593,7 @@
         '<div class="a-grid a-mt">' +
           '<div class="a-s8">' + card('Gap nights', 'Next 30 days', gaps.length ? '<div class="a-list">' + gaps.map(gp => '<div class="a-row"><span class="a-ico">' + ic('cal') + '</span><span class="a-row-t"><b>' + esc(gp.p.short + ' · ' + D.fmt(gp.from, { weekday: 'short' }) + ' – ' + D.fmt(gp.to)) + '</b><span>' + plural(gp.n, 'night') + ' between two stays' + (gp.n < gp.p.minNights ? ', shorter than your ' + gp.p.minNights + '-night minimum' : '') + ' · ' + BB.money(gp.value) + ' at your rates</span></span><span class="a-row-m"><button class="btn sm" data-calgap="' + gp.p.id + '|' + gp.from + '|' + gp.to + '">Select</button><button class="btn sm" data-a="nav" data-view="campaigns">Offer to past guests</button></span></div>').join('') + '</div>' : '<div class="a-empty"><p>No short gaps in the next 30 days.</p></div>') + '</div>' +
           '<div class="a-s4">' + (addonOn() ? card('Calendar sync add-on', '', '<div class="a-list">' + ADDONS.filter(c => BB.q.connected(c)).map(c => { const i = BB.q.integration(c); return '<div class="a-row"><span class="a-ico">' + ic('sync') + '</span><span class="a-row-t"><b>' + esc(i.name) + '</b><span>Checked ' + esc(BB.ago(i.lastSync || s.today + 'T' + s.clock)) + '</span></span><span class="a-row-m">' + BB.pill('good', 'On') + '</span></div>'; }).join('') + '</div><p class="a-note">Dates booked there show here as blocked, so you never double book. We read dates only, never guests, prices or messages.</p>')
-            : card('Your calendar', '', '<div class="a-own"><span class="a-ico">' + ic('lock') + '</span><p><b>Your sites are the only place to book.</b> Every stay here was booked direct, so nothing can double book.</p></div><p class="a-note">Still taking bookings elsewhere while you grow direct? The calendar sync add-on (£15/month) reads the calendar from your channel manager, Airbnb, Vrbo or Booking.com and blocks those dates here.</p><button class="btn sm" data-a="nav" data-view="connections">See the add-on' + ic('arrow') + '</button>')) + '</div>' +
+            : card('Your calendar', '', '<div class="a-own"><span class="a-ico">' + ic('lock') + '</span><p><b>Your sites are the only place to book.</b> Every stay here was booked direct, so nothing can double book.</p></div><p class="a-note">Still taking bookings elsewhere while you grow direct? The calendar sync add-on (£15/month) reads the calendar from your channel manager, Airbnb, Vrbo or Booking.com and blocks those dates here.</p><button class="btn sm" data-a="nav" data-view="connections" data-id="sites">See the add-on' + ic('arrow') + '</button>')) + '</div>' +
         '</div>';
     },
     click(ev, inst) {
