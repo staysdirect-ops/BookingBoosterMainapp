@@ -1,6 +1,6 @@
 // Partner (affiliate) programme. Anyone can join at /partners and gets a link (/r/<code>) and a code. When a host
-// signs up through either one, that host is the partner's. The partner earns a one-off AFFILIATE_BONUS (£50, never more,
-// so a referred host never costs more than £50 to win) when the host makes their first plan payment of at least that much.
+// signs up through either one, that host is the partner's. The partner earns a one-off AFFILIATE_BONUS (£25, never more,
+// so a referred host never costs more than £25 to win) when the host makes their first plan payment of at least that much.
 // If that payment is refunded in full the bonus is taken back, and the host's next plan payment can earn it again.
 //  - Link views count every time the link is opened; clicks count each visitor once a day.
 //
@@ -12,7 +12,7 @@
 //  - Refunds and lost chargebacks take back the same share of the commission. If it was already paid out,
 //    the balance goes negative and comes off the next payout.
 //  - A commission is on hold for AFFILIATE_HOLD_DAYS (30) so refunds can land, then it can be paid out. The team pays
-//    by bank transfer or PayPal once a partner has AFFILIATE_MIN_PAYOUT (£50) cleared, and marks it paid in /admin/affiliates.
+//    by bank transfer or PayPal once a partner has AFFILIATE_MIN_PAYOUT (£25) cleared, and marks it paid in /admin/affiliates.
 'use strict';
 const crypto = require('crypto');
 
@@ -60,7 +60,7 @@ module.exports = function ({ db, cfg, auth, msg, stripe, log, h }) {
   const validEmail = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
   const KIND = { bonus: 'Referral bonus', setup: 'Package', plan: 'Plan payment', other: 'Other payment' };
   const STATUS = { trial: 'Signed up, not paid yet', active: 'Paying', past_due: 'Payment failed', cancelled: 'Cancelled' };
-  const bonus = () => money(A.bonus).replace(/\.00$/, ''); // £50
+  const bonus = () => money(A.bonus).replace(/\.00$/, ''); // £25
 
   /* ---------- partners ---------- */
   async function newCode(name) {
