@@ -315,6 +315,7 @@ var require_bb_embedded_files = __commonJS({
 
 /* banners and confirm bars */
 .ag .ag-banner { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 14px; border: 1px solid; flex-wrap: wrap; }
+.ag .ag-card > .a-card-h + .ag-note { margin: 0 0 12px; }
 .ag .ag-banner > .ic { width: 20px; height: 20px; flex: none; }
 .ag .ag-banner > p, .ag .ag-banner > div { margin: 0; flex: 1 1 260px; min-width: 0; }
 .ag .ag-banner p { margin: 0; }
@@ -1016,6 +1017,73 @@ var require_bb_embedded_files = __commonJS({
 .ag .ag-rd-opt summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
 .ag .ag-rd-acts { margin-top: 12px; align-items: center; flex-wrap: wrap; }
 .ag .ag-rd-ask { margin-top: 12px; }
+
+/* ---------- Connections: setup checklist, tabs, "where else do guests book" chooser ---------- */
+.ag .ag-cn-issues { margin: 0; }
+.ag .ag-cn-setup { display: grid; gap: 14px; }
+.ag .ag-cn-setup-h { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.ag .ag-cn-setup-h h3 { margin: 4px 0 2px; font: 700 18px var(--font-display); letter-spacing: -.02em; }
+.ag .ag-cn-setup-h p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.ag .ag-cn-meter { flex: 0 0 180px; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.ag .ag-cn-meter i { display: block; height: 100%; background: var(--good); border-radius: inherit; transition: width .3s; }
+.ag .ag-cn-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.ag .ag-cn-steps button { width: 100%; height: 100%; display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; position: relative; }
+.ag .ag-cn-steps button:hover { border-color: var(--line-2); }
+.ag .ag-cn-steps .need button { border-color: color-mix(in oklab, var(--warn) 45%, var(--line)); background: color-mix(in oklab, var(--warn) 7%, var(--surface)); }
+.ag .ag-cn-n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 600 12px var(--mono); background: var(--surface-2); border: 1px solid var(--line); }
+.ag .ag-cn-steps .done .ag-cn-n { background: var(--good); border-color: var(--good); color: #fff; }
+.ag .ag-cn-n svg { width: 14px; height: 14px; }
+.ag .ag-cn-t { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.ag .ag-cn-t b { font-size: 14px; }
+.ag .ag-cn-t small { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.ag .ag-cn-steps em { display: block; margin-top: 4px; font: 600 10.5px var(--mono); font-style: normal; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ag .ag-cn-steps .need em { color: var(--warn); }
+.ag .ag-cn-steps .done em { color: var(--good); }
+.ag .ag-cn-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); position: sticky; top: 8px; z-index: 3; }
+.ag .ag-cn-tabs button { display: grid; gap: 1px; text-align: left; padding: 9px 12px; border: 0; border-radius: 10px; background: transparent; cursor: pointer; font: inherit; color: inherit; }
+.ag .ag-cn-tabs button:hover { background: var(--primary-soft); }
+.ag .ag-cn-tabs button[aria-selected="true"] { background: var(--primary); color: #fff; }
+.ag .ag-cn-tabs b { font-size: 14px; }
+.ag .ag-cn-tabs small { font-size: 12px; opacity: .75; }
+.ag .ag-cn-body { display: grid; gap: 22px; }
+.ag .ag-cn-soon, .ag .ag-cn-next { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--line-2, var(--line)); color: var(--muted); font-size: 13.5px; }
+.ag .ag-cn-soon svg, .ag .ag-cn-next svg { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.ag .ag-cn-ask { display: grid; gap: 14px; }
+.ag .ag-cn-ask h3 { margin: 4px 0 2px; font: 700 18px var(--font-display); letter-spacing: -.02em; }
+.ag .ag-cn-ask p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.ag .ag-cn-paths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ag .ag-cn-path { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+.ag .ag-cn-path:hover { border-color: var(--line-2); }
+.ag .ag-cn-path.on { border-color: var(--primary); background: var(--primary-soft); }
+.ag .ag-cn-path > svg { flex: none; width: 20px; height: 20px; color: var(--primary); margin-top: 1px; }
+.ag .ag-cn-path span { display: grid; gap: 2px; }
+.ag .ag-cn-path small { color: var(--muted); font-size: 12.5px; }
+.ag .ag-cn-answer { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--primary-soft); color: var(--fg) !important; }
+.ag .ag-cn-answer.good { background: var(--good-soft); }
+.ag .ag-cn-answer > svg { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--primary); }
+.ag .ag-cn-answer.good > svg { color: var(--good); }
+.ag .ag-cn-how { list-style: none; margin: 6px 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ag .ag-cn-how li { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; }
+.ag .ag-cn-how b { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: #fff; font: 600 12px var(--mono); }
+.ag .ag-flash { animation: ag-flash 1.6s ease-out; }
+@keyframes ag-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--primary); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (max-width: 900px) {
+  .ag .ag-cn-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); position: static; }
+  .ag .ag-cn-paths, .ag .ag-cn-how { grid-template-columns: minmax(0, 1fr); }
+  .ag .ag-cn-meter { flex-basis: 100%; }
+}
+.ag .ag-cn-opts { display: grid; gap: 8px; }
+.ag .ag-cn-opt { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+.ag .ag-cn-opt:hover { border-color: var(--primary); }
+.ag .ag-cn-opt > svg { flex: none; width: 20px; height: 20px; color: var(--primary); margin-top: 1px; }
+.ag .ag-cn-opt span { display: grid; gap: 2px; flex: 1; }
+.ag .ag-cn-opt small { color: var(--muted); font-size: 13px; }
+.ag .ag-cn-opt em { flex: none; font: 600 12.5px var(--mono); font-style: normal; color: var(--fg); white-space: nowrap; }
+@media (max-width: 600px) {
+  .ag .ag-cn-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ag .ag-cn-steps button { padding: 10px; gap: 8px; }
+  .ag .ag-cn-t small { display: none; }
+}
 ` }, "/app/web/src/app-grow.js": { "t": `/* Bookingbooster prototype: host console views for Grow (guests, campaigns, automations), Get found (website, AI visibility)
    and Settings (connections). Registers into BB.appViews; app.js owns the frame, routing and event forwarding. */
 (function () {
@@ -1276,6 +1344,14 @@ var require_bb_embedded_files = __commonJS({
       inst.set({ cn_busy: false });
     },
     'cn-open': (inst, v) => inst.set({ cn_open: inst.st.cn_open === v ? null : v }),
+    // Connections layout: tabs, the setup checklist and the "how do you take bookings elsewhere" chooser.
+    'cn-tab': (inst, v) => { inst.set({ cn_tab: v }); const t = document.querySelector('.ag-conn .ag-cn-tabs'); if (t && t.getBoundingClientRect().top < 0) t.scrollIntoView({ block: 'start' }); },
+    'cn-path': (inst, v) => inst.set({ cn_path: inst.st.cn_path === v ? null : v }),
+    'cn-step': (inst, v) => {
+      const tab = { gvr: 'found' }[v] || (v === 'sites' ? 'sites' : 'setup');
+      inst.set({ cn_tab: tab });
+      setTimeout(() => { const el = document.getElementById(ID(inst, 'card-' + v)); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('ag-flash'); setTimeout(() => el.classList.remove('ag-flash'), 1600); } }, 30);
+    },
     'cn-cal-save': (inst, v, el) => {
       const inp = document.getElementById(el.dataset.el); const url = inp ? inp.value.trim() : '';
       if (url && !/^(https?|webcal):\\/\\/\\S+$/i.test(url)) { BB.toast('That does not look like a calendar link. It should start with https:// or webcal://', 'bad'); return; }
@@ -1865,7 +1941,7 @@ var require_bb_embedded_files = __commonJS({
         (!stripe ? '<div class="ag-banner warn">' + I('plug') + (S().live ? '<p>Connect Stripe to take instant card bookings. Until then your site takes booking requests and you send a payment link.</p><button class="btn sm" data-ag-nav="connections">Connect Stripe</button></div>' : '<p>Stripe is disconnected, so ' + esc(p0.domain) + ' takes booking requests instead of instant bookings.</p><button class="btn sm" data-ag-nav="connections">Reconnect</button></div>') : '') +
         '<div class="ag-cols ag-cols-web">' +
           '<div class="ag-stack">' +
-            '<section class="a-card ag-card"><div class="a-card-h"><h3>Theme</h3><span class="ag-meta">' + th[1] + '</span></div><div class="ag-themes" role="radiogroup" aria-label="Theme">' +
+            '<section class="a-card ag-card"><div class="a-card-h"><h3>Theme</h3><span class="ag-meta">' + th[1] + '</span></div>' + (((((S().studio || {}).sites) || {})[p.id] || {}).published ? '<p class="ag-note">' + I('spark') + '<span>Your Site builder design is live, so guests see that instead of this theme. <button type="button" class="ag-link" data-ag-nav="builder">Open Site builder</button></span></p>' : S().live ? '<p class="ag-note">' + I('spark') + '<span>Want a one-of-a-kind design? <button type="button" class="ag-link" data-ag-nav="builder">Try Site builder</button> once your details are in. It is optional.</span></p>' : '') + '<div class="ag-themes" role="radiogroup" aria-label="Theme">' +
               THEMES.map(([k, t, dsc]) => '<button type="button" role="radio" aria-checked="' + (p.theme === k) + '" class="ag-theme" data-ag="ws-theme" data-v="' + k + '"><span class="ag-mini t-' + k + '"><i class="nav"></i>' + hero(Object.assign({}, p, { theme: k }), 'ag-mini-h') + '<i class="h"></i><i class="l"></i><i class="l s"></i><i class="b"></i></span><b>' + t + '</b><small>' + dsc + '</small></button>').join('') + '</div></section>' +
             (S().live && BB.api ? domainCard(inst, p0) : '') + (S().live ? photoCard(inst, p0) : '') +
             '<section class="a-card ag-card"><div class="a-card-h"><h3>Words</h3><span class="ag-meta">Also used in search results</span></div><div class="ag-form">' + tf('Headline', 'headline') + tf('Subheading', 'sub') + tf('About this home', 'about', true) + (S().live ? tf('A line from you, shown next to your name', 'hostNote') : '') + '</div></section>' +
@@ -1981,13 +2057,14 @@ var require_bb_embedded_files = __commonJS({
           '<div class="ag-dn ag-dn-ai"><span class="ag-dn-i">' + I('search') + '</span><span><b>AI answers</b><small>' + BB.aiLogos(['chatgpt', 'gemini', 'perplexity', 'claude', 'google'], 'ag-dn-logos') + '</small></span><i class="ag-dn-s" aria-label="Working"></i></div>' +
           node('Your guest list', c('email') ? ((n => n + (n === 1 ? ' subscribed guest' : ' subscribed guests'))(s.guests.filter(g => g.subscribed).length)) : 'Emails paused', c('email'), 'mail') +
           (c('hub') ? '<div class="ag-dn opt on"><span class="ag-dn-i">' + I('globe') + '</span><span><b>All channels</b><small>Airbnb, Booking.com, Vrbo and 70+ more, in step with your calendar</small></span><em class="ag-opt">Add-on</em></div>' :
-          '<div class="ag-dn opt' + (syncing.length ? ' on' : '') + '"><span class="ag-dn-i">' + I('sync') + '</span><span><b>Calendar sync</b><small>' + (syncing.length ? 'Blocking dates booked on ' + syncing.map(i => i.id === 'cm' ? 'your channel manager' : BB.CHANNEL[i.id]).join(', ') : 'Optional add-on, off. <a href="#all-channels">List on every site</a>') + '</small></span><em class="ag-opt">Optional</em></div>') +
+          '<div class="ag-dn opt' + (syncing.length ? ' on' : '') + '"><span class="ag-dn-i">' + I('sync') + '</span><span><b>Calendar sync</b><small>' + (syncing.length ? 'Blocking dates booked on ' + syncing.map(i => i.id === 'cm' ? 'your channel manager' : BB.CHANNEL[i.id]).join(', ') : 'Off. <button type="button" class="ag-link" data-ag="cn-tab" data-v="sites">Set up</button>') + '</small></span><em class="ag-opt">Optional</em></div>') +
         '</div>' +
         '<div class="ag-darr" aria-hidden="true"><span>' + I('arrow') + '</span><small>Book direct</small></div>' +
         '<div class="ag-dcol ag-dmid"><div class="ag-dhub">' + BB.MARK + '<b>Your booking sites</b><small class="mono">' + esc(domains[0]) + (domains.length > 1 ? ' and ' + (domains.length - 1) + ' more' : '') + '</small><small>One calendar for ' + (s.properties.length === 1 ? 'your home' : s.properties.length + ' homes') + '. Every booking, guest and payment is yours.</small></div></div>' +
         '<div class="ag-darr" aria-hidden="true"><span>' + I('arrow') + '</span><small>Runs the stay</small></div>' +
         '<div class="ag-dcol"><span class="eyebrow">Then for every guest</span>' + node('Payment', c('stripe') ? 'Instant booking with Stripe' : 'Request-to-book only', c('stripe'), 'card') + node('Guest app', c('stripe') ? 'Check-in, deposit, guidebook' : 'Check-in without deposit hold', c('stripe'), 'phone') + node('Smart locks', c('lock') ? 'A code for every stay' : 'Codes set by hand', c('lock'), 'lock') + node('Messages', c('email') && c('sms') ? 'Email and text' : c('email') ? 'Email only' : c('sms') ? 'Text only' : 'Paused', c('email') || c('sms'), 'inbox') + '</div></div>' +
-        (issues.length ? '<div class="ag-issues">' + issues.map(i => '<p>' + I('plug') + '<span><b>' + esc(i.name) + ' is off.</b> ' + esc(CN[i.id].off) + '</span><button class="btn sm" data-ag="cn-toggle" data-v="' + i.id + '">Reconnect</button></p>').join('') + '</div>' : '') + '</section>';
+        '</section>';
+      const issueBox = issues.length ? '<div class="ag-issues ag-cn-issues">' + issues.map(i => '<p>' + I('plug') + '<span><b>' + esc(i.name) + ' is off.</b> ' + esc(CN[i.id].off) + '</span><button class="btn sm" data-ag="cn-toggle" data-v="' + i.id + '">Reconnect</button></p>').join('') + '</div>' : '';
       // One row per home: the link we read, how the last check went, and the link to paste back into that site.
       const linkStatus = (i, pid) => { const st2 = (i.status || {})[pid]; if (!st2) return ''; return '<small class="ag-calf-s ' + (st2.error ? 'bad' : 'good') + '">' + (st2.error ? I('x') + esc(st2.error) : I('check') + 'Checked ' + esc(BB.ago(new Date(st2.ok || st2.checked).toLocaleString('sv-SE', { timeZone: 'Europe/London' }).replace(' ', 'T').slice(0, 16))) + ' \xB7 ' + (st2.count || 0) + (st2.count === 1 ? ' stay or block' : ' stays and blocks') + (st2.empty ? ' (link came back empty, confirming on the next check)' : '')) + '</small>'; };
       const calForm = (inst, i) => '<div class="ag-calf"><p class="ag-secure">' + I('lock') + 'Secure: read over HTTPS from ' + esc(i.name.replace(/ calendar$/, '')) + ' only, dates only, and your own link back is signed so nobody can guess it</p>' + S().properties.map(p => { const fid = ID(inst, 'cal-' + i.id + '-' + p.id); const base = (BB.BOOT && BB.BOOT.icalFeeds || {})[p.id]; const feed = base && base.replace(/\\.ics$/, '.' + i.id + '.ics');
@@ -2036,7 +2113,7 @@ var require_bb_embedded_files = __commonJS({
         return '<section class="a-card ag-card ag-cx' + (on ? ' on' : '') + '" id="all-channels"><div class="ag-cx-top"><div><span class="eyebrow">' + (on ? 'On \xB7 ' + (tier === 'prices' ? 'dates and prices' : 'dates') + ' on every site' : 'Recommended add-on') + '</span><h3 class="disp">All channels</h3><p>Keep your existing listings on every big booking site in sync and run them all from here. One calendar, one price list, every booking in one place.</p></div>' +
           (on ? (i.error && !waiting ? BB.pill('warn', 'Needs a look') : waiting ? BB.pill('muted', 'Switching on soon') : BB.pill('good', 'On')) : BB.pill('muted', 'Not added')) + '</div>' +
           '<ul class="ag-cx-pros">' + pros.map(([ic, t, d]) => '<li>' + I(ic) + '<span><b>' + t + '</b><small>' + d + '</small></span></li>').join('') + '</ul>' +
-          '<div class="ag-cx-plans">' + plan('dates', 'Calendar sync', BB.ALL_CHANNELS.addon, 'Open dates kept in step on every site you connect, plus calendar links and channel manager keys.') + plan('prices', 'All channels', BB.ALL_CHANNELS.price, 'Everything in Calendar sync, plus your prices and minimum stays sent to every site. Replaces the \xA3' + BB.ALL_CHANNELS.addon + ' add-on.') + '</div>' +
+          '<div class="ag-cx-plans">' + plan('dates', 'Calendar sync', BB.ALL_CHANNELS.addon, 'Your open dates kept in step on every site you connect. The same add-on as the calendar links and channel manager keys below.') + plan('prices', 'All channels', BB.ALL_CHANNELS.price, 'Everything in Calendar sync, plus your prices and minimum stays sent to every site. Replaces the \xA3' + BB.ALL_CHANNELS.addon + ' add-on.') + '</div>' +
           (waiting && on ? '<p class="ag-note">' + I('sync') + '<span><b>You are on the list.</b> All channels switches on for everyone as soon as enough hosts have joined' + (g && g.need ? ' (' + Math.min(g.paying, g.need) + ' of ' + g.need + ' so far)' : '') + '. Your listings are linked automatically the moment it does, and we email you. Until then the calendar links below keep you covered.</span></p>' : '') +
           (waiting && !on ? '<p class="ag-note">' + I('sync') + '<span>Join now and your listings are linked automatically the moment All channels switches on' + (g && g.need ? ', once ' + g.need + ' hosts have joined (' + Math.min(g.paying, g.need) + ' so far)' : '') + '. You only pay the add-on price, and calendar links work in the meantime.</span></p>' : '') +
           (on ? '<div class="ag-cx-homes">' + homes + '</div>' : '') +
@@ -2057,7 +2134,7 @@ var require_bb_embedded_files = __commonJS({
         if (soon(i.id)) return '<article class="ag-icard off"><div class="ag-ic-h">' + BB.logo(i.id, i.name, 'l-' + i.id) + '<div><b>' + esc(i.name) + '</b><small>' + esc(i.detail || '') + '</small></div>' + BB.pill('muted', 'Coming soon') + '</div><p class="ag-ic-d">' + esc(info.does || info.on || '') + '</p></article>';
         const pillH = i.connected && ad && i.error ? BB.pill('warn', 'Needs a look') : i.connected ? BB.pill('good', ad ? 'Syncing' : 'Connected') : ad ? BB.pill('muted', 'Not added') : BB.pill(info.off && (!S().live || i.lastSync) ? 'warn' : 'muted', 'Off');
         const desc = ad ? (i.connected ? info.on : i.detail) : (i.connected ? (info.on || info.does || '') : (info.off || info.does || ''));
-        return '<article class="ag-icard' + (i.connected ? '' : ' off') + (ad ? ' addon' : '') + '"><div class="ag-ic-h">' + BB.logo(i.id, i.name, 'l-' + i.id) + '<div><b>' + esc(i.name) + '</b><small>' + esc(ad ? (i.api ? (i.readOnly ? 'Channel manager API \xB7 reads bookings' : 'Channel manager API \xB7 two-way') : i.connected ? 'Calendar link (iCal)' : 'Included in the Calendar sync add-on') : i.detail) + '</small></div>' + pillH + '</div>' +
+        return '<article id="' + ID(inst, 'card-' + i.id) + '" class="ag-icard' + (i.connected ? '' : ' off') + (ad ? ' addon' : '') + '"><div class="ag-ic-h">' + BB.logo(i.id, i.name, 'l-' + i.id) + '<div><b>' + esc(i.name) + '</b><small>' + esc(ad ? (i.api ? (i.readOnly ? 'Channel manager API \xB7 reads bookings' : 'Channel manager API \xB7 two-way') : i.connected ? 'Calendar link (iCal)' : 'Included in the Calendar sync add-on') : i.detail) + '</small></div>' + pillH + '</div>' +
           '<p class="ag-ic-d">' + esc(desc || '') + '</p>' +
           (conf ? '<div class="ag-ic-conf"><p><b>' + (ad ? 'Stop calendar sync for your ' + esc(i.name) + '?' : 'Disconnect ' + esc(i.name) + '?') + '</b> ' + esc(info.off || info.stop) + '</p><div class="ag-acts-row"><button class="btn sm danger" data-ag="cn-toggle" data-v="' + i.id + '">' + (ad ? 'Stop sync' : 'Disconnect') + '</button><button class="btn sm ghost" data-ag="cn-keep">' + (ad ? 'Keep sync on' : 'Keep connected') + '</button></div></div>' : '') +
           (ad && !i.api && S().live && (i.connected || st.cn_open === i.id) ? calForm(inst, i) : '') +
@@ -2069,15 +2146,61 @@ var require_bb_embedded_files = __commonJS({
           '<div class="ag-ic-f"><small class="muted mono">' + (i.lastSync ? (ad ? 'Checked ' : 'Last sync ') + esc(BB.ago(i.lastSync)) : ad ? 'Not added' : 'Never synced') + '</small><div class="ag-acts-row">' +
             (ad && i.connected ? '<button class="btn sm" data-ag="cn-sync" data-v="' + i.id + '">' + I('sync') + 'Check now</button>' : '') +
             (conf ? '' : i.connected ? '<button class="btn sm ghost" data-ag="cn-toggle" data-v="' + i.id + '">' + (ad ? 'Stop sync' : 'Disconnect') + '</button>'
-              : '<button class="ag-cbtn" data-ag="cn-toggle" data-v="' + i.id + '">' + BB.logo(i.id, i.name) + (i.api || !ad ? 'Connect ' + esc(i.name) : 'Add ' + esc(i.name.replace(/ calendar$/, '')) + ' calendar') + '</button>') + '</div></div></article>';
+              : S().live && st.cn_open === i.id ? '<button class="btn sm ghost" data-ag="cn-open" data-v="' + i.id + '">Cancel</button>' : '<button class="ag-cbtn" data-ag="cn-toggle" data-v="' + i.id + '">' + BB.logo(i.id, i.name) + (i.api || !ad ? 'Connect ' + esc(i.name) : 'Add ' + esc(i.name.replace(/ calendar$/, '')) + ' calendar') + '</button>') + '</div></div></article>';
       };
+      // ---- layout: setup checklist, then four tabs so a host only sees what they came for ----
+      const TABS = [['setup', 'Must-haves', 'Payments, messages and door codes'], ['sites', 'Airbnb & other sites', 'Stop double bookings'], ['found', 'Get found', 'Google listings'], ['how', 'How it fits together', 'The whole picture']];
+      if (st.id && TABS.some(t => t[0] === st.id)) { st.cn_tab = st.id; st.id = null; }
+      const tab = TABS.some(t => t[0] === st.cn_tab) ? st.cn_tab : 'setup';
+      const hubOn = c('hub');
+      const sitesOn = hubOn || syncing.length > 0;
+      const steps = [
+        { id: 'stripe', t: 'Card payments', need: true, done: c('stripe'), why: c('stripe') ? 'Guests book and pay instantly' : 'Needed so guests can pay when they book', btn: 'Connect Stripe' },
+        { id: 'email', t: 'Guest emails', need: true, done: c('email'), why: c('email') ? 'Confirmations and reminders go out for you' : 'Needed for confirmations and reminders', btn: 'Turn on' },
+        { id: 'sms', t: 'Text messages', done: c('sms'), why: c('sms') ? 'Check-in links also go by text' : 'Optional: check-in links by text too', btn: 'Set up' },
+        { id: 'lock', t: 'Smart lock door codes', done: c('lock'), why: c('lock') ? 'A new code for every stay' : 'Optional: if you have a Nuki lock', btn: 'Set up' },
+        { id: 'sites', t: 'Airbnb & other sites', done: sitesOn, why: sitesOn ? (hubOn ? 'All channels keeps your listings in sync' : 'Synced with ' + syncing.length + (syncing.length === 1 ? ' calendar' : ' calendars')) : 'Optional: only if you also list elsewhere', btn: 'Choose' },
+      ].filter(x => !soon(x.id) && BB.q.integration(x.id === 'sites' ? 'airbnb' : x.id));
+      const must = steps.filter(x => x.need), mustDone = must.filter(x => x.done).length;
+      const setup = '<section class="a-card ag-card ag-cn-setup"><div class="ag-cn-setup-h"><div><span class="eyebrow">Your setup</span><h3>' + (mustDone === must.length ? 'The must-haves are on. You are ready to take direct bookings.' : mustDone + ' of ' + must.length + ' must-haves on') + '</h3><p>' + (mustDone === must.length ? 'Everything else is optional. Add it only if it helps you.' : 'Start with the steps marked \u201CNeeded\u201D. Everything else is optional.') + '</p></div><div class="ag-cn-meter" role="img" aria-label="' + mustDone + ' of ' + must.length + ' must-haves on"><i style="width:' + Math.round(mustDone / Math.max(must.length, 1) * 100) + '%"></i></div></div>' +
+        '<ol class="ag-cn-steps">' + steps.map((x, n) => '<li class="' + (x.done ? 'done' : x.need ? 'need' : 'opt') + '"><button type="button" data-ag="cn-step" data-v="' + x.id + '"><span class="ag-cn-n">' + (x.done ? I('check') : n + 1) + '</span><span class="ag-cn-t"><b>' + esc(x.t) + '</b><small>' + esc(x.why) + '</small><em>' + (x.done ? 'On' : x.need ? 'Needed' : 'Optional') + '</em></span></button></li>').join('') + '</ol></section>';
+      const tabs = '<nav class="ag-cn-tabs" role="tablist" aria-label="Connections">' + TABS.map(([k, t, sub]) => '<button type="button" role="tab" data-ag="cn-tab" data-v="' + k + '" aria-selected="' + (tab === k) + '"><b>' + t + '</b><small>' + sub + '</small></button>').join('') + '</nav>';
+      // "Coming soon" cards take a whole card each; list them in one line instead.
+      const soonLine = list => { const l = list.filter(i => soon(i.id)); return l.length ? '<p class="ag-cn-soon">' + I('clock') + '<span><b>Coming soon:</b> ' + esc(l.map(i => i.name).join(', ')) + '. Nothing to do now. We will tell you when each one is ready.</span></p>' : ''; };
+      const groupHtml = names => { const gs = groups.filter(g => names.includes(g[0])); const all = [].concat(...gs.map(g => g[1]));
+        return gs.map(([gname, list]) => { const ready = list.filter(i => !soon(i.id)); if (!ready.length) return '';
+          return '<section class="ag-group"><h3 class="ag-gh">' + I(GICON[gname] || 'plug') + esc(gname) + '<span class="muted">' + ready.filter(i => i.connected).length + ' of ' + ready.length + ' on</span></h3><div class="ag-icards">' + ready.map(icard).join('') + '</div></section>'; }).join('') + soonLine(all); };
+      // Airbnb & other sites: ask how the host takes bookings elsewhere, then show only the way that fits.
+      const path = st.cn_path;
+      const apiOn = addons.some(i => i.api && i.connected), icalOn = addons.some(i => !i.api && i.connected);
+      const showApi = !path || path === 'cm' || apiOn, showIcal = !path || path === 'ota' || path === 'cm' || icalOn, showHub = !path || path === 'ota' || hubOn;
+      const opt = (k, ic, t, d) => '<button type="button" class="ag-cn-path' + (path === k ? ' on' : '') + '" data-ag="cn-path" data-v="' + k + '" aria-pressed="' + (path === k) + '">' + I(ic) + '<span><b>' + t + '</b><small>' + d + '</small></span></button>';
+      const chooser = '<section class="a-card ag-card ag-cn-ask"><div><span class="eyebrow">Start here</span><h3>Where else do guests book your home?</h3><p>Pick the one that sounds like you and we show only what you need. You can change it any time.</p></div>' +
+        '<div class="ag-cn-paths">' + opt('direct', 'home', 'Only on my own site', 'No other listings') + opt('ota', 'globe', 'On Airbnb, Booking.com or Vrbo', 'I manage the listings myself') + opt('cm', 'sync', 'Through a channel manager', 'Beds24, Smoobu, Hostaway, Guesty, Lodgify or another') + '</div>' +
+        (path === 'direct' ? '<p class="ag-cn-answer good">' + I('check') + '<span><b>You do not need anything here.</b> Your own site is the only place to book, so nothing can double book. If you add a listing on another site later, come back to this tab.</span></p>' : '') +
+        (path === 'ota' ? '<p class="ag-cn-answer">' + I('bolt') + '<span><b>Two ways to stop double bookings.</b> Calendar links (\xA3' + BB.ALL_CHANNELS.addon + '/month) work today: paste each site\u2019s calendar link below and dates booked there close on your site. All channels (\xA3' + BB.ALL_CHANNELS.price + '/month) also keeps your prices and minimum stays in step on your existing listings. Both are optional.</span></p>' : '') +
+        (path === 'cm' ? '<p class="ag-cn-answer">' + I('bolt') + '<span><b>Connect your channel manager once.</b> If it is Beds24, Smoobu, Hostaway, Guesty or Lodgify, paste your API key below: it is the fastest way. Any other channel manager works with its calendar link. Do not add Airbnb or Booking.com links as well, because your channel manager already covers them.</span></p>' : '') +
+        '</section>';
+      const icalCards = addons.filter(i => !i.api && (!i.site || i.shown || i.connected)).filter(i => (path !== 'cm' || i.id === 'cm' || i.connected) && (path !== 'ota' || i.id !== 'cm' || i.connected));
+      const icalBlock = showIcal && path !== 'direct' ? '<section class="ag-group ag-addons"><div class="ag-addon-h"><div><span class="eyebrow">' + (path === 'cm' ? 'Any other channel manager' : 'Works today \xB7 \xA3' + BB.ALL_CHANNELS.addon + '/month add-on') + '</span><h3 class="disp">' + (path === 'cm' ? 'Use its calendar link' : 'Calendar links') + '</h3>' +
+          '<ol class="ag-cn-how"><li><b>1</b><span>Copy the calendar link (iCal) from ' + (path === 'cm' ? 'your channel manager' : 'Airbnb, Booking.com, Vrbo or any site') + ' and paste it here.</span></li><li><b>2</b><span>Dates booked there close on your own site.</span></li><li><b>3</b><span>Paste the link we give you back into that site, so it closes the nights booked with you.</span></li></ol>' +
+          '<p>We check every few minutes, and again the moment a guest starts booking. Dates only: never guests, prices or messages.</p></div>' + (syncing.length ? BB.pill('good', 'On for ' + syncing.length + (syncing.length === 1 ? ' calendar' : ' calendars')) : BB.pill('muted', 'Not added')) + '</div>' +
+          '<div class="ag-icards">' + icalCards.map(icard).join('') + '</div>' + (path === 'cm' ? '' : sitePick(inst)) + '</section>' : '';
+      const apiBlock = showApi && path !== 'direct' && addons.some(i => i.api) ? '<section class="ag-group ag-addons"><div class="ag-addon-h"><div><span class="eyebrow">Fastest \xB7 included in the \xA3' + BB.ALL_CHANNELS.addon + '/month add-on</span><h3 class="disp">Connect your channel manager directly</h3><p>Use Beds24, Smoobu, Hostaway, Guesty or Lodgify? Paste your API key instead of calendar links. Dates booked anywhere close on your site within minutes, and your direct bookings close the same nights in your channel manager, which passes them on to Airbnb, Booking.com and Vrbo.</p></div></div><div class="ag-icards">' + addons.filter(i => i.api).map(icard).join('') + '</div></section>' : '';
+      const pick = (k, ic, t, price, d) => '<button type="button" class="ag-cn-opt" data-ag="cn-path" data-v="' + k + '">' + I(ic) + '<span><b>' + t + '</b><small>' + d + '</small></span><em>' + price + '</em></button>';
+      const g0 = (BB.BOOT && BB.BOOT.hub) || null; const hubWaiting = S().live && (!g0 || !g0.live);
+      const overview = '<section class="a-card ag-card ag-cn-ask"><div><span class="eyebrow">Your options</span><h3>Three ways to keep other sites in step</h3><p>All optional. You do not need any of them to take direct bookings.</p></div><div class="ag-cn-opts">' +
+        pick('ota', 'cal', 'Calendar links', '\xA3' + BB.ALL_CHANNELS.addon + '/month', 'Paste each site\u2019s calendar link. Dates booked on Airbnb, Booking.com or Vrbo close on your site, and the other way round. Works today.') +
+        pick('cm', 'sync', 'Connect your channel manager', 'Same \xA3' + BB.ALL_CHANNELS.addon + ' add-on', 'Already use Beds24, Smoobu, Hostaway, Guesty or Lodgify? Paste your API key once. Fastest way to close dates.') +
+        pick('ota', 'globe', 'All channels', '\xA3' + BB.ALL_CHANNELS.price + '/month', 'Keeps your existing listings in sync: dates, prices and minimum stays, all set from here.' + (hubWaiting ? ' Switches on once enough hosts have joined. Calendar links cover you until then.' : '')) +
+        '</div></section>';
+      const nothingYet = !path && !hubOn && !syncing.length && !addons.some(i => i.connected);
+      const sitesTab = chooser + (nothingYet ? overview : path === 'cm' ? apiBlock + icalBlock : (hubWaiting && !hubOn ? icalBlock + (showHub && path !== 'direct' ? hub(inst) : '') : (showHub && path !== 'direct' ? hub(inst) : '') + icalBlock) + apiBlock);
+      const body = tab === 'sites' ? sitesTab : tab === 'found' ? groupHtml(['Get found', 'Pricing']) : tab === 'how' ? diagram : groupHtml(['Payments', 'Messaging', 'Operations']) + '<p class="ag-cn-next">' + I('arrow') + '<span>Also list on Airbnb, Booking.com or Vrbo? <button type="button" class="ag-link" data-ag="cn-tab" data-v="sites">Stop double bookings</button>. Want more guests from Google? <button type="button" class="ag-link" data-ag="cn-tab" data-v="found">Get found</button>.</span></p>';
       return wrap(inst, 'ag-conn',
-        vh('Connections', 'What runs your direct bookings, from payments and email to door codes, plus All channels to keep your listings on every booking site in sync. Turn one off and see exactly what changes.', syncing.length ? '<button class="btn" data-ag="cn-syncall">' + I('sync') + 'Check synced calendars</button>' : '') +
+        vh('Connections', 'The services that run your bookings. Turn on the must-haves first. Everything else is optional, and you can switch anything off again.', syncing.length ? '<button class="btn" data-ag="cn-syncall">' + I('sync') + 'Check synced calendars</button>' : '') +
         (res && res.id === 'all' ? '<div class="ag-banner ' + (res.blks.length ? 'good' : 'info') + '">' + I(res.blks.length ? 'check' : 'sync') + '<div><p>' + (res.blks.length ? '<b>' + res.blks.length + (res.blks.length === 1 ? ' stay' : ' stays') + ' booked elsewhere.</b> Those dates are now blocked on your own sites, so you never double book.' : 'Calendars checked. No new dates.') + '</p>' + (res.blks.length ? '<div class="ag-links">' + res.blks.map(k => '<button class="btn sm" data-ag-nav="calendar">' + esc(k.note) + ' \xB7 ' + esc(BB.q.property(k.pid).short) + ' \xB7 ' + D.fmt(k.from) + ' \u2013 ' + D.fmt(k.to) + '</button>').join('') + '</div>' : '') + '</div></div>' : '') +
-        diagram + hub(inst) +
-        groups.map(([gname, list]) => '<section class="ag-group"><h3 class="ag-gh">' + I(GICON[gname] || 'plug') + esc(gname) + '<span class="muted">' + list.filter(i => i.connected).length + ' of ' + list.length + ' connected</span></h3><div class="ag-icards">' + list.map(icard).join('') + '</div></section>').join('') +
-        (addons.length ? '<section class="ag-group ag-addons"><div class="ag-addon-h"><div><span class="eyebrow">Optional add-on</span><h3 class="disp">Calendar sync add-on, \xA315/month</h3><p>Calendar sync with your channel manager, Airbnb, Vrbo, Booking.com or any site with a calendar link. Paste each calendar link (iCal) and dates booked there are blocked on your sites, then paste your Bookingbooster link back into each site so they block each other and your direct bookings. We check every few minutes, and again the moment a guest starts booking. Dates only: never guests, prices or messages. You do not need it to take direct bookings.</p></div>' + (syncing.length ? BB.pill('good', 'On for ' + syncing.length + (syncing.length === 1 ? ' calendar' : ' calendars')) : BB.pill('muted', 'Not added')) + '</div><div class="ag-icards">' + addons.filter(i => !i.api && (!i.site || i.shown || i.connected)).map(icard).join('') + '</div>' + sitePick(inst) +
-          (addons.some(i => i.api) ? '<div class="ag-addon-h ag-addon-sub"><div><h3 class="disp">Or connect your channel manager directly</h3><p>Use Beds24, Smoobu, Hostaway, Guesty or Lodgify? Connect it with your own API key instead of calendar links. Dates booked anywhere close on your sites within minutes, and your direct bookings close the same nights in your channel manager, which passes them on to Airbnb, Booking.com and Vrbo. Calendar links can take a few hours to reach Airbnb; this does not.</p></div></div><div class="ag-icards">' + addons.filter(i => i.api).map(icard).join('') + '</div>' : '') + '</section>' : '') + BB.aiTm('ag-tm'));
+        issueBox + setup + tabs + '<div class="ag-cn-body" role="tabpanel">' + body + '</div>' + BB.aiTm('ag-tm'));
     },
   }, hooks);
 })();
@@ -2426,6 +2549,12 @@ var require_bb_embedded_files = __commonJS({
     ['Google and AI search', null, [['seoTitle', 'Google title', 'Up to 62 characters', 0, 62], ['seoDescription', 'Google description', 'Up to 160 characters', 1, 160]]],
   ];
 
+  // Before a first design: say what Site builder is for, and that it designs from the details in Website & SEO.
+  function intro(p) {
+    const c = BB.ready && BB.ready.check ? BB.ready.check(p) : null, early = c && !c.complete;
+    return '<div class="ag-banner ' + (early ? 'warn' : 'info') + ' sb-intro">' + I(early ? 'pen' : 'spark') + '<div><p><b>Optional.</b> Your home already has a ready-made site with the look you chose in Website & SEO. Site builder gives it a one-of-a-kind design instead, made from the same details and photos, and you can switch back any time.' +
+      (early ? ' <b>Fill in your home first (' + c.pct + '% done)</b>, so Claude has real photos and words to design with.' : '') + '</p></div><button class="btn sm" data-ag-nav="website">' + I('web') + (early ? 'Finish my details' : 'Open Website & SEO') + '</button></div>';
+  }
   function siteOf(pid) { return (((S().studio || {}).sites) || {})[pid] || null; }
   function busy(inst) {
     const n = inst.st.sb_step || 0;
@@ -2543,7 +2672,7 @@ var require_bb_embedded_files = __commonJS({
   }
 
   V.builder = {
-    label: 'Site builder', group: 'Get found', icon: 'spark', order: 5,
+    label: 'Site builder', group: 'Get found', icon: 'spark', order: 12,
     render(inst) {
       const s = S(), st = inst.st, M = meta(inst);
       const p = s.properties.find(x => x.id === st.sb_pid) || s.properties[0];
@@ -2569,6 +2698,7 @@ var require_bb_embedded_files = __commonJS({
           '<ul>' + M.principles.slice(0, 4).map(x => '<li>' + I('check') + esc(x.split('. ')[0]) + '</li>').join('') + '</ul></div></div>';
       return '<div class="ag sb">' + vh('Site builder', 'Claude designs a premium, direct-booking website for each home. Every page follows a tested design system, so it never looks like a template or like AI.', acts) + tabsH +
         (pubd && !dirty ? '<div class="ag-banner good">' + I('check') + '<p>Live on <b class="mono">' + esc(p.domain || '') + '</b> since ' + ago(site.publishedAt) + '. Search engines see the same structured data as before.</p></div>' : '') +
+        (sp ? '' : intro(p)) +
         '<div class="sb-cols">' + left + right + '</div></div>';
     },
     after: previewAfter,
@@ -3281,6 +3411,23 @@ var require_bb_embedded_files = __commonJS({
 .x-app .a-hub .a-minis { grid-column: 1 / -1; }
 .x-app .a-hub-a { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 720px) { .x-app .a-hub { grid-template-columns: minmax(0, 1fr); } }
+
+/* Dashboard: a new host's first steps, in order */
+.x-app .a-start { display: grid; gap: 14px; background: linear-gradient(120deg, var(--primary-soft), var(--surface) 65%); border-color: color-mix(in oklab, var(--primary) 30%, var(--line)); }
+.x-app .a-start-h h3 { margin: 4px 0 2px; font: 700 20px var(--font-display); letter-spacing: -.02em; }
+.x-app .a-start-h p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.x-app .a-start-l { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.x-app .a-start-l > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); cursor: pointer; }
+.x-app .a-start-l > li:hover { border-color: var(--line-2); }
+.x-app .a-start-l > li.a-start-then { cursor: default; border-style: dashed; background: transparent; }
+.x-app .a-start-l .a-row-t > span { white-space: normal; }
+.x-app .a-start-n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 600 13px var(--mono); background: var(--primary); color: #fff; }
+.x-app .a-start-then .a-start-n { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+.x-app .a-start-n svg { width: 14px; height: 14px; }
+@media (max-width: 700px) {
+  .x-app .a-start-l > li { grid-template-columns: auto minmax(0, 1fr); }
+  .x-app .a-start-l > li .a-row-m { grid-column: 2; justify-content: flex-start; }
+}
 ` }, "/app/web/src/app.js": { "t": `/* Bookingbooster prototype: host console frame (sidebar, top bar, search, notifications, routing, modal host)
    and the "Run" views: dashboard, calendar, reservations, booking, inbox, check-in, payments, notifications. */
 (function () {
@@ -3377,12 +3524,13 @@ var require_bb_embedded_files = __commonJS({
       html += '<button class="a-nav" data-a="nav" data-view="' + it.k + '" aria-current="' + (act === it.k ? 'page' : 'false') + '">' + ic(it.icon) + '<span>' + esc(it.label) + '</span>' + badgeOf(it) + '</button>';
     });
     if (grp !== null) html += '</div>';
-    const soonIds = (s.live && BB.BOOT && BB.BOOT.soon) || [], core = s.integrations.filter(i => !i.addon && !soonIds.includes(i.id)), on = core.filter(i => i.connected).length, dropped = s.live ? core.some(i => !i.connected && i.lastSync) : on < core.length - 3;
+    const soonIds = (s.live && BB.BOOT && BB.BOOT.soon) || [], core = s.integrations.filter(i => !i.addon && !soonIds.includes(i.id)), on = core.filter(i => i.connected).length, must = core.filter(i => i.id === 'stripe' || i.id === 'email'), mustOff = must.filter(i => !i.connected), dropped = s.live ? core.some(i => !i.connected && i.lastSync) : on < core.length - 3;
     return '<aside class="a-side" aria-label="Console navigation">' +
       '<div class="a-side-top">' + BB.lockup() + '</div>' +
       '<button class="a-biz" data-a="nav" data-view="dashboard"><i></i><span><b>' + esc(s.account.business) + ' \xB7 ' + plural(s.properties.length, 'home') + '</b><em>' + esc(s.account.plan) + ' plan</em></span></button>' +
       '<nav class="a-navs">' + html + '</nav>' +
-      '<button class="a-side-foot" data-a="nav" data-view="connections"><span class="a-pulse' + (dropped ? ' warn' : '') + '"></span><span><b>' + on + ' of ' + core.length + ' connections on</b><em>Checked ' + esc(s.clock) + '</em></span></button>' +
+      (mustOff.length ? '<button class="a-side-foot" data-a="nav" data-view="connections" data-id="setup"><span class="a-pulse warn"></span><span><b>Finish setup: ' + (must.length - mustOff.length) + ' of ' + must.length + ' must-haves on</b><em>' + esc(mustOff.map(i => i.id === 'stripe' ? 'Card payments' : i.id === 'email' ? 'Guest emails' : i.name).join(' and ')) + ' still off</em></span></button>'
+        : '<button class="a-side-foot" data-a="nav" data-view="connections"><span class="a-pulse' + (dropped ? ' warn' : '') + '"></span><span><b>' + on + ' of ' + core.length + ' connections on</b><em>Checked ' + esc(s.clock) + '</em></span></button>') +
       '</aside>';
   }
   function strip(inst) {
@@ -3722,8 +3870,8 @@ var require_bb_embedded_files = __commonJS({
     });
     return out;
   }
-  function needItems() {
-    const s = S(), t = s.today, out = setupItems();
+  function needItems(skipSetup) {
+    const s = S(), t = s.today, out = skipSetup ? [] : setupItems();
     needsCheckin().sort(byIn).forEach(b => {
       const g = gOf(b), c = b.checkin, onlyDep = c.id && c.selfie && c.agreement && !c.deposit, r = remindedAt(b.id);
       out.push({ tone: b.checkIn === t ? 'bad' : 'warn', icon: onlyDep ? 'card' : 'key', title: g.name + (onlyDep ? ': deposit pending' : ': check-in unfinished'),
@@ -3738,15 +3886,23 @@ var require_bb_embedded_files = __commonJS({
   }
   function needRow(n) { return '<div class="a-row a-need t-' + n.tone + '" ' + n.open + ' role="link" tabindex="0"><span class="a-ico">' + ic(n.icon) + '</span><span class="a-row-t"><b>' + esc(n.title) + '</b><span>' + esc(n.sub) + '</span></span><span class="a-row-m">' + (n.btn || '') + '</span></div>'; }
 
+  // A new host's first screen: the few steps between them and their first direct booking, in order, at the top.
+  function getStarted(steps) {
+    if (!steps.length) return '';
+    return '<div class="a-s12"><section class="a-card a-start"><div class="a-start-h"><div><span class="eyebrow">Get ready for your first direct booking</span><h3>' + (steps.length === 1 ? 'One step left' : plural(steps.length, 'step') + ' left') + '</h3><p>Do these in order. Each one takes a few minutes, and the rest of this dashboard fills in as bookings come.</p></div></div>' +
+      '<ol class="a-start-l">' + steps.map((n, k) => '<li class="a-need t-' + n.tone + '" ' + n.open + ' role="link" tabindex="0"><span class="a-start-n">' + (k + 1) + '</span><span class="a-row-t"><b>' + esc(n.title) + '</b><span>' + esc(n.sub) + '</span></span><span class="a-row-m">' + (n.btn || '') + '</span></li>').join('') +
+      '<li class="a-start-then"><span class="a-start-n">' + ic('send') + '</span><span class="a-row-t"><b>Then share your booking site</b><span>Put the link in your Airbnb guidebook, Instagram bio and emails to past guests. Every booking through it is commission free.</span></span></li></ol></section></div>';
+  }
   // All channels on the dashboard: what it is doing for the host when on, and what they would get when off.
-  function allChannels() {
+  function allChannels(setupLeft) {
     const s = S(), i = BB.q.integration('hub'); if (!i) return '';
+    if (setupLeft && !i.connected) return ''; // finish the basics first; it is always in Connections
     const g = (BB.BOOT && BB.BOOT.hub) || null, waiting = s.live && (!g || !g.live);
     if (!i.connected) {
       if (s.account.hideHub) return '';
       return '<div class="a-s12"><section class="a-card a-hub"><div class="a-hub-t"><span class="eyebrow">Add-on</span><h3>Keep every booking site in sync, from here</h3><p>Airbnb, Booking.com, Vrbo, Expedia and 70+ more, all fed from your one calendar. A booking anywhere closes the dates everywhere, a price change here updates every site, and every booking lands in this console. From \xA3' + BB.ALL_CHANNELS.addon + ' a month, with no channel manager to pay for.</p></div>' +
         '<ul class="a-hub-p"><li>' + ic('check') + 'No double bookings</li><li>' + ic('check') + 'One price list everywhere</li><li>' + ic('check') + 'Every booking in one place</li></ul>' +
-        '<div class="a-hub-a"><button class="btn primary sm" data-a="nav" data-view="connections">See All channels' + ic('arrow') + '</button><button class="btn ghost sm" data-hidehub>Not now</button></div></section></div>';
+        '<div class="a-hub-a"><button class="btn primary sm" data-a="nav" data-view="connections" data-id="sites">See All channels' + ic('arrow') + '</button><button class="btn ghost sm" data-hidehub>Not now</button></div></section></div>';
     }
     const fut = s.blocks.filter(k => k.sync === 'hub' && k.to > s.today);
     const sites = [...new Set(s.blocks.filter(k => k.sync === 'hub' && k.ota).map(k => k.ota))];
@@ -3755,7 +3911,7 @@ var require_bb_embedded_files = __commonJS({
     return '<div class="a-s12"><section class="a-card a-hub on"><div class="a-hub-t"><span class="eyebrow">All channels \xB7 ' + (s.account.tier === 'all' ? 'dates and prices' : 'dates') + '</span><h3>' + (waiting ? 'You are on the list for All channels' : 'Your homes are in step on every site') + '</h3><p>' +
       (waiting ? 'Your listings are linked automatically the moment it switches on. Calendar links keep you covered until then.' : i.error ? esc(i.error) : (i.lastSync ? 'Last sent ' + esc(BB.ago(i.lastSync)) + '. ' : '') + (sites.length ? 'Bookings from ' + esc(sites.join(', ')) + ' land here by themselves.' : 'Connect Airbnb, Booking.com or Vrbo to each home and their bookings land here by themselves.')) + '</p></div>' +
       '<div class="a-minis"><div><span>Status</span><b>' + esc(sub) + '</b></div><div><span>Coming up from other sites</span><b class="num">' + fut.length + '</b></div><div><span>Sites with bookings</span><b class="num">' + sites.length + '</b></div></div>' +
-      '<div class="a-hub-a"><button class="btn sm" data-a="nav" data-view="connections">' + (waiting ? 'See details' : 'Connect sites') + ic('arrow') + '</button></div></section></div>';
+      '<div class="a-hub-a"><button class="btn sm" data-a="nav" data-view="connections" data-id="sites">' + (waiting ? 'See details' : 'Connect sites') + ic('arrow') + '</button></div></section></div>';
   }
   V.dashboard = {
     label: 'Dashboard', group: 'Run', icon: 'dash', order: 10,
@@ -3775,7 +3931,7 @@ var require_bb_embedded_files = __commonJS({
         '<div class="a-s3"><div class="a-kpi hi"><span>Fees saved this year</span><b class="num">' + BB.money(m.saved) + '</b><em class="up">' + plural(m.directYearCount, 'direct stay') + '</em><small>vs paying Airbnb\u2019s 15.5% host fee</small></div></div>' +
         '<div class="a-s3"><div class="a-kpi"><span>Occupancy, next 30 days</span><b class="num">' + pct(m.occ) + '</b>' + delta(m.occ, prevOcc, 'pts') + '<small>vs the last 30 days</small></div></div>';
       const today = [...arr.map(b => bookingRow(b, 'arr')), ...dep.map(b => bookingRow(b, 'dep')), ...un.map(threadRowMini)];
-      const needs = needItems();
+      const steps = setupItems(), needs = needItems(true);
       const ai = BB.aiScore(), task = s.ai.tasks.find(x => !x.done);
       const sent = s.campaigns.filter(c => c.status === 'sent').sort((a, b) => (b.sentAt || '').localeCompare(a.sentAt || ''))[0];
       const vis = m.visitors;
@@ -3789,10 +3945,10 @@ var require_bb_embedded_files = __commonJS({
         '<span class="a-tile-f">' + BB.money(sent.revenue) + ' in direct bookings' + ic('arrow') + '</span></button>' : '<div class="a-empty"><p>No campaigns sent yet.</p><button class="btn sm" data-a="nav" data-view="campaigns">Write your first campaign</button></div>';
       return vh(hello + ', ' + esc(fst(s.account.owner)), esc(D.fmt(t, { weekday: 'long', month: 'long' })) + ' \xB7 ' + sum,
           '<button class="btn sm" data-a="nav" data-view="calendar">' + ic('cal') + 'Calendar</button><button class="btn sm" data-a="nav" data-view="checkin">' + ic('key') + 'Check-in board</button>') +
-        '<div class="a-grid">' + kpis + allChannels() +
+        '<div class="a-grid">' + getStarted(steps) + kpis + allChannels(steps.length > 0) +
           '<div class="a-s8">' + card('Direct revenue: new vs returning guests', 'Earned per night, GBP', revChart(m)) + '</div>' +
           '<div class="a-s4 a-last">' + card('Today', D.fmt(t, { weekday: 'short' }), today.length ? '<div class="a-list a-today">' + today.join('') + '</div>' : '<div class="a-empty"><p>No arrivals, departures or messages today.</p></div>') + '</div>' +
-          '<div class="a-s8">' + card('Needs you', needs.length ? plural(needs.length, 'item') : 'All clear', needs.length ? '<div class="a-list a-needs">' + needs.map(needRow).join('') + '</div>' : '<div class="a-empty">' + ic('check') + '<p>You are all caught up. Deposits, check-ins and messages are handled.</p></div>') + '</div>' +
+          '<div class="a-s8">' + card('Needs you', needs.length ? plural(needs.length, 'item') : steps.length ? 'Nothing else' : 'All clear', needs.length ? '<div class="a-list a-needs">' + needs.map(needRow).join('') + '</div>' : '<div class="a-empty">' + ic('check') + '<p>' + (steps.length ? 'Nothing else needs you. Finish the steps above first.' : 'You are all caught up. Deposits, check-ins and messages are handled.') + '</p></div>') + '</div>' +
           '<div class="a-s4 a-last">' + card('Where bookings came from', 'Last 12 months', sources) + '</div>' +
           '<div class="a-s4">' + card('AI visibility', ai.total + ' tracked questions', '<button class="a-tile a-ai" data-a="nav" data-view="ai">' + gauge(ai.score) + '<span><b>Mentioned in ' + ai.mentioned + ' of ' + ai.total + '</b><span class="muted">' + (task ? 'Next: ' + esc(task.text) + '.' : s.ai.checkedAt ? 'Every suggested fix is done.' : 'Not checked yet.') + '</span></span></button>') + '</div>' +
           '<div class="a-s4">' + card('Last campaign', sent ? 'Sent ' + D.fmt(sent.sentAt) : '', camp) + '</div>' +
@@ -3875,7 +4031,7 @@ var require_bb_embedded_files = __commonJS({
         '<div class="a-grid a-mt">' +
           '<div class="a-s8">' + card('Gap nights', 'Next 30 days', gaps.length ? '<div class="a-list">' + gaps.map(gp => '<div class="a-row"><span class="a-ico">' + ic('cal') + '</span><span class="a-row-t"><b>' + esc(gp.p.short + ' \xB7 ' + D.fmt(gp.from, { weekday: 'short' }) + ' \u2013 ' + D.fmt(gp.to)) + '</b><span>' + plural(gp.n, 'night') + ' between two stays' + (gp.n < gp.p.minNights ? ', shorter than your ' + gp.p.minNights + '-night minimum' : '') + ' \xB7 ' + BB.money(gp.value) + ' at your rates</span></span><span class="a-row-m"><button class="btn sm" data-calgap="' + gp.p.id + '|' + gp.from + '|' + gp.to + '">Select</button><button class="btn sm" data-a="nav" data-view="campaigns">Offer to past guests</button></span></div>').join('') + '</div>' : '<div class="a-empty"><p>No short gaps in the next 30 days.</p></div>') + '</div>' +
           '<div class="a-s4">' + (addonOn() ? card('Calendar sync add-on', '', '<div class="a-list">' + ADDONS.filter(c => BB.q.connected(c)).map(c => { const i = BB.q.integration(c); return '<div class="a-row"><span class="a-ico">' + ic('sync') + '</span><span class="a-row-t"><b>' + esc(i.name) + '</b><span>Checked ' + esc(BB.ago(i.lastSync || s.today + 'T' + s.clock)) + '</span></span><span class="a-row-m">' + BB.pill('good', 'On') + '</span></div>'; }).join('') + '</div><p class="a-note">Dates booked there show here as blocked, so you never double book. We read dates only, never guests, prices or messages.</p>')
-            : card('Your calendar', '', '<div class="a-own"><span class="a-ico">' + ic('lock') + '</span><p><b>Your sites are the only place to book.</b> Every stay here was booked direct, so nothing can double book.</p></div><p class="a-note">Still taking bookings elsewhere while you grow direct? The calendar sync add-on (\xA315/month) reads the calendar from your channel manager, Airbnb, Vrbo or Booking.com and blocks those dates here.</p><button class="btn sm" data-a="nav" data-view="connections">See the add-on' + ic('arrow') + '</button>')) + '</div>' +
+            : card('Your calendar', '', '<div class="a-own"><span class="a-ico">' + ic('lock') + '</span><p><b>Your sites are the only place to book.</b> Every stay here was booked direct, so nothing can double book.</p></div><p class="a-note">Still taking bookings elsewhere while you grow direct? The calendar sync add-on (\xA315/month) reads the calendar from your channel manager, Airbnb, Vrbo or Booking.com and blocks those dates here.</p><button class="btn sm" data-a="nav" data-view="connections" data-id="sites">See the add-on' + ic('arrow') + '</button>')) + '</div>' +
         '</div>';
     },
     click(ev, inst) {
@@ -9815,6 +9971,9 @@ body.p-lock { overflow: hidden; }
 .x-site .s-own-next span { color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
 .x-site .s-own-next span span { color: var(--fg); }
 @media (max-width: 560px) { .x-site .s-own-r { grid-template-columns: 52px minmax(0, 1fr); } .x-site .s-own-r > span:last-child { grid-column: 1 / -1; } .x-site .s-own-th > span:last-child { display: none; } }
+/* sign-up account fields: two per row so labels and hints are not cut off */
+.x-site .s-acct .s-grid2, .s-acct .s-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 560px) { .x-site .s-acct .s-grid2, .s-acct .s-grid2 { grid-template-columns: minmax(0, 1fr); } }
 ` }, "/app/web/src/site.js": { "t": `/* Bookingbooster prototype: our own marketing website (bookingbooster.com, selling to hosts) and the host signup wizard.
    Surface 'site'. opts.view: 'home' | 'onboard' | 'pricing'. Reads live numbers from the shared store and ends onboarding
    with BB.act.addProperty, so the new home shows up in the console, the property site and the activity feed. */
@@ -9833,12 +9992,14 @@ body.p-lock { overflow: hidden; }
   const ADDON = { name: 'All channels add-on', price: 15, all: 29 };
   // What the add-on adds a month: \xA315 for dates on every site, \xA329 with prices and minimum stays too (instead, not on top).
   const addonP = ob => ob.addon ? (ob.allCh ? ADDON.all : ADDON.price) : 0;
+  const hubWait = () => !!(BB.BOOT && BB.BOOT.mode === 'marketing' && BB.BOOT.hub && BB.BOOT.hub.need && !BB.BOOT.hub.live);
   function addonCard(ob, u) {
     const opt = (v, t, price, d) => '<button type="button" class="s-allch' + (ob.addon && !!ob.allCh === (v === 'prices') ? ' on' : '') + '" data-act="allch" data-v="' + v + '" aria-pressed="' + (ob.addon && !!ob.allCh === (v === 'prices')) + '"><b>' + t + ' <em>\xA3' + price + '/mo</em></b><small>' + d + '</small></button>';
     return '<div class="s-conn s-conn-addon' + (ob.addon ? ' on' : '') + '"><div class="s-conn-top"><span class="s-conn-ic">' + icon('sync') + '</span><span class="s-conn-t"><b>' + ADDON.name + '<span class="s-need">Optional \xB7 from \xA3' + ADDON.price + ' a month</span></b><em>Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync. A booking anywhere closes the dates everywhere, and every booking lands in your console. No channel manager to pay for.</em></span>' +
       '<button type="button" class="switch" role="switch" id="s-addon-' + u + '" data-act="addon" aria-checked="' + !!ob.addon + '" aria-label="' + ADDON.name + '"></button></div>' +
       (ob.addon ? '<div class="s-allchs">' + opt('dates', 'Dates on every site', ADDON.price, 'Open dates kept in step everywhere, plus calendar links.') + opt('prices', 'Dates and prices', ADDON.all, 'Also sends your prices and minimum stays to every site.') + '</div>' +
-        '<p class="s-addon-note">' + icon('check') + 'Added for \xA3' + addonP(ob) + ' a month. Your homes are set up for every site automatically; you link Airbnb, Booking.com or Vrbo in your console.</p>' : '') + '</div>';
+        '<p class="s-addon-note">' + icon('check') + 'Added for \xA3' + addonP(ob) + ' a month. After sign-up you link your existing Airbnb, Booking.com or Vrbo listings in your console, under Connections.</p>' +
+        (hubWait() ? '<p class="s-addon-note">' + icon('sync') + 'All channels switches on for everyone once ' + BB.BOOT.hub.need + ' hosts have joined. Until then calendar links keep your dates in step, included in the price.</p>' : '') : '') + '</div>';
   }
   const plan = id => PLANS.find(p => p.id === id) || PLANS[0];
   const perMonth = (p, annual) => annual ? Math.round(p.price * 10 / 12) : p.price;
@@ -9967,7 +10128,7 @@ body.p-lock { overflow: hidden; }
   }
 
   function logos() {
-    const names = ['Stripe', 'Apple Pay', 'Google Pay', 'Nuki', 'Yale', 'Google Business Profile', 'Google Search Console', 'Email', 'Text messages'];
+    const names = ['Stripe', 'Apple Pay', 'Google Pay', 'Nuki', 'Google Business Profile', 'Google Search Console', 'Email', 'Text messages'];
     return '<section class="s-logos" aria-label="Tools we run for you"><div class="s-w"><p class="eyebrow">Runs on tools you can trust</p><ul>' +
       names.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div></section>';
   }
@@ -9998,7 +10159,7 @@ body.p-lock { overflow: hidden; }
     const G = [
       { t: 't-yellow', pill: 'Guest app', h: 'Your house guide in <span class="s-hl">every guest\u2019s pocket.</span>',
         p: 'No download. Guests open it from their booking email, check in online in about three minutes, and the door code arrives on its own when they are done.',
-        pts: ['ID check, rental agreement and deposit hold', 'Door codes for Nuki and Yale smart locks', 'House guide, local tips and messages in one place'],
+        pts: ['ID check, rental agreement and deposit hold', 'Door codes for Nuki smart locks', 'House guide, local tips and messages in one place'],
         alt: 'The guest app on two phones: the trip page and messages',
         vis: phoneF('phone-guest', 's-fv-p1') + phoneF('phone-inbox', 's-fv-p2') + ncard('Check-in done', 'Door code sent', 'key', 's-fv-nc'),
         cta: ['Open the guest app', go('guest', { bookingId: (BB.q.upcoming()[0] || {}).id })] },
@@ -10258,7 +10419,7 @@ body.p-lock { overflow: hidden; }
   const LAUNCH = ['Publishing your site', 'Writing 6 local SEO pages', 'Adding AI-ready answers', 'Setting up guest check-in', 'Starting your guest list'];
   const CONNECT = [
     ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay, and hold deposits. Payouts go to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
-    ['lock', 'lock', 'Smart lock', 'Recommended', 'Nuki, Yale or Ultion. A unique door code for every stay, sent when check-in is done.', ['Create and remove door codes', 'Read lock battery and status']],
+    ['lock', 'lock', 'Smart lock', 'Recommended', 'Nuki smart locks. A unique door code for every stay, sent when check-in is done. Add it from your console any time.', ['Create and remove door codes', 'Read lock battery and status']],
   ];
 
   function newOb(planId) {
@@ -10415,7 +10576,7 @@ body.p-lock { overflow: hidden; }
       ['Home', d.name ? esc(d.name) + (d.area ? '<em>' + esc(d.area) + '</em>' : '') : null, ob.step > 2],
       ['Look', ob.step > 3 || ob.step === 3 ? THEMES[ob.theme].label + ' theme' : null, ob.step > 3],
       ['Domain', ob.domain ? esc(ob.domain) : null, ob.step > 4],
-      ['Connected', ob.step >= 5 ? (conns.length ? conns.join(', ') : 'Nothing yet') + (ob.addon ? '<em>+ All channels add-on</em>' : '') : null, ob.step > 5],
+      ['Connected', ob.step >= 5 ? (REAL() ? 'Stripe, first thing in your console' : conns.length ? conns.join(', ') : 'Nothing yet') + (ob.addon ? '<em>+ All channels add-on</em>' : '') : null, ob.step > 5],
       ['Plan', ob.step >= 6 ? p.name + ' \xB7 \xA3' + (perMonth(p, ob.annual) + addonP(ob)) + '/mo' + (ob.annual ? '<em>billed yearly</em>' : '') : null, ob.step > 6],
     ].filter(r => !SETUP() || (r[0] !== 'Connected' && r[0] !== 'Plan'));
     return '<aside class="s-rail" aria-label="Your setup so far"><p class="eyebrow">Your site so far</p>' +
@@ -10474,6 +10635,13 @@ body.p-lock { overflow: hidden; }
           '<form data-form="next" class="s-ob-form">' + navRow(ob.domain ? 'Use ' + ob.domain : 'Choose a domain', !ob.domain) + '</form>';
       }
       case 5: {
+        // A real sign-up cannot connect Stripe or a lock yet (that needs the account), so say plainly when it happens
+        // instead of a pretend "Connect" that the console then contradicts.
+        if (REAL()) return '<h1 class="s-ob-h">Payments, door codes and other sites.</h1><p class="s-ob-sub">Here is what you connect after sign-up, from your console. Nothing to do on this step except choose any add-on.</p>' +
+          '<div class="s-conns">' + CONNECT.map(([k, ic, name, need, desc]) => '<div class="s-conn"><div class="s-conn-top"><span class="s-conn-ic">' + icon(ic) + '</span><span class="s-conn-t"><b>' + name + '<span class="s-need ' + (k === 'stripe' ? 'req' : '') + '">' + (k === 'stripe' ? 'Needed' : 'Optional') + '</span></b><em>' + desc + '</em></span>' + BB.pill(k === 'stripe' ? 'info' : 'muted', k === 'stripe' ? 'First step in your console' : 'Any time') + '</div>' +
+            (k === 'stripe' ? '<p class="s-fine">Your console opens with this as step 1. It takes about 5 minutes with your UK bank details. Until then your site takes booking requests.</p>' : '') + '</div>').join('') +
+          addonCard(ob, u) + '</div>' +
+          '<form data-form="next" class="s-ob-form">' + navRow('Continue') + '</form>';
         const ready = ob.conn.stripe === 'on';
         return '<h1 class="s-ob-h">Connect payments and keys.</h1><p class="s-ob-sub">So guests can pay you directly and door codes send themselves. Each one takes a few seconds.</p>' +
           '<div class="s-conns">' + CONNECT.map(([k, ic, name, need, desc, perms]) => {
@@ -10508,7 +10676,7 @@ body.p-lock { overflow: hidden; }
             '<div><dt>Home</dt><dd><b>' + esc(d.name) + '</b><span>' + esc(d.area) + ' \xB7 ' + $(+d.nightly) + ' a night \xB7 sleeps ' + esc(d.sleeps) + ' \xB7 ' + esc(d.bedrooms) + ' bedrooms \xB7 ' + (d.pets ? 'pets welcome' : 'no pets') + '</span></dd><button class="btn sm ghost" data-goto="2">Edit</button></div>' +
             '<div><dt>Look</dt><dd><b>' + THEMES[ob.theme].label + '</b><span>' + THEMES[ob.theme].note + '</span></dd><button class="btn sm ghost" data-goto="3">Edit</button></div>' +
             '<div><dt>Domain</dt><dd><b>' + esc(ob.domain) + '</b><span>' + (ob.dMode === 'own' ? 'Your own domain. Add the DNS records after launch, your free address works until then' : /bookingbooster\\.site$/.test(ob.domain) ? 'Free address' : buying(ob) ? 'We register it in your name once your first payment goes through. ' + domainNote() : 'Included free for the first year') + '</span></dd><button class="btn sm ghost" data-goto="4">Edit</button></div>' +
-            (SETUP() ? '' : '<div><dt>Connected</dt><dd><b>' + (on.length ? on.map(c => c[2]).join(', ') : 'Nothing yet') + '</b><span>' + (ob.addon ? 'Plus the All channels add-on' : on.length < 2 ? 'Add a smart lock from your console any time' : 'Payments and door codes are ready') + '</span></dd><button class="btn sm ghost" data-goto="5">Edit</button></div>' +
+            (SETUP() ? '' : '<div><dt>Connected</dt><dd><b>' + (REAL() ? 'Stripe payments, after sign-up' : on.length ? on.map(c => c[2]).join(', ') : 'Nothing yet') + '</b><span>' + (REAL() ? 'Your console opens with it as step 1' + (ob.addon ? '. Plus the All channels add-on' : '') : ob.addon ? 'Plus the All channels add-on' : on.length < 2 ? 'Add a smart lock from your console any time' : 'Payments and door codes are ready') + '</span></dd><button class="btn sm ghost" data-goto="5">Edit</button></div>' +
             '<div><dt>Plan</dt><dd><b>' + p.name + (ob.addon ? ' + add-on' : '') + ' \xB7 \xA3' + total + ' a month</b><span>' + (ob.annual ? 'Plan billed ' + $(p.price * 10) + ' a year' : 'Billed monthly') + ', inc. VAT. No setup fee</span></dd><button class="btn sm ghost" data-goto="6">Edit</button></div>') +
           '</dl>' +
           '<form data-form="launch" class="s-ob-form" novalidate>' + (SETUP() ? (buying(ob) || ob.acctErr ? '<div class="s-acct">' + (buying(ob) ? regFields(inst) : '') + (ob.acctErr ? '<p class="s-err" role="alert">' + esc(ob.acctErr) + '</p>' : '') + '</div>' : '') : REAL() ? acctFields(inst) : '') + '<div class="s-ob-nav"><button type="button" class="btn ghost lg" data-act="back">' + icon('back') + 'Back</button><button class="btn primary lg s-glow" type="submit">' + icon('bolt') + (PAYFIRST() ? 'Continue to payment' : 'Launch my site') + '</button></div></form>';
@@ -10707,7 +10875,7 @@ body.p-lock { overflow: hidden; }
         if (kind === 'own') { const h = cleanOwn(ob.own), e = ownProblem(h); ob.ownErr = e; ob.domain = e ? '' : h; if (!e) ob.own = h; inst.render(); return; }
         if (kind === 'next') {
           if (ob.step === 4 && !ob.domain) return;
-          if (ob.step === 5 && ob.conn.stripe !== 'on') return;
+          if (ob.step === 5 && ob.conn.stripe !== 'on' && !REAL()) return;
           ob.step = nextStep(ob.step); if (ob.step === 4 && !ob.dRes && ob.dMode !== 'own') { ob.dq = ob.dq || slug(ob.d.name) + '.co.uk'; inst.render(); checkDomain(inst); } else inst.render();
           scrollTopOb(); return;
         }
@@ -27932,7 +28100,7 @@ Disallow: /
           description: mkt.DESCRIPTION,
           head: mkt.head(cfg.baseUrl, p) + (p === "/" ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : "") + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : "") + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : "") : ""),
           content: p === "/" ? mkt.content(cfg.baseUrl, co) : "",
-          boot: { mode: "marketing", state: marketing(), opts: Object.assign({ view }, pre), company: co, signupUrl: "/api/signup", dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: "/api/domains/search", payFirst: stripe.enabled, loggedIn: !!await me(req) }
+          boot: { mode: "marketing", state: marketing(), opts: Object.assign({ view }, pre), company: co, signupUrl: "/api/signup", hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: "/api/domains/search", payFirst: stripe.enabled, loggedIn: !!await me(req) }
         }), "text/html; charset=utf-8", { "cache-control": "no-cache" });
       }
       if (m === "GET" && Object.hasOwn(answers.PAGES, p)) {
@@ -28150,7 +28318,7 @@ Disallow: /
           return send(res, 200, pages.page({
             title: "Set up your site \xB7 Bookingbooster",
             robots: "noindex",
-            boot: { mode: "marketing", setup: true, setupUrl: "/api/setup", state: marketing(), opts: { view: "onboard" }, company: publicCompany(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: "/api/domains/search", loggedIn: true }
+            boot: { mode: "marketing", setup: true, setupUrl: "/api/setup", hub: effects.channex.pub(), state: marketing(), opts: { view: "onboard" }, company: publicCompany(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: "/api/domains/search", loggedIn: true }
           }), "text/html; charset=utf-8", { "cache-control": "no-store" });
         }
         if (p === "/api/setup" && m === "POST") return await setupHome(req, res, w);
