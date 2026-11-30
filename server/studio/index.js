@@ -76,6 +76,28 @@ module.exports = function (o) {
         BB.store.commit({ type: 'website', quiet: true }); });
       return reply(res, w.id, { spec }, headers), true;
     }
+    // Ready-made looks: six whole designs for this home, built instantly by the design rules (no AI, no wait).
+    if (api === '/api/studio/looks' && m === 'GET') {
+      const q = new URL(req.url, 'http://x').searchParams, prop = s.properties.find(x => x.id === q.get('propertyId')) || s.properties[0]; if (!prop) throw err(404, 'Home not found');
+      const page = parseInt(q.get('page'), 10) || 0;
+      const list = Gen.looks(s, prop, { page, vibe: q.get('vibe') || '' }).map(x => ({ look: x.look, direction: x.direction, name: D.DIRECTIONS[x.direction].name, mood: D.DIRECTIONS[x.direction].mood, template: x.template, templateName: (D.TEMPLATES[x.template] || {}).name || '', hero: x.sections[0].variant }));
+      return json(res, { looks: list, page, photos: render.facts(s, prop).photos.length }, 200, headers), true;
+    }
+    if (api === '/api/studio/choose' && m === 'POST') {
+      const j = await jsonBody(req, 2e3); const prop = s.properties.find(x => x.id === j.propertyId); if (!prop) throw err(404, 'Home not found');
+      const k = Math.max(0, parseInt(j.look, 10) || 0), per = 6, page = Math.floor(k / per);
+      const spec = Gen.looks(s, prop, { page, vibe: j.vibe || '' })[k - page * per]; if (!spec) throw err(400, 'That look is not available.');
+      const cur = ((s.studio || {}).sites || {})[prop.id] || {};
+      // a host who has already worked on the words keeps them when they change the look
+      if (cur.draft && cur.draft.copy && j.keepWords !== false) { spec.copy = cur.draft.copy; spec.qa = D.qa(spec, render.facts(s, prop)); }
+      delete spec.look; spec.at = new Date().toISOString();
+      await save(w.id, (S, BB) => { const sx = st(S); const x = sx.sites[prop.id] = sx.sites[prop.id] || {};
+        if (x.draft) x.history = [x.draft].concat(x.history || []).slice(0, 12);
+        x.draft = spec;
+        BB.log('site', 'Site builder', 'Picked the ' + D.DIRECTIONS[spec.direction].name + ' look for ' + prop.name + '. Preview it, then publish.', prop.id);
+        BB.store.commit({ type: 'website', quiet: true }); });
+      return reply(res, w.id, { spec }, headers), true;
+    }
     if (api === '/api/studio/edit' && m === 'POST') {
       const j = await jsonBody(req, 6e4); const prop = s.properties.find(x => x.id === j.propertyId); if (!prop) throw err(404, 'Home not found');
       const cur = ((s.studio || {}).sites || {})[prop.id]; if (!cur || !cur.draft) throw err(400, 'Design a site first.');
@@ -305,10 +327,15 @@ module.exports = function (o) {
     let mm;
     if ((mm = p.match(/^\/(?:app|demo)\/studio\/([^/]+)$/))) {
       const prop = w.state.properties.find(x => x.id === decodeURIComponent(mm[1])); if (!prop) return send(res, 404, 'Not found', 'text/plain'), true;
-      const site = ((w.state.studio || {}).sites || {})[prop.id]; const spec = site && (q.get('v') === 'published' ? site.published : site.draft);
+      const site = ((w.state.studio || {}).sites || {})[prop.id];
+      // ?look=N shows one of the ready-made looks before the host picks it
+      const lk = q.get('look') != null ? parseInt(q.get('look'), 10) || 0 : null;
+      const spec = lk != null ? Gen.looks(w.state, prop, { page: Math.floor(lk / 6), vibe: q.get('vibe') || '' })[lk % 6] : site && (q.get('v') === 'published' ? site.published : site.draft);
       if (!spec) return send(res, 404, 'No design yet', 'text/plain'), true;
       const url = urls.site(w, prop);
-      send(res, 200, render.site(w.state, prop, spec, siteCtx(w, prop, url, { preview: true, banner: q.get('bare') ? null : (isDemo ? 'Demo preview · bookings here are pretend' : 'Preview · ' + (q.get('v') === 'published' ? 'live version' : 'draft, not published yet')) })), HTML, { 'cache-control': 'no-store' });
+      // ?edit=1 (the console's live preview of the draft): words can be clicked and edited right on the page
+      const edit = lk == null && q.get('edit') && q.get('v') !== 'published';
+      send(res, 200, render.site(w.state, prop, spec, siteCtx(w, prop, url, { preview: true, edit, banner: q.get('bare') ? null : (isDemo ? 'Demo preview · bookings here are pretend' : 'Preview · ' + (q.get('v') === 'published' ? 'live version' : 'draft, not published yet')) })), HTML, { 'cache-control': 'no-store' });
       return true;
     }
     if ((mm = p.match(/^\/(?:app|demo)\/funnel\/([^/]+)\/(optin|offer|thanks)$/))) {

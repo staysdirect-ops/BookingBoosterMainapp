@@ -106,6 +106,32 @@ test('homes in the same account get different looks, and hosts can restyle with 
   const meta = (await t.call('/api/studio/meta')).body; assert.ok(Object.keys(meta.fonts).length >= 16 && Object.keys(meta.palettes).length >= 18 && Object.keys(meta.pageTemplates).length >= 6);
 });
 
+test('ready-made looks: six different finished designs, a one-click pick that keeps the host\'s words, and editing on the page', async () => {
+  const { p } = await t.home();
+  await t.act('updateProperty', p.id, { photos: [1, 2, 3, 4, 5, 6, 7, 8].map(i => ({ url: 'https://example.com/' + i + '.jpg', cap: 'Photo ' + i })), about: 'A stone cottage above the bay. Sea light in every room.', amenities: ['Sea view', 'Wood burner'] });
+  const l = await t.call('/api/studio/looks?propertyId=' + p.id);
+  assert.equal(l.status, 200); assert.equal(l.body.looks.length, 6);
+  assert.equal(new Set(l.body.looks.map(x => x.direction)).size, 6, 'six different art directions');
+  assert.ok(l.body.looks.every(x => x.name && x.templateName && x.hero !== 'type'), 'photos make image-led heroes');
+  const more = await t.call('/api/studio/looks?propertyId=' + p.id + '&page=1');
+  assert.equal(more.body.looks[0].look, 6); assert.notDeepEqual(more.body.looks.map(x => x.direction), l.body.looks.map(x => x.direction));
+  const cosy = await t.call('/api/studio/looks?propertyId=' + p.id + '&vibe=cosy'); assert.equal(cosy.body.looks[0].direction, 'ember', 'the feel leads');
+  // a look can be previewed before it is picked, and its gallery ends on a full row
+  const pv = await t.call('/app/studio/' + p.id + '?look=2'); assert.equal(pv.status, 200); assert.match(pv.body, /noindex/); assert.doesNotMatch(pv.body, /__COPY__/);
+  const shown = (pv.body.match(/data-lb="/g) || []).length; assert.ok(shown === 0 || [3, 6, 7, 9].includes(shown), 'gallery fills its rows: ' + shown);
+  // picking makes it the draft; a later pick keeps the words the host has changed
+  let c = await t.call('/api/studio/choose', { body: { propertyId: p.id, look: 3 } });
+  assert.equal(c.status, 200); assert.equal(c.body.spec.direction, l.body.looks[3].direction); assert.equal(c.body.spec.by, 'rules'); assert.ok(c.body.spec.qa.length >= 10);
+  await t.call('/api/studio/edit', { body: { propertyId: p.id, patch: { copy: { headline: 'Sea light in *every* room' } } } });
+  c = await t.call('/api/studio/choose', { body: { propertyId: p.id, look: 7 } });
+  assert.equal(c.body.spec.direction, more.body.looks[1].direction); assert.equal(c.body.spec.copy.headline, 'Sea light in *every* room');
+  assert.equal(c.body.state.studio.sites[p.id].history[0].direction, l.body.looks[3].direction, 'undo can bring the last look back');
+  // the console preview of the draft can be edited in place; the public site never carries the editor
+  const ed = await t.call('/app/studio/' + p.id + '?edit=1'); assert.match(ed.body, /window.__COPY__=/); assert.match(ed.body, /studio-edit/);
+  assert.doesNotMatch((await t.call('/app/studio/' + p.id)).body, /__COPY__/);
+  assert.equal((await t.call('/api/studio/choose', { body: { propertyId: 'nope', look: 0 } })).status, 404);
+});
+
 test('a live funnel takes a sign-up into the guest list and its code works', async () => {
   const { slug } = await t.home();
   const c = await t.call('/api/funnels/create', { body: { template: 'comeback', pct: 15 } });

@@ -201,7 +201,7 @@ dialog.lb p{color:#ddd;font-size:14px;text-align:center;margin:12px 0 0}
 @media(max-width:900px){.fq .w{grid-template-columns:1fr}}
 /* closing + footer */
 .cl{position:relative;min-height:70vh;display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;overflow:hidden;isolation:isolate}.cl img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
-.cl::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:-1}.cl.np{background:var(--ac);color:var(--acInk)}.cl.np::before{display:none}.cl .disp{max-width:14em;margin:0 auto 34px}.cl .btn{background:#fff;color:#111;border-color:#fff}
+.cl::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,.62),rgba(0,0,0,.42) 70%);z-index:-1}.cl .disp{text-shadow:0 2px 24px rgba(0,0,0,.35)}.cl.np{background:var(--ac);color:var(--acInk)}.cl.np::before{display:none}.cl .disp{max-width:14em;margin:0 auto 34px}.cl .btn{background:#fff;color:#111;border-color:#fff}
 .ft{background:var(--deep);color:var(--deepInk);padding:clamp(70px,9vw,120px) 0 40px}.ft .big{font-size:calc(clamp(3rem,10vw,10rem) * var(--ds));margin-bottom:60px}
 .ft .cols{display:flex;flex-wrap:wrap;justify-content:space-between;gap:24px;border-top:1px solid var(--deepLine);padding-top:26px;font-size:14px;color:var(--deepMut)}.ft a{text-decoration:none}.ft a:hover{text-decoration:underline}
 .mbar{display:none}
@@ -284,6 +284,8 @@ const MORE = `
 .cl-split .tx{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:clamp(40px,7vw,110px)}.cl-split .disp{margin-bottom:34px;max-width:11em}.cl-split .disp em{color:var(--acD)}.cl-split .btn:not(.gh){background:var(--dBtn);color:var(--dBtnI);border-color:var(--dBtn)}
 @media(max-width:820px){.cl-split{grid-template-columns:1fr}.cl-split .pic img{aspect-ratio:4/3}}
 .cl-min{text-align:center;background:var(--bg2)}.cl-min .disp{max-width:13em;margin:0 auto 34px}
+/* phones: four reviews are plenty before the booking calendar */
+@media(max-width:760px){.wall figure:nth-child(n+5),.rv-cards .row figure:nth-child(n+5){display:none}}
 `;
 
 /* ---------- line art for type-led heroes (no photos yet) ---------- */
@@ -356,11 +358,13 @@ const R = {
   },
   gallery(sec, f, c) {
     if (f.photos.length < 4) return '';
+    // only as many photos as fill the layout's last row, so the gallery never ends on a gap
+    const fit = ok => f.photos.slice(0, ok.filter(n => n <= f.photos.length).pop() || f.photos.length);
     const hd = '<div class="w"><div class="hd"><div><p class="eb" data-rv>' + esc(c.galleryEyebrow || 'Look around') + '</p><h2 class="disp h2" data-rv>' + fmtInline(c.galleryTitle || 'Inside and out') + '</h2></div><span class="mut num" data-rv>' + plural(f.photos.length, 'photo') + '</span></div></div>';
-    if (sec.variant === 'masonry') return '<section class="sec gal" id="gallery">' + hd + '<div class="w"><div class="msn" data-rv>' + f.photos.slice(0, 15).map((x, i) => '<button type="button" data-lb="' + i + '" aria-label="Open photo: ' + esc(x.alt) + '">' + img(x) + '</button>').join('') + '</div></div>' +
+    if (sec.variant === 'masonry') return '<section class="sec gal" id="gallery">' + hd + '<div class="w"><div class="msn" data-rv>' + fit([3, 6, 9, 12, 15]).map((x, i) => '<button type="button" data-lb="' + i + '" aria-label="Open photo: ' + esc(x.alt) + '">' + img(x) + '</button>').join('') + '</div></div>' +
       '<dialog class="lb" aria-label="Photo"><img alt=""><p></p></dialog></section>';
     if (sec.variant === 'strip') return '<section class="sec gal" id="gallery">' + hd + '<div class="strip" data-rv>' + f.photos.map(x => '<figure>' + img(x) + (x.cap ? '<figcaption>' + esc(x.cap) + '</figcaption>' : '') + '</figure>').join('') + '</div></section>';
-    return '<section class="sec gal" id="gallery">' + hd + '<div class="w"><div class="grid" data-rv>' + f.photos.slice(0, 14).map((x, i) => '<button type="button" data-lb="' + i + '" aria-label="Open photo: ' + esc(x.alt) + '">' + img(x) + '</button>').join('') + '</div></div>' +
+    return '<section class="sec gal" id="gallery">' + hd + '<div class="w"><div class="grid" data-rv>' + fit([3, 6, 7, 10, 13]).map((x, i) => '<button type="button" data-lb="' + i + '" aria-label="Open photo: ' + esc(x.alt) + '">' + img(x) + '</button>').join('') + '</div></div>' +
       '<dialog class="lb" aria-label="Photo"><img alt=""><p></p></dialog></section>';
   },
   amenities(sec, f, c) {
@@ -475,6 +479,33 @@ if(!j.ok){st.err=j.error||'Those dates could not be booked.';draw();return}if(j.
 st.done=j.invoiceUrl?{t:'You are booked',p:'Your invoice with the bank details is on its way to '+em+'. Pay within '+K.bank.days+' days to keep the dates.',u:j.tripUrl}:j.request?{t:'Request sent',p:'Your host will confirm shortly and email you a secure payment link.',u:j.tripUrl}:{t:'You are booked',p:'Your confirmation is on its way to '+em+'.',u:j.tripUrl};draw()}).catch(function(){st.busy=false;st.err='Something went wrong. Try again.';draw()})}
 draw()})();`;
 
+/* ---------- edit on the page (the console's live preview only) ---------- */
+// Finds each piece of the host's words on the page, by section, and makes it editable in place. Changes are sent
+// to the console (window.parent), which saves them to the draft. *word* emphasis and headline lines are kept.
+const EDIT = `(function(){var C=window.__COPY__||{},d=document;
+var S=function(s){return String(s||'').replace(/\\*/g,'').replace(/[“”"]/g,'').replace(/\\s+/g,' ').trim()},T=function(el){return S(el.textContent)};
+var KEYS={hero:['tagline','headline','subhead','cta'],story:['storyEyebrow','storyTitle','pull'],highlights:['highlightsEyebrow','highlightsTitle'],gallery:['galleryEyebrow','galleryTitle'],amenities:['amenitiesEyebrow','amenitiesTitle'],reviews:['reviewsEyebrow','reviewsTitle'],area:['areaEyebrow','areaTitle','areaIntro'],host:['hostEyebrow'],book:['bookEyebrow','bookTitle','bookText'],faq:['faqEyebrow','faqTitle'],closing:['closing','cta']};
+var TAGS='h1,h2,h3,p,blockquote,a,span,figcaption,b';
+function mark(root,items){if(!root)return;var els=[].slice.call(root.querySelectorAll(TAGS));items.forEach(function(it){var want=S(it.v);if(!want)return;els.forEach(function(el){if(el.closest('[data-ek]')||el.querySelector('[data-ek]')||T(el)!==want||el.closest('nav ul,.card,dialog,.mbar'))return;el.setAttribute('data-ek',it.k);if(it.i!=null)el.setAttribute('data-ei',it.i);if(it.f)el.setAttribute('data-ef',it.f);el.setAttribute('contenteditable','true');el.setAttribute('spellcheck','true')})})}
+var one=function(k){return{k:k,v:k==='headline'?String(C[k]||'').replace(/\\n/g,' '):C[k]}};
+d.querySelectorAll('[data-sec]').forEach(function(sec){var t=sec.getAttribute('data-sec'),items=(KEYS[t]||[]).map(one);
+if(t==='story')(C.story||[]).forEach(function(v,i){items.push({k:'story',i:i,v:v})});
+if(t==='highlights')(C.highlights||[]).forEach(function(h,i){items.push({k:'hl',i:i,f:'title',v:h.title},{k:'hl',i:i,f:'text',v:h.text})});
+mark(sec,items)});
+mark(d.querySelector('nav.nav'),[one('wordmark')]);mark(d.querySelector('footer.ft'),[one('footerLine')]);
+function ser(el){var out='';(function w(n){n.childNodes.forEach(function(c){if(c.nodeType===3)out+=c.nodeValue;else if(c.nodeName==='EM'||c.nodeName==='I')out+='*'+c.textContent+'*';else if(c.nodeName==='BR')out+='\\n';else if(c.nodeType===1&&c.nodeName.toLowerCase()!=='svg'){if(c.classList.contains('ln')&&out)out+='\\n';w(c)}})})(el);
+out=out.replace(/\\*\\s*\\*/g,'').replace(/[ \\t\\u00a0]+/g,' ').trim();if(el.getAttribute('data-ek')!=='headline')out=out.replace(/\\s*\\n\\s*/g,' ');return out.replace(/^[“"]|[”"]$/g,'')}
+var orig=null;d.addEventListener('focusin',function(e){var el=e.target.closest&&e.target.closest('[data-ek]');if(el)orig=ser(el)});
+d.addEventListener('focusout',function(e){var el=e.target.closest&&e.target.closest('[data-ek]');if(!el)return;var v=ser(el);if(v===orig||!v)return;
+var k=el.getAttribute('data-ek'),i=el.getAttribute('data-ei');d.querySelectorAll('[data-ek="'+k+'"]').forEach(function(o){if(o!==el&&o.getAttribute('data-ei')===i&&o.getAttribute('data-ef')===el.getAttribute('data-ef'))o.textContent=v.replace(/\\*/g,'')});
+parent.postMessage({bb:'studio-edit',k:k,i:i==null?null:+i,f:el.getAttribute('data-ef'),v:v},location.origin)});
+d.addEventListener('keydown',function(e){var el=e.target.closest&&e.target.closest('[data-ek]');if(!el)return;if(e.key==='Enter'&&!(e.shiftKey&&el.getAttribute('data-ek')==='headline')){e.preventDefault();el.blur()}if(e.key==='Escape'){el.blur()}});
+d.addEventListener('paste',function(e){if(!e.target.closest||!e.target.closest('[data-ek]'))return;e.preventDefault();d.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain').replace(/\\s+/g,' '))});
+d.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('[data-ek]'))e.preventDefault()},true);
+var st=d.createElement('style');st.textContent='[data-ek]{cursor:text;border-radius:3px;outline:1.5px dashed transparent;outline-offset:5px;transition:outline-color .15s}[data-ek]:hover{outline-color:color-mix(in srgb,var(--ac) 75%,transparent)}[data-ek]:focus{outline:2px solid var(--ac);background:color-mix(in srgb,var(--ac) 9%,transparent)}.ek-tip{position:fixed;left:16px;bottom:16px;z-index:90;background:#111;color:#fff;font:600 15px/1.2 system-ui,sans-serif;padding:12px 18px;border-radius:999px;box-shadow:0 10px 30px -10px rgba(0,0,0,.45);transition:opacity .4s;pointer-events:none}';d.head.appendChild(st);
+if(d.querySelector('[data-ek]')&&!sessionStorage.getItem('ek-tip')){var tip=d.createElement('div');tip.className='ek-tip';tip.textContent='Click any words to edit them here';d.body.appendChild(tip);sessionStorage.setItem('ek-tip','1');setTimeout(function(){tip.style.opacity='0'},4500)}
+})();`;
+
 /* ---------- whole pages ---------- */
 function head(o) {
   const L = o.look || D.look({ direction: o.dir, accent: o.accent });
@@ -503,7 +534,8 @@ function site(s, p, spec, ctx) {
   return head({ look: L, title, description, robots: ctx.preview ? 'noindex' : null, preload: overlay || (heroSec && heroSec.variant !== 'type') ? (f.photos[0] || {}).url : null, extra: ctx.preview ? '' : seo.head(s, p, ctx.url) }) +
     '<body><a class="skip" href="#book">Skip to booking</a>' + nav(f, c, types, overlay || typeHero, L.nav) + '<main>' + body + '</main>' + footer(f, c, ctx.url) +
     (ctx.banner ? '<div style="position:fixed;left:50%;top:86px;transform:translateX(-50%);z-index:70;background:#111;color:#fff;font:600 13px/1 system-ui;padding:10px 16px;border-radius:999px;box-shadow:0 10px 30px -10px rgba(0,0,0,.4)">' + ctx.banner + '</div>' : '') +
-    '<script>window.__ST__=' + JSON.stringify(boot).replace(/</g, '\\u003c') + '</script><script>' + CLIENT + '</script></body></html>';
+    '<script>window.__ST__=' + JSON.stringify(boot).replace(/</g, '\\u003c') + '</script><script>' + CLIENT + '</script>' +
+    (ctx.edit ? '<script>window.__COPY__=' + JSON.stringify(c).replace(/</g, '\\u003c') + '</script><script>' + EDIT + '</script>' : '') + '</body></html>';
 }
 
 module.exports = { site, facts, head, css, R, CLIENT, ARROW, fmtInline, headline, img, money, footer };

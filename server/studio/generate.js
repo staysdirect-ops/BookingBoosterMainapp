@@ -111,6 +111,36 @@ function layoutFor(f, dir, hero) {
   return secs;
 }
 
+/* ---------- ready-made looks: whole designs to pick from, built instantly by rules ---------- */
+// Directions ranked for this home: the best guess first, then the ones whose "suits" match its kind, its words and
+// the feel the host picked, then the rest. Stable per home, so the same page of looks always shows the same designs.
+function rankDirections(f, vibe) {
+  const first = guessDirection(f, vibe ? { vibe } : null);
+  const t = (f.name + ' ' + f.about + ' ' + f.area + ' ' + f.kind + ' ' + (f.theme || '') + ' ' + f.amenities.join(' ')).toLowerCase();
+  const kindWords = { cabin: /cabin|lodge|hut|fell|forest|wood/, beach: /sea|beach|coast|harbour|bay|cove|lake/, cottage: /cottage/, townhouse: /town|city|street|georgian/, apartment: /apartment|flat|loft/, barn: /barn/, farm: /farm/, luxury: /luxury|hot tub|sauna|boutique/, modern: /modern|contemporary|glass/, family: /family|kids|children/, hut: /hut|shepherd/, lodge: /lodge/ };
+  const score = k => (D.DIRECTIONS[k].suits || []).reduce((n, s) => n + (kindWords[s] && kindWords[s].test(t) ? 2 : 0), 0) + (vibe && VIBE_DIR[vibe] === k ? 5 : 0);
+  const rest = Object.keys(D.DIRECTIONS).filter(k => k !== first).sort((a, b) => (score(b) - score(a)) || ((D.seed(f.id + a) % 97) - (D.seed(f.id + b) % 97)));
+  return [first].concat(rest);
+}
+// page: 0 for the first six looks, 1 for the next six and so on. vibe: an optional feel to lead with.
+// Each look is a complete, checked spec with its own direction, page template, hero and style.
+function looks(s, p, o) {
+  o = o || {};
+  const f = facts(s, p, o), page = Math.max(0, Math.min(20, parseInt(o.page, 10) || 0)), vibe = VIBES[o.vibe] ? o.vibe : '', n = o.count || 6;
+  const dirs = rankDirections(f, vibe), used = usedLooks(s, p.id), copy = rulesCopy(f, dirs[0]);
+  const tpls = Object.keys(D.TEMPLATES), out = [];
+  for (let i = 0; i < n; i++) {
+    const k = page * n + i, dir = dirs[k % dirs.length], round = Math.floor(k / dirs.length);
+    // vary the page template across the set, starting from what suits each direction
+    const pref = (DIR_TEMPLATES[dir] || []).concat(tpls), tpl = pref[(i + round) % 3] === (out[i - 1] || {}).template ? pref[(i + round + 1) % 3] : pref[(i + round) % 3];
+    const raw = { direction: dir, template: tpl, style: D.varyStyle(dir, p.id + ':look', used, round), sections: fromTemplate(f, tpl, pickHero(dir, f.photos.length, p.id, i + round)), copy };
+    const spec = normalize(raw, f, raw);
+    spec.by = 'rules'; spec.qa = D.qa(spec, f); spec.look = k;
+    out.push(spec);
+  }
+  return out;
+}
+
 /* ---------- normalising whatever comes back ---------- */
 const str = (v, n) => String(v == null ? '' : v).replace(/[<>]/g, '').trim().slice(0, n);
 function normalize(raw, f, fallback) {
@@ -262,3 +292,5 @@ module.exports.fromTemplate = fromTemplate;
 module.exports.pickHero = pickHero;
 module.exports.usedLooks = usedLooks;
 module.exports.DIR_TEMPLATES = DIR_TEMPLATES;
+module.exports.looks = looks;
+module.exports.rankDirections = rankDirections;

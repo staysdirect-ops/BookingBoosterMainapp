@@ -28,25 +28,53 @@
     }).catch(() => { metaP = null; });
     return null;
   }
-  async function call(inst, path, body, okMsg) {
-    try { const j = await BB.api.call(API() + path, body); BB.api.accept(j); if (okMsg) BB.toast(okMsg, 'good'); return j; }
+  // opts.inline: a change made on the preview itself, which already shows it, so the preview is not reloaded
+  async function call(inst, path, body, okMsg, opts) {
+    try { const j = await BB.api.call(API() + path, body); BB.api.accept(j); if (!(opts && opts.inline)) inst.st.sb_rev = (inst.st.sb_rev || 0) + 1; if (okMsg) BB.toast(okMsg, 'good'); return j; }
     catch (e) { BB.toast(e.message, 'bad'); return null; }
     finally { inst.render(); }
   }
 
-  /* ---------- the live preview: one persistent iframe that floats over its slot, so repaints never reload it ---------- */
-  const PV = { el: null, frame: null, src: '', slot: null, raf: 0 };
+  /* ---------- live previews: persistent iframes that float over their slots, so repaints never reload them ---------- */
+  // Every [data-sb-slot] on the page gets its own floating frame (the main preview, and the thumbnails of the
+  // ready-made looks). A frame only reloads when its slot asks for a new address, and keeps its scroll position
+  // when the same page is reloaded with new settings.
+  const POOL = []; let RAF = 0;
+  const PV = { get frame() { const x = POOL.find(q => q.slot && q.slot.isConnected && q.slot.hasAttribute('data-sb-main')); return x ? x.frame : null; } };
+  function place(x) {
+    const slot = x.slot, s = x.el.style;
+    if (!slot || !slot.isConnected) { x.el.hidden = true; return; }
+    const r = slot.getBoundingClientRect(); s.top = r.top + 'px'; s.left = r.left + 'px'; s.width = r.width + 'px'; s.height = r.height + 'px';
+    const w = +slot.dataset.w || r.width, k = r.width / w, vh = +slot.dataset.vh || 0;
+    x.frame.style.width = w + 'px'; x.frame.style.height = (vh || r.height / k) + 'px'; x.frame.style.transform = 'scale(' + k + ')';
+    const box = slot.closest('.a-body') || document.body, b = box.getBoundingClientRect();
+    const top = Math.max(0, b.top - r.top), bot = Math.max(0, r.bottom - Math.min(b.bottom, innerHeight));
+    s.clipPath = top || bot ? 'inset(' + top + 'px 0 ' + bot + 'px 0)' : '';
+    x.el.hidden = r.height < 2 || top + bot >= r.height || !!document.querySelector('.a-modal-back');
+  }
+  function loop() { POOL.forEach(place); RAF = requestAnimationFrame(loop); }
   function previewAfter(inst) {
-    const slot = inst.root.querySelector('[data-sb-slot]');
-    if (!slot) { if (PV.el) PV.el.hidden = true; PV.slot = null; return; }
-    if (!PV.el) {
-      PV.el = document.createElement('div'); PV.el.className = 'sb-float';
-      PV.el.innerHTML = '<iframe title="Site preview" loading="eager"></iframe>'; document.body.appendChild(PV.el); PV.frame = PV.el.firstChild;
-      const loop = () => { if (PV.slot && PV.slot.isConnected) { const r = PV.slot.getBoundingClientRect(); const s = PV.el.style; s.top = r.top + 'px'; s.left = r.left + 'px'; s.width = r.width + 'px'; s.height = r.height + 'px'; PV.el.hidden = r.height < 2; const w = +PV.slot.dataset.w || r.width; const k = r.width / w; PV.frame.style.width = w + 'px'; PV.frame.style.height = (r.height / k) + 'px'; PV.frame.style.transform = 'scale(' + k + ')'; const box = PV.slot.closest('.a-body') || document.body; const b = box.getBoundingClientRect(); const top = Math.max(0, b.top - r.top), bot = Math.max(0, r.bottom - Math.min(b.bottom, innerHeight)); s.clipPath = top || bot ? 'inset(' + top + 'px 0 ' + bot + 'px 0)' : ''; PV.el.hidden = r.height < 2 || top + bot >= r.height || !!document.querySelector('.a-modal-back'); } else if (PV.el) PV.el.hidden = true; PV.raf = requestAnimationFrame(loop); };
-      loop();
-    }
-    PV.slot = slot; PV.el.hidden = false;
-    const src = slot.dataset.src; if (src && src !== PV.src) { PV.src = src; PV.frame.src = src; PV.el.classList.add('loading'); PV.frame.onload = () => PV.el.classList.remove('loading'); }
+    const slots = [...inst.root.querySelectorAll('[data-sb-slot]')];
+    slots.forEach((slot, i) => {
+      let x = POOL[i];
+      if (!x) {
+        const el = document.createElement('div'); el.className = 'sb-float';
+        el.innerHTML = '<iframe title="Site preview" loading="eager"></iframe>'; document.body.appendChild(el);
+        x = POOL[i] = { el, frame: el.firstChild, src: '' };
+        x.frame.addEventListener('load', () => { x.el.classList.remove('loading'); if (x.y) { try { x.frame.contentWindow.scrollTo({ top: x.y, behavior: 'instant' }); } catch (_) {} x.y = 0; } });
+      }
+      x.slot = slot; x.el.classList.toggle('thumb', slot.hasAttribute('data-thumb'));
+      x.frame.title = slot.dataset.title || 'Site preview';
+      const src = slot.dataset.src;
+      if (src && src !== x.src) {
+        // same page, new settings: come back to the same place after the reload
+        const same = x.src && x.src.split('?')[0] === src.split('?')[0];
+        x.y = 0; if (same) { try { x.y = x.frame.contentWindow.scrollY || 0; } catch (_) {} }
+        x.src = src; x.frame.src = src; x.el.classList.add('loading');
+      }
+    });
+    for (let i = slots.length; i < POOL.length; i++) { POOL[i].slot = null; POOL[i].el.hidden = true; }
+    if (!RAF && POOL.length) loop();
   }
   BB.studioAfter = previewAfter;
 
@@ -98,9 +126,81 @@
     const b = Object.assign({}, st.sb_brief || {}, extra || {});
     const j = await call(inst, 'studio/generate', { propertyId: pid, brief: b, mode });
     clearInterval(tick); st.sb_busy = false; st.sb_ask = '';
-    if (j && j.spec) { st.sb_tab = 'design'; BB.toast(j.spec.note ? 'Designed by the rules' : 'New design ready: ' + ((META && META.directions[j.spec.direction]) || {}).name, j.spec.note ? '' : 'good'); }
+    if (j && j.spec) { st.sb_tab = 'design'; st.sb_rebrief = false; st.sb_pick = false; BB.toast(j.spec.note ? 'Designed by the rules' : 'New design ready: ' + ((META && META.directions[j.spec.direction]) || {}).name, j.spec.note ? '' : 'good'); }
     inst.render();
   }
+
+
+  /* ---------- ready-made looks: six finished designs to pick from, built instantly ---------- */
+  const VIBE_PICK = { calm: 'Calm', cosy: 'Cosy', coastal: 'Coastal', rustic: 'Rustic', luxe: 'Luxurious', family: 'Family', minimal: 'Minimal', romantic: 'Romantic', urban: 'City' };
+  function looksFor(inst, pid) {
+    const st = inst.st, page = st.sb_lpage || 0, vibe = st.sb_lvibe || '', key = pid + '|' + page + '|' + vibe;
+    const L = st.sb_looks;
+    if (L && L.key === key) return L;
+    {
+      st.sb_looks = { key, loading: true, list: L && L.key.split('|')[0] === pid ? L.list : null };
+      BB.api.call(API() + 'studio/looks?propertyId=' + encodeURIComponent(pid) + '&page=' + page + '&vibe=' + encodeURIComponent(vibe), null, 'GET')
+        .then(j => { if (st.sb_looks && st.sb_looks.key === key) { st.sb_looks = { key, list: j.looks, photos: j.photos }; inst.render(); } })
+        .catch(e => { st.sb_looks = { key, list: [], error: e.message }; inst.render(); });
+    }
+    return st.sb_looks;
+  }
+  function pickView(inst, p, site) {
+    const st = inst.st, M = META, L = looksFor(inst, p.id), vibe = st.sb_lvibe || '', n = (p.photos || []).length, has = !!(site && site.draft);
+    const card = x => '<article class="sb-look">' +
+      '<button type="button" class="sb-lthumb" data-ag="sb-choose" data-v="' + x.look + '" aria-label="Use the ' + esc(x.name) + ' look"><span class="sb-slot" data-sb-slot data-thumb data-title="' + esc(x.name) + ' look" data-w="1360" data-vh="1020" data-src="' + PRE() + 'studio/' + encodeURIComponent(p.id) + '?bare=1&look=' + x.look + '&vibe=' + encodeURIComponent(vibe) + '&h=' + hashP(p) + '"></span></button>' +
+      '<div class="sb-lfoot"><span><b>' + esc(x.name) + '</b><small>' + esc(x.templateName) + ' layout · ' + esc(((M.variantNames || {})[x.hero] || x.hero)) + ' hero</small></span>' +
+      '<button class="btn sm primary" data-ag="sb-choose" data-v="' + x.look + '">Use this look</button></div></article>';
+    const list = (L && L.list) || [];
+    return '<section class="a-card ag-card sb-pick">' +
+      '<div class="sb-pick-h"><div><h3>' + (has ? 'Change the look' : 'Pick a look for ' + esc(p.short || p.name)) + '</h3><p class="muted">' + (has ? 'Your words stay as they are. Only the design changes, and Undo brings the old one back.' : 'Six finished booking sites, made from your home’s details' + (n ? ' and photos' : '') + '. Pick the one you like, then click any words on it to change them.') + '</p></div>' +
+      '<div class="sb-pick-acts">' + (has ? '<button class="btn ghost" data-ag="sb-pick-close">' + I('x') + 'Keep my design</button>' : '') + '<button class="btn" data-ag="sb-more"' + (L && L.loading ? ' disabled' : '') + '>' + I('sync') + 'Show me six more</button>' +
+      (M.ai ? '<button class="btn" data-ag="sb-new">' + I('spark') + 'Let Claude design one</button>' : '') + '</div></div>' +
+      '<div class="sb-q sb-feel"><span class="eyebrow">How should it feel?</span><div class="sb-chips"><button type="button" class="chip" aria-pressed="' + !vibe + '" data-ag="sb-lvibe" data-v="">Best for this home</button>' +
+      Object.entries(VIBE_PICK).filter(([k]) => M.vibes[k]).map(([k, l]) => '<button type="button" class="chip" aria-pressed="' + (vibe === k) + '" data-ag="sb-lvibe" data-v="' + k + '">' + l + '</button>').join('') + '</div></div>' +
+      (n < 6 ? '<p class="ag-note sb-ph">' + I('camera') + '<span>' + (n ? 'With ' + n + ' photo' + (n === 1 ? '' : 's') + ' your site has no gallery yet. Add ' + (6 - n) + ' more and every look gets one.' : 'No photos yet, so these looks use drawings. Add your photos and every look fills with them.') + ' <a href="#" data-ag-nav="website">Add photos</a></span></p>' : '') +
+      (L && L.error ? '<div class="ag-banner warn">' + I('bolt') + '<p>' + esc(L.error) + '</p></div>' : '') +
+      '<div class="sb-looks' + (L && L.loading ? ' busy' : '') + '">' + (list.length ? list.map(card).join('') : Array.from({ length: 6 }, () => '<article class="sb-look sk"><span class="sb-lthumb"></span><div class="sb-lfoot"><span><b>&nbsp;</b><small>&nbsp;</small></span></div></article>').join('')) + '</div></section>';
+  }
+  const hashP = p => { const t = JSON.stringify([p.photos, p.headline, p.about, p.amenities, p.nightly, p.name]); let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); };
+
+  /* ---------- the three steps, and what is left before publishing ---------- */
+  function readiness(p, sp) {
+    const n = (p.photos || []).length, out = [];
+    if (!n) out.push({ tone: 'bad', text: 'Add your photos. Until you do, the site shows drawings of a home.', act: '<a href="#" class="btn sm" data-ag-nav="website">' + I('camera') + 'Add photos</a>' });
+    else if (n < 6) out.push({ tone: 'warn', text: 'Add ' + (6 - n) + ' more photo' + (6 - n === 1 ? '' : 's') + ' so guests get a gallery to look through.', act: '<a href="#" class="btn sm" data-ag-nav="website">' + I('camera') + 'Add photos</a>' });
+    (sp.qa || []).filter(x => !x.ok && !/photo/i.test(x.label)).forEach(x => out.push({ tone: 'warn', text: x.label + (x.fix ? '. ' + x.fix + '.' : ''), act: '<button class="btn sm" data-ag="sb-tab" data-v="' + (/headline|cliché|search title/i.test(x.label) ? 'words' : 'checks') + '">Fix it</button>' }));
+    return out;
+  }
+  function steps(inst, p, site, dirty) {
+    const sp = site && site.draft, pubd = site && site.published, pick = !sp || inst.st.sb_pick, todo = sp ? readiness(p, sp) : [];
+    const st3 = pubd && !dirty ? 'done' : sp && !pick ? 'next' : '';
+    const li = (cls, v, n, t, sub) => '<li class="' + cls + '"><button type="button" data-ag="sb-step" data-v="' + v + '"' + (!sp && v !== 'look' ? ' disabled' : '') + '><span class="n">' + (cls === 'done' ? I('check') : n) + '</span><span><b>' + t + '</b><small>' + sub + '</small></span></button></li>';
+    return '<ol class="sb-steps" aria-label="Steps">' +
+      li(pick ? 'now' : 'done', 'look', 1, 'Pick a look', sp ? esc((META.directions[sp.direction] || {}).name || '') + (pick ? '' : ' · change') : 'Six ready-made designs') +
+      li(!sp || pick ? '' : st3 === 'done' ? 'done' : 'now', 'edit', 2, 'Make it yours', 'Click words in the preview to edit') +
+      li(st3, 'publish', 3, pubd && !dirty ? 'Live' : 'Publish', pubd && !dirty ? 'Guests see this design' : !sp ? 'Goes live in one click' : todo.length ? todo.length + ' thing' + (todo.length === 1 ? '' : 's') + ' to improve first' : 'Ready when you are') + '</ol>';
+  }
+  function readyCard(p, sp, live) {
+    const todo = readiness(p, sp);
+    if (!todo.length) return '<div class="sb-ready ok">' + I('check') + '<span><b>Ready to publish.</b> Every design check passes.</span></div>';
+    return '<details class="sb-ready warn"' + (todo.some(x => x.tone === 'bad') ? ' open' : '') + '><summary>' + I('bolt') + '<span><b>' + todo.length + ' thing' + (todo.length === 1 ? '' : 's') + ' to improve</b> ' + (live ? 'to make your live site even better.' : 'before you publish. You can still publish now.') + '</span></summary><ul>' +
+      todo.map(x => '<li class="' + x.tone + '"><span>' + esc(x.text) + '</span>' + x.act + '</li>').join('') + '</ul></details>';
+  }
+
+  // Words edited right on the preview come back here and are saved to the draft.
+  let CUR = null;
+  window.addEventListener('message', e => {
+    const d = e.data; if (e.origin !== location.origin || !d || d.bb !== 'studio-edit' || !CUR) return;
+    const inst = CUR, pid = pidOf(inst), site = siteOf(pid), sp = site && site.draft; if (!sp) return;
+    const copy = {};
+    if (d.k === 'story') { const a = (sp.copy.story || []).slice(); if (d.i == null || d.i >= a.length + 1) return; a[d.i] = d.v; copy.story = a; }
+    else if (d.k === 'hl') { if (!['title', 'text'].includes(d.f)) return; copy.highlights = (sp.copy.highlights || []).map((h, i) => i === d.i ? Object.assign({}, h, { [d.f]: d.v }) : h); }
+    else if (typeof d.k === 'string' && /^[a-zA-Z]+$/.test(d.k)) copy[d.k] = d.v;
+    else return;
+    inst.st.sb_wd = {};
+    call(inst, 'studio/edit', { propertyId: pid, patch: { copy } }, 'Saved', { inline: true });
+  });
 
   const H = {}; // click handlers
   H['sb-pid'] = (inst, v) => inst.set({ sb_pid: v, sb_dev: inst.st.sb_dev });
@@ -109,7 +209,15 @@
   H['sb-go'] = inst => generate(inst, pidOf(inst), 'new');
   H['sb-another'] = inst => generate(inst, pidOf(inst), 'another');
   H['sb-revise'] = inst => { const t = (inst.st.sb_ask || '').trim(); if (!t) { BB.toast('Tell Claude what to change', 'bad'); return; } generate(inst, pidOf(inst), 'revise', { instruction: t }); };
-  H['sb-new'] = inst => inst.set({ sb_rebrief: true });
+  H['sb-new'] = inst => inst.set(META.ai ? { sb_rebrief: true } : { sb_pick: true });
+  H['sb-choose'] = async (inst, v) => { if (inst.st.sb_choosing) return; inst.st.sb_choosing = true; const had = !!(siteOf(pidOf(inst)) || {}).draft;
+    const j = await call(inst, 'studio/choose', { propertyId: pidOf(inst), look: +v, vibe: inst.st.sb_lvibe || '' }); inst.st.sb_choosing = false;
+    if (j && j.spec) { inst.st.sb_pick = false; inst.st.sb_rebrief = false; inst.st.sb_tab = 'design'; BB.toast(had ? 'New look applied. Your words are kept, and Undo brings the old design back.' : 'Look picked. Click any words in the preview to make them yours, then publish.', 'good'); }
+    inst.render(); const top = inst.root.querySelector('.sb-steps'); if (top) top.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  H['sb-more'] = inst => { inst.st.sb_lpage = (inst.st.sb_lpage || 0) + 1; inst.render(); };
+  H['sb-lvibe'] = (inst, v) => { inst.st.sb_lvibe = v; inst.st.sb_lpage = 0; inst.render(); };
+  H['sb-pick-close'] = inst => inst.set({ sb_pick: false });
+  H['sb-step'] = (inst, v) => { if (v === 'look') inst.set({ sb_pick: true, sb_rebrief: false }); else if (v === 'edit') inst.set({ sb_pick: false, sb_rebrief: false }); else { const s = siteOf(pidOf(inst)); if (!s || !s.draft) return; const pubd = s.published; if (pubd && JSON.stringify([s.draft.direction, s.draft.accent, s.draft.style || {}, s.draft.sections, s.draft.copy]) === JSON.stringify([pubd.direction, pubd.accent, pubd.style || {}, pubd.sections, pubd.copy])) { BB.toast('This design is already live', ''); return; } inst.st.sb_pick = false; H['sb-publish'](inst); } };
   H['sb-cancel-brief'] = inst => inst.set({ sb_rebrief: false });
   H['sb-tab'] = (inst, v) => inst.set({ sb_tab: v });
   H['sb-dev'] = (inst, v) => inst.set({ sb_dev: v });
@@ -139,7 +247,7 @@
   function briefCard(inst, p, again) {
     const st = inst.st, b = st.sb_brief = st.sb_brief || {}, M = META;
     const n = (p.photos || []).length;
-    return '<section class="a-card ag-card sb-brief"><div class="a-card-h"><h3>' + (again ? 'Start a new design' : 'Brief your designer') + '</h3>' + (again ? '<button class="btn sm ghost" data-ag="sb-cancel-brief">' + I('x') + 'Cancel</button>' : '<span class="ag-meta">' + (M.ai ? 'Claude art-directs it' : 'Design rules') + '</span>') + '</div>' +
+    return '<section class="a-card ag-card sb-brief"><div class="a-card-h"><h3>' + (again ? 'Start a new design' : 'Brief Claude, your designer') + '</h3>' + '<button class="btn sm ghost" data-ag="sb-cancel-brief">' + I('back') + (again ? 'Cancel' : 'Back to the looks') + '</button>' + '</div>' +
       '<div class="sb-q"><span class="eyebrow">How should it feel?</span><div class="sb-chips">' + Object.entries(M.vibes).map(([k, v]) => '<button type="button" class="chip" aria-pressed="' + (b.vibe === k) + '" data-ag="sb-vibe" data-v="' + k + '">' + esc(v.split(',')[0].replace(/^./, c => c.toUpperCase())) + '</button>').join('') + '</div></div>' +
       '<div class="sb-q"><span class="eyebrow">Art direction <em class="muted">optional, or let Claude choose</em></span><div class="sb-dirs sm">' + Object.entries(M.directions).map(([k, d]) => dirCard(k, d, b.direction === k, 'sb-bdir')).join('') + '</div></div>' +
       '<label class="field"><span>Who are your guests?</span><input data-agf="sb.audience" id="sb-aud" placeholder="Couples from London, walkers with dogs, families at half-term" value="' + esc(b.audience || '') + '"></label>' +
@@ -174,7 +282,7 @@
       const have = sp.sections.map(x => x.type);
       const fld = ([k, l, hint, area, max]) => { const n = String(val(k)).length; return '<label class="field"><span>' + l + (hint ? ' <em class="muted">' + hint + '</em>' : '') + (max ? ' <em class="sb-cnt' + (n > max ? ' over' : '') + '" data-cnt="' + k + '">' + n + '/' + max + '</em>' : '') + '</span>' + (area ? '<textarea rows="2" maxlength="' + max + '" data-agf="sbw.' + k + '" id="sbw-' + k + '">' + esc(val(k)) + '</textarea>' : '<input maxlength="' + max + '" data-agf="sbw.' + k + '" id="sbw-' + k + '" value="' + esc(val(k)) + '">') + '</label>'; };
       const open = st.sb_wopen || 'Top of the page';
-      body = WORD_GROUPS.filter(g => !g[1] || have.includes(g[1])).map(([name, , fields], gi) => '<details class="sb-wg" data-wg="' + esc(name) + '"' + (name === open ? ' open' : '') + '><summary>' + esc(name) + '</summary>' + fields.map(fld).join('') +
+      body = '<p class="ag-note sb-tip">' + I('pen') + '<span>Quicker: click any words in the preview and type. They save when you click away.</span></p>' + WORD_GROUPS.filter(g => !g[1] || have.includes(g[1])).map(([name, , fields], gi) => '<details class="sb-wg" data-wg="' + esc(name) + '"' + (name === open ? ' open' : '') + '><summary>' + esc(name) + '</summary>' + fields.map(fld).join('') +
         (name === 'The stay' ? '<label class="field"><span>The stay <em class="muted">Paragraphs, separated by a blank line</em></span><textarea rows="6" data-agf="sbw.story" id="sbw-story">' + esc(d.story != null ? d.story : (sp.copy.story || []).join('\n\n')) + '</textarea></label>' : '') +
         (name === 'Highlights' ? (sp.copy.highlights || []).map((h, i) => '<div class="sb-hl"><span class="eyebrow">Highlight ' + (i + 1) + '</span><input data-agf="sbw.h' + i + 't" id="sbw-h' + i + 't" value="' + esc(d['h' + i + 't'] != null ? d['h' + i + 't'] : h.title) + '" aria-label="Highlight ' + (i + 1) + ' title"><textarea rows="2" data-agf="sbw.h' + i + 'x" id="sbw-h' + i + 'x" aria-label="Highlight ' + (i + 1) + ' text">' + esc(d['h' + i + 'x'] != null ? d['h' + i + 'x'] : h.text) + '</textarea></div>').join('') : '') +
         (name === 'Google and AI search' ? '<div class="sb-serp" aria-label="How it looks on Google"><small class="mono">' + esc(p.domain || 'your-site') + '</small><b>' + esc(val('seoTitle')) + '</b><p>' + esc(val('seoDescription')) + '</p></div>' : '') + '</details>').join('') +
@@ -210,20 +318,22 @@
       const acts = sp ? (pubd ? '<button class="btn" data-ag="sb-unpublish">Use standard site</button>' : '') + '<a class="btn" href="' + PRE() + 'studio/' + encodeURIComponent(p.id) + '?bare=" target="_blank" rel="noopener">' + I('out') + 'Open preview</a>' +
         '<button class="btn primary" data-ag="sb-publish"' + (pubd && !dirty ? ' disabled' : '') + '>' + I('send') + (pubd ? (dirty ? 'Publish changes' : 'Published') : 'Publish site') + '</button>' : '';
       const tabsH = s.properties.length > 1 ? '<div class="ag-ptabs" role="tablist" aria-label="Homes">' + s.properties.map(x => { const sx = siteOf(x.id); return '<button type="button" role="tab" aria-selected="' + (x.id === p.id) + '" data-ag="sb-pid" data-v="' + x.id + '"><span><b>' + esc(x.name) + '</b><small>' + (sx && sx.published ? 'Live · ' + esc((M.directions[sx.published.direction] || {}).name) : sx && sx.draft ? 'Draft' : 'Not designed yet') + '</small></span></button>'; }).join('') + '</div>' : '';
-      const showBrief = !sp || st.sb_rebrief;
-      const left = st.sb_busy ? busy(inst) : showBrief ? briefCard(inst, p, !!sp) : panel(inst, p, site);
-      const src = sp ? PRE() + 'studio/' + encodeURIComponent(p.id) + '?bare=1&t=' + encodeURIComponent(sp.at || '') + (sp.direction + (sp.accent || '')) : '';
+      CUR = inst;
+      const showBrief = st.sb_rebrief && M.ai, pick = !st.sb_busy && !showBrief && (!sp || st.sb_pick);
+      const left = st.sb_busy ? busy(inst) : showBrief ? briefCard(inst, p, !!sp) : sp ? '<div class="sb-left">' + readyCard(p, sp, !!(pubd && !dirty)) + panel(inst, p, site) + '</div>' : '';
+      // the draft's preview reloads after each change made in the console, but not for words edited on the page itself
+      const src = sp ? PRE() + 'studio/' + encodeURIComponent(p.id) + '?bare=1&edit=1&r=' + (st.sb_rev || 0) + '&h=' + hashP(p) + '&t=' + encodeURIComponent(st.sb_rev ? '' : sp.at || '') : '';
       const right = sp ? '<div class="sb-stage"><div class="sb-bar"><div class="seg" role="group" aria-label="Device">' + [['desk', 'Desktop'], ['tablet', 'Tablet'], ['phone', 'Phone']].map(([k, l]) => '<button type="button" aria-pressed="' + (dev === k) + '" data-ag="sb-dev" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
           '<span class="sb-meta">' + status + '<small class="muted">' + esc((M.directions[sp.direction] || {}).name || '') + (sp.template && M.pageTemplates[sp.template] ? ' · ' + esc(M.pageTemplates[sp.template].name) : '') + ' · ' + (sp.by === 'ai' ? 'designed by Claude' : 'laid out by the design rules') + ' ' + ago(sp.at) + '</small></span>' +
-          '<span class="sb-tools">' + ((site.history || []).length ? '<button class="btn sm ghost" data-ag="sb-undo">' + I('back') + 'Undo</button>' : '') + (!st.sb_rebrief ? '<button class="btn sm ghost" data-ag="sb-new">' + I('plus') + 'New design</button>' : '') + '</span></div>' +
+          '<span class="sb-tools">' + ((site.history || []).length ? '<button class="btn sm ghost" data-ag="sb-undo">' + I('back') + 'Undo</button>' : '') + (!st.sb_rebrief ? '<button class="btn sm ghost" data-ag="sb-step" data-v="look">' + I('sync') + 'Change the look</button>' + (META.ai ? '<button class="btn sm ghost" data-ag="sb-new">' + I('spark') + 'Ask Claude</button>' : '') : '') + '</span></div>' +
           (sp.note ? '<div class="ag-banner warn">' + I('bolt') + '<p>' + esc(sp.note) + '</p></div>' : '') +
-          '<div class="sb-dev ' + dev + '"><div class="sb-chrome"><i></i><i></i><i></i><span class="mono">' + esc(p.domain || 'your-site') + '</span></div><div class="sb-slot" data-sb-slot data-src="' + esc(src) + '" data-w="' + (dev === 'phone' ? 390 : dev === 'tablet' ? 820 : 1360) + '"></div></div></div>'
+          '<div class="sb-dev ' + dev + '"><div class="sb-chrome"><i></i><i></i><i></i><span class="mono">' + esc(p.domain || 'your-site') + '</span></div><div class="sb-slot" data-sb-slot data-sb-main data-src="' + esc(src) + '" data-w="' + (dev === 'phone' ? 390 : dev === 'tablet' ? 820 : 1360) + '"></div></div></div>'
         : '<div class="sb-stage sb-empty"><div class="sb-hero-ill"><span class="disp">Designed for <em>' + esc(p.short || p.name) + '</em></span><p>' + Object.keys(M.directions).length + ' art directions, ' + Object.keys(M.fonts || {}).length + ' font pairings, ' + Object.keys(M.palettes || {}).length + ' palettes and ' + Object.keys(M.pageTemplates || {}).length + ' page templates, so no two sites look alike. Claude reads your home, looks at your photos, chooses the direction, lays out the page and writes every word. Then it checks the design against the rules below before you see it.</p>' +
           '<ul>' + M.principles.slice(0, 4).map(x => '<li>' + I('check') + esc(x.split('. ')[0]) + '</li>').join('') + '</ul></div></div>';
       return '<div class="ag sb">' + vh('Site builder', 'Claude designs a premium, direct-booking website for each home. Every page follows a tested design system, so it never looks like a template or like AI.', acts) + tabsH +
         (pubd && !dirty ? '<div class="ag-banner good">' + I('check') + '<p>Live on <b class="mono">' + esc(p.domain || '') + '</b> since ' + ago(site.publishedAt) + '. Search engines see the same structured data as before.</p></div>' : '') +
-        (sp ? '' : intro(p)) +
-        '<div class="sb-cols">' + left + right + '</div></div>';
+        (sp || st.sb_busy || showBrief ? '' : intro(p)) + steps(inst, p, site, dirty) +
+        (pick ? pickView(inst, p, site) : '<div class="sb-cols">' + left + right + '</div>') + '</div>';
     },
     after: previewAfter,
     click(ev, inst) { const sm = ev.target.closest('.sb-wg > summary'); if (sm) { const g = sm.parentNode; inst.st.sb_wopen = g.open ? '-' : g.dataset.wg; return; } const a = ev.target.closest('[data-ag]'); if (a && H[a.dataset.ag]) { ev.preventDefault(); H[a.dataset.ag](inst, a.dataset.v, a); return; } const n = ev.target.closest('[data-ag-nav]'); if (n) { ev.preventDefault(); inst.nav ? inst.nav(n.dataset.agNav) : BB.go('app', { view: n.dataset.agNav }); } },
