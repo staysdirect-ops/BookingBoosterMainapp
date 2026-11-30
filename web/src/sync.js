@@ -109,5 +109,11 @@
     if (j.state) accept(j);
     return j; // { ok, bookingId, tripUrl, checkoutUrl?, request?, error? }
   };
+  // Back from /app/stripe/connect when Stripe could not start: say why, then tidy the address bar.
+  if (mode === 'host' && typeof location !== 'undefined') {
+    const why = new URLSearchParams(location.search).get('stripe');
+    const msg = { off: 'Card payments are not switched on for Bookingbooster yet. Please try again later or contact us.', platform: 'Stripe card payments are not available just yet. We have been alerted and are fixing it, so please try again later.', error: 'Stripe could not be opened just now. Please try again in a few minutes.' }[why];
+    if (msg) { setTimeout(() => BB.toast(msg, 'bad'), 300); try { history.replaceState(null, '', location.pathname + location.hash); } catch (_) {} }
+  }
   BB.api.deposit = async function (bookingId) { const j = await call(BOOT.depositUrl, { bookingId }); if (j.state) accept(j); return j; };
 })();

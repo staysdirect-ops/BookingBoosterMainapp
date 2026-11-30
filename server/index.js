@@ -932,7 +932,10 @@ async function route(req, res) {
     if (p === '/app/billing/portal' && m === 'POST') { const r = await ws.row(w.id); if (!r.stripe_customer) return redirect(res, '/app/billing'); return redirect(res, await stripe.portal(r.stripe_customer, cfg.baseUrl + '/app/billing')); }
     if (p === '/app/stripe/connect') {
       if (!stripe.enabled) return redirect(res, '/app?stripe=off');
-      const r = await ws.row(w.id); const c = await stripe.connect({ email: w.state.account.email, business: w.state.account.business, accountId: r.stripe_account, returnUrl: cfg.baseUrl + '/app/stripe/return', refreshUrl: cfg.baseUrl + '/app/stripe/connect' });
+      const r = await ws.row(w.id); let c;
+      // A Stripe refusal (for example Connect not switched on for the platform account) sends the host back with a clear message, not a bare error page.
+      try { c = await stripe.connect({ email: w.state.account.email, business: w.state.account.business, accountId: r.stripe_account, returnUrl: cfg.baseUrl + '/app/stripe/return', refreshUrl: cfg.baseUrl + '/app/stripe/connect' }); }
+      catch (e) { console.error('stripe connect failed:', e.message); return redirect(res, '/app?stripe=' + (/signed up for Connect/i.test(e.message) ? 'platform' : 'error') + '#connections'); }
       if (!r.stripe_account) await ws.setMeta(w.id, { stripe_account: c.account });
       return redirect(res, c.url);
     }
