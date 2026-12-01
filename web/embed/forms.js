@@ -28,6 +28,7 @@
       d.referrer = document.referrer.slice(0, 300);
       var q = new URLSearchParams(location.search); ['utm_source', 'utm_medium', 'utm_campaign'].forEach(function (k) { if (q.get(k)) d[k] = q.get(k); });
       var body = JSON.stringify(d);
+      if (window.bbTrack) window.bbTrack('Lead', {}); // our Meta Pixel and GA4, added below this script by the server
       try { fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body, keepalive: true, mode: 'cors' }).catch(function () {}); } catch (_) {}
     }, 0);
   }, true); // capture: read the answers before the page's own handler can reset the form

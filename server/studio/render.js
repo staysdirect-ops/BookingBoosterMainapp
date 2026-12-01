@@ -475,7 +475,8 @@ W.addEventListener('change',function(e){if(e.target.id==='bw-pr'){st.promo=e.tar
 function go(kind){var q=quote();if(!q||q.pr.length)return;var nm=txt('nm'),em=txt('em');if(!nm||!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(em)){st.err='Add your name and a valid email.';draw();return}
 st.busy=true;st.err='';draw();var src=qs.get('utm_source')==='funnel'||qs.get('utm_source')==='email'?'campaign':(/google|bing|duckduckgo/.test(document.referrer)?'google':(/chatgpt|perplexity|gemini|claude|copilot/.test(document.referrer)?'ai':'website'));
 fetch(K.url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:kind||undefined,input:{propertyId:K.pid,checkIn:st.a,checkOut:st.b,name:nm,email:em,phone:txt('ph'),adults:val('ad'),children:val('ch'),pets:chk('pt'),promo:st.promo,subscribe:chk('sb'),source:src}})}).then(function(r){return r.json()}).then(function(j){st.busy=false;
-if(!j.ok){st.err=j.error||'Those dates could not be booked.';draw();return}if(j.checkoutUrl){location.href=j.checkoutUrl;return}
+if(!j.ok){st.err=j.error||'Those dates could not be booked.';draw();return}var T=window.bbTrack||function(){};if(j.checkoutUrl){T('InitiateCheckout',{value:q.total,currency:'GBP'});setTimeout(function(){location.href=j.checkoutUrl},300);return}
+if(j.request)T('Lead',{value:q.total,currency:'GBP'});else T('Purchase',{value:q.total,currency:'GBP',id:j.bookingId});
 st.done=j.invoiceUrl?{t:'You are booked',p:'Your invoice with the bank details is on its way to '+em+'. Pay within '+K.bank.days+' days to keep the dates.',u:j.tripUrl}:j.request?{t:'Request sent',p:'Your host will confirm shortly and email you a secure payment link.',u:j.tripUrl}:{t:'You are booked',p:'Your confirmation is on its way to '+em+'.',u:j.tripUrl};draw()}).catch(function(){st.busy=false;st.err='Something went wrong. Try again.';draw()})}
 draw()})();`;
 

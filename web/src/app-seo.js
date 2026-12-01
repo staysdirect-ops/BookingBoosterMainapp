@@ -122,6 +122,13 @@
     const p = home(inst), st = inst.st, k = f.dataset.shform;
     if (k === 'link') { const u = String(st.sh_link || '').trim(); if (!/^https:\/\/\S+\.\S+/.test(u)) { BB.toast('Paste a full link that starts with https://'); return; } BB.act.updateSeo(p.id, { sameAs: (BB.seo.seoOf(p).sameAs || []).concat(u) }); st.sh_link = ''; BB.toast(BB.seo.LINK_LABEL[BB.seo.linkKind(u)] + ' added', 'good'); }
     if (k === 'own') { const u = String(st.sh_ownurl || '').trim(), x = /^https?:\/\//i.test(u) ? u.replace(/^http:/i, 'https:') : 'https://' + u; const o = BB.act.updateSeo(p.id, { ownSite: x }); if (!o || !o.ownSite) { BB.toast('Paste your website address, like mycottage.co.uk'); return; } st.sh_ownurl = undefined; BB.toast('Website saved', 'good'); }
+    if (k === 'track') {
+      const px = String(st.sh_px != null ? st.sh_px : BB.seo.seoOf(p).metaPixel || '').trim(), ga = String(st.sh_ga != null ? st.sh_ga : BB.seo.seoOf(p).ga4 || '').trim();
+      if (px && !/^\d{8,20}$/.test(px.replace(/\s+/g, ''))) { BB.toast('The Meta Pixel ID is the long number in Events Manager, like 1234567890123456'); return; }
+      if (ga && !/^G-[A-Z0-9]{4,16}$/i.test(ga)) { BB.toast('The Google Analytics ID starts with G-, like G-AB12CD34EF'); return; }
+      BB.act.updateSeo(p.id, { metaPixel: px, ga4: ga });
+      st.sh_px = st.sh_ga = undefined; BB.toast(px || ga ? 'Tracking saved. It is on your site now.' : 'Tracking removed', 'good');
+    }
     if (k === 'video') { const u = String(st.sh_video || '').trim(); const o = BB.act.updateSeo(p.id, { videoUrl: u }); if (u && !(o && o.videoUrl)) { BB.toast('Paste a YouTube or Vimeo link'); return; } st.sh_video = undefined; BB.toast(u ? 'Video linked' : 'Video removed', 'good'); }
     if (k === 'pin') { const m = String(st.sh_pin || '').match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/); if (!m || !BB.act.setMapPin(p.id, m[1], m[2])) { BB.toast('Paste the pin as two numbers, like 54.4281, -2.9037'); return; } st.sh_pin = undefined; BB.toast('Map pin saved', 'good'); }
     inst.render();
@@ -180,6 +187,16 @@
       k.dns.map(r => '<tr><td>' + esc(r.engine) + '</td><td class="mono">' + esc(r.type) + '</td><td class="mono">' + esc(r.name) + '</td><td class="mono">' + esc(r.value) + '</td><td><button class="btn sm ghost" data-sh="sh-own-copy" data-v="' + esc(r.value) + '" aria-label="Copy value">' + I('copy') + '</button></td></tr>').join('') + '</tbody></table></div><p class="sh-tip">' + I('bolt') + '<span>DNS proves the site is yours, but it does not add your structured data. Paste the snippet as well if you can.</span></p>' : '<p class="muted">DNS records appear here once automatic verification is switched on.</p>';
     return card('own', 'Your own website: ' + esc(o.ownSite.replace(/^https:\/\//, '')), 'Google · Bing · AI', status + body + (k.snippet || k.dns ? tabs + (tab === 'dns' ? dns : snip) : '') +
       '<div class="sh-row"><button class="btn sm ghost" data-sh="sh-own-del">' + I('x') + 'Remove this website</button><span class="sh-sp"></span><button class="btn sm primary" data-sh="sh-submit"' + (api() ? '' : ' disabled') + '>' + I('send') + 'Check now</button></div>');
+  }
+  // The host's own Meta Pixel and Google Analytics on this home's booking site and funnels.
+  function trackCard(inst, p, o) {
+    const st = inst.st, on = [o.metaPixel && 'Meta Pixel', o.ga4 && 'Google Analytics'].filter(Boolean);
+    const v = (k, d) => esc(st[k] != null ? st[k] : (d || ''));
+    return card('track', 'Ad and visitor tracking', on.length ? on.join(' · ') + ' on' : 'Optional · Facebook ads · Google Analytics',
+      '<p class="sh-help">Running Facebook or Instagram ads, or using Google Analytics? Paste your IDs and we add the tags to ' + esc(p.name) + '\'s booking site and funnels. Bookings count as Purchase (with the amount), booking requests and funnel sign-ups as Lead, and going to payment as InitiateCheckout. Guests see a cookie banner first, and nothing loads unless they accept.</p>' +
+      '<form data-shform="track" class="sh-track-f"><label class="sh-lbl">Meta Pixel ID <small class="muted">Events Manager, Data sources</small><input data-shf="sh_px" inputmode="numeric" placeholder="1234567890123456" value="' + v('sh_px', o.metaPixel) + '"></label>' +
+      '<label class="sh-lbl">Google Analytics 4 measurement ID <small class="muted">Admin, Data streams</small><input data-shf="sh_ga" placeholder="G-AB12CD34EF" value="' + v('sh_ga', o.ga4) + '"></label>' +
+      '<div class="sh-row"><button class="btn sm primary" type="submit">' + I('check') + 'Save tracking</button></div></form>');
   }
   const files = (inst, p) => ((inst.st.sh_files || {})[p.id] || {});
   function edBox(inst, key, val, rows, ph) { return '<textarea class="sh-ta" data-shf="' + key + '" id="' + ID(inst, key) + '" rows="' + rows + '" placeholder="' + esc(ph || '') + '">' + esc(val || '') + '</textarea>'; }
@@ -261,7 +278,7 @@
             (st.sh_show === 'files' ? (files.jsonld ? '<div class="sh-types">' + files.jsonld['@graph'].map(n => BB.pill('info', n['@type'])).join('') + '</div><span class="eyebrow">llms.txt</span><pre class="sh-pre">' + esc(files.llms) + '</pre><span class="eyebrow">Structured data</span><pre class="sh-pre">' + esc(JSON.stringify(files.jsonld, null, 2)) + '</pre>' : '<p class="muted">' + esc(files.error || 'Loading…') + '</p>') : '')) +
         '</div>' +
 
-        ownCard(inst, p, o, live) +
+        ownCard(inst, p, o, live) + trackCard(inst, p, o) +
 
         card('cover', 'Every kind of search, covered', 'What is automatic and what is guidance', '<div class="tblwrap"><table class="tbl sh-cover"><tbody>' + COVER.map(([n, k, d]) => '<tr><td><b>' + esc(n) + '</b></td><td>' + BB.pill(COVL[k][0], COVL[k][1]) + '</td><td class="muted">' + esc(d) + '</td></tr>').join('') + '</tbody></table></div>') +
       '</div>';

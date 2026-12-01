@@ -143,7 +143,7 @@ test('a live funnel takes a sign-up into the guest list and its code works', asy
   await t.call('/api/funnels/edit', { body: { id: fn.id, patch: { status: 'live' } } });
   const page = await fetch(link, { headers: { 'user-agent': 'Mozilla/5.0' } }); assert.equal(page.status, 200); assert.match(await page.text(), /<form class="fn-form"/);
   const post = await fetch(link + '/optin', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: t.base }, body: 'name=Ada&email=ada%40example.co.uk&consent=1' });
-  assert.equal(post.status, 303); assert.match(post.headers.get('location'), /\/thanks$/);
+  assert.equal(post.status, 303); assert.match(post.headers.get('location'), /\/thanks\?l=1$/);
   const thanks = await fetch(link + '/thanks').then(r => r.text()); assert.match(thanks, /WELCOMEBACK15/); assert.match(thanks, /promo=WELCOMEBACK15/);
   const st = (await t.call('/api/state')).body.state;
   const g = st.guests.find(x => x.email === 'ada@example.co.uk'); assert.ok(g && g.subscribed); assert.ok(g.tags.some(x => /^Funnel:/.test(x)));

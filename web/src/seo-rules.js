@@ -17,7 +17,7 @@
   const clip = (t, n) => String(t || '').trim().slice(0, n);
 
   // The SEO fields a host can edit, kept together on the home so they never collide with booking fields.
-  const SEO_KEYS = { summary: 600, areaIntro: 4000, videoUrl: 300, sameAs: 12, keywords: 20, gbp: 20, metaTitle: 70, metaDescription: 170, ownSite: 120 };
+  const SEO_KEYS = { summary: 600, areaIntro: 4000, videoUrl: 300, sameAs: 12, keywords: 20, gbp: 20, metaTitle: 70, metaDescription: 170, ownSite: 120, metaPixel: 20, ga4: 20 };
   const seoOf = p => Object.assign({ summary: '', areaIntro: '', videoUrl: '', sameAs: [], keywords: [], gbp: {}, metaTitle: '', metaDescription: '' }, p.seo || {});
 
   // Where a link points, so we can tell listings, social profiles, maps and local press apart.
@@ -250,6 +250,9 @@
       else if (k === 'gbp') { o[k] = {}; GBP.forEach(([id]) => { if (v && v[id]) o[k][id] = true; }); }
       // The host's own website hosted elsewhere: a public https address, kept as its origin. Empty removes it.
       else if (k === 'ownSite') { let x = ''; try { const u = new URL(String(v || '').trim()); if (u.protocol === 'https:' && !u.port && /^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(u.hostname)) x = u.origin.toLowerCase(); } catch (_) {} o[k] = x; }
+      // Ad and visitor tracking on this home's booking site and funnels (server/tracking.js). Empty removes it.
+      else if (k === 'metaPixel') { const x = String(v || '').replace(/\s+/g, ''); o[k] = /^\d{8,20}$/.test(x) ? x : ''; }
+      else if (k === 'ga4') { const x = String(v || '').trim().toUpperCase(); o[k] = /^G-[A-Z0-9]{4,16}$/.test(x) ? x : ''; }
       else if (k === 'videoUrl') o[k] = /^https:\/\/(www\.)?(youtube\.com|youtu\.be|vimeo\.com)\/[^\s<>"]+$/i.test(String(v || '').trim()) ? String(v).trim().slice(0, n) : '';
       else o[k] = clip(v, n);
     });
@@ -262,7 +265,7 @@
     if (patch && (patch.lat !== undefined || patch.lng !== undefined)) { const la = Number(patch.lat), ln = Number(patch.lng); if (la >= 49 && la <= 61 && ln >= -9 && ln <= 2.5) { p.lat = Math.round(la * 1e5) / 1e5; p.lng = Math.round(ln * 1e5) / 1e5; } }
     if ('videoUrl' in o && o.videoUrl && o.videoUrl !== seoOf(p).videoUrl) o.videoAt = S().today;
     p.seo = Object.assign(seoOf(p), o);
-    const what = { summary: 'the answer-first summary', areaIntro: 'the local area guide', videoUrl: 'the walkthrough video', sameAs: 'where the home is listed', keywords: 'target searches', gbp: 'the Google Business Profile checklist', metaTitle: 'the Google title', metaDescription: 'the Google description', ownSite: 'your own website address' };
+    const what = { summary: 'the answer-first summary', areaIntro: 'the local area guide', videoUrl: 'the walkthrough video', sameAs: 'where the home is listed', keywords: 'target searches', gbp: 'the Google Business Profile checklist', metaTitle: 'the Google title', metaDescription: 'the Google description', ownSite: 'your own website address', metaPixel: 'the Meta Pixel', ga4: 'Google Analytics'};
     if (!keys.every(k => k === 'gbp' || k === 'keywords')) BB.log('site', 'Search health', 'Updated ' + keys.map(k => what[k]).join(' and ') + ' for ' + p.domain + '.', pid, ['Search health', p.domain, 'AI answers']);
     BB.store.commit({ type: 'property', id: pid });
     return p.seo;
