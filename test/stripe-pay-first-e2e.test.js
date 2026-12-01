@@ -47,7 +47,7 @@ test('the webhook landing before setup opens setup, and no welcome goes out unti
   Object.assign(sessions[sid], { status: 'complete', customer: 'cus_pf' });
   assert.equal((await hook({ type: 'checkout.session.completed', data: { object: Object.assign({ payment_status: 'paid' }, sessions[sid]) } })).status, 200);
   assert.equal(await status(), 'active');
-  assert.equal((await t.call('/app/pay/done?session=' + sid)).headers.get('location'), '/app/setup');
+  assert.equal((await t.call('/app/pay/done?session=' + sid)).headers.get('location'), '/app/setup?paid=1');
   await pause(400); assert.equal(await count('Welcome to Bookingbooster'), 0);
 });
 
@@ -75,7 +75,7 @@ test('when the plan ends the site goes offline, and restarting bills the yearly 
   const r = await t.call('/app/billing/start', form); assert.match(r.headers.get('location'), /checkout\.stripe\.test/);
   const b = lastCheckout(); assert.equal(b.get('customer'), 'cus_pf'); assert.equal(b.get('line_items[0][price]'), 'price_g_y');
   const id = r.headers.get('location').split('/').pop(); Object.assign(sessions[id], { status: 'complete', customer: 'cus_pf' });
-  assert.equal((await t.call('/app/pay/done?session=' + id)).headers.get('location'), '/app?welcome=1');
+  assert.equal((await t.call('/app/pay/done?session=' + id)).headers.get('location'), '/app?welcome=1&paid=1');
   assert.equal(await status(), 'active'); await pause(400);
   assert.equal(await count('Welcome to Bookingbooster'), 1, 'no second welcome on a restart');
 });

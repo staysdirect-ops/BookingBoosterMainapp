@@ -35,7 +35,7 @@ test('an account-only sign-up goes straight to Checkout at £197 a month, and no
 
 test('once paid, the host sets up their first home, then the console opens', async () => {
   sessions.cs_done = { id: 'cs_done', status: 'complete', customer: 'cus_p', metadata: { workspace: wsId(), kind: 'plan', plan: 'Growth' } };
-  const done = await t.call('/app/pay/done?session=cs_done'); assert.equal(done.headers.get('location'), '/app/setup');
+  const done = await t.call('/app/pay/done?session=cs_done'); assert.equal(done.headers.get('location'), '/app/setup?paid=1');
   assert.equal(await outbox('Welcome to Bookingbooster'), 0, 'the welcome email waits for the site');
   assert.equal((await t.call('/app')).headers.get('location'), '/app/setup', 'the console needs a home first');
   const page = await t.call('/app/setup'); assert.equal(page.status, 200); assert.match(page.body, /"setup":true/); assert.match(page.body, /"setupUrl":"\/api\/setup"/);

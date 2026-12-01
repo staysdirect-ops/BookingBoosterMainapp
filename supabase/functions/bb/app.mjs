@@ -2204,7 +2204,7 @@ var require_bb_embedded_files = __commonJS({
     },
   }, hooks);
 })();
-` }, "/app/web/src/app-seo.css": { "t": "/* Search health view (web/src/app-seo.js) */\n.ag.sh { display: grid; gap: 18px; }\n.sh .t-good { color: var(--good); } .sh .t-warn { color: var(--warn); } .sh .t-bad { color: var(--bad); }\n.sh .sh-card { min-width: 0; }\n.sh .sh-card > .sh-help, .sh .sh-card > .sh-ta, .sh .sh-card > .sh-row, .sh .sh-card > ul, .sh .sh-card > form, .sh .sh-card > .tblwrap, .sh .sh-card > p, .sh .sh-card > .field, .sh .sh-card > .sh-serp, .sh .sh-card > details, .sh .sh-card > .btn, .sh .sh-card > .sh-ping, .sh .sh-card > .sh-types, .sh .sh-card > pre, .sh .sh-card > .eyebrow { margin-top: 12px; }\n.sh .sh-help { color: var(--muted); font-size: 13.5px; line-height: 1.5; margin: 0; }\n.sh .sh-ta { width: 100%; border: 1px solid var(--line-2); background: var(--surface); color: var(--fg); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 14.5px; line-height: 1.5; resize: vertical; min-width: 0; }\n.sh .sh-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n.sh .sh-sp { flex: 1; }\n.sh .sh-by { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }\n.sh .sh-by.ai { color: var(--info); }\n.sh .sh-by .ic { width: 14px; height: 14px; }\n.sh .sh-link { background: none; border: 0; padding: 0; color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; margin-left: 6px; }\n.sh .ag-ptabs .sh-pscore { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font: 700 17px var(--mono); background: var(--surface-2); }\n.sh .sh-pscore.t-good { background: var(--good-soft); } .sh .sh-pscore.t-warn { background: var(--warn-soft); } .sh .sh-pscore.t-bad { background: var(--bad-soft); }\n\n/* score and category tiles */\n.sh .sh-top { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 18px; align-items: stretch; }\n.sh .sh-score-in { display: flex; align-items: center; gap: 18px; height: 100%; }\n.sh .sh-score-in .disp { display: block; font-size: 28px; margin: 6px 0 4px; }\n.sh .sh-score-in p { margin: 0; font-size: 13.5px; line-height: 1.45; }\n.sh .sh-g-good .fg { stroke: var(--good); } .sh .sh-g-warn .fg { stroke: var(--warn); } .sh .sh-g-bad .fg { stroke: var(--bad); }\n.sh .sh-cats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }\n.sh .sh-cat { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-content: start; text-align: left; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; min-width: 0; }\n.sh .sh-cat:hover { border-color: var(--line-2); }\n.sh .sh-cat.on { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 16%, transparent); }\n.sh .sh-cat span { font-size: 12.5px; font-weight: 600; line-height: 1.3; }\n.sh .sh-cat b { font-size: 18px; }\n.sh .sh-cat i { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }\n.sh .sh-cat i em { display: block; height: 100%; border-radius: 3px; background: currentColor; }\n.sh .sh-cat small { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; }\n\n/* checks */\n.sh .sh-checks { list-style: none; padding: 0; margin: 12px 0 0; display: grid; }\n.sh .sh-ck { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 10px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }\n.sh .sh-ck:first-child { border-top: 0; }\n.sh .sh-ck b { display: block; font-size: 14.5px; }\n.sh .sh-ck small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }\n.sh .sh-ck p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; }\n.sh .sh-st { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; align-self: start; }\n.sh .sh-st .ic { width: 16px; height: 16px; }\n.sh .s-ok .sh-st { background: var(--good-soft); color: var(--good); }\n.sh .s-auto .sh-st { background: var(--info-soft); color: var(--info); }\n.sh .s-warn .sh-st { background: var(--warn-soft); color: var(--warn); }\n.sh .s-fail .sh-st { background: var(--bad-soft); color: var(--bad); }\n.sh .sh-gain { font: 600 12.5px var(--mono); color: var(--good); white-space: nowrap; }\n\n.sh .sh-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }\n.sh .field > span em { font-style: normal; font-size: 12px; margin-left: 6px; }\n.sh .sh-serp { margin-top: 12px; }\n\n/* faq ideas, keywords */\n.sh .sh-ideas { list-style: none; padding: 0; display: grid; gap: 14px; }\n.sh .sh-ideas li { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }\n.sh .sh-ideas li:first-child { border-top: 0; padding-top: 0; }\n.sh .sh-ideas b { font-size: 14px; }\n.sh .sh-kw td { padding: 9px 8px; }\n.sh .sh-kw td small { display: block; font-size: 12px; margin-top: 2px; }\n.sh .sh-kw .ic { width: 16px; height: 16px; }\n.sh .sh-kwa { white-space: nowrap; text-align: right; }\n.sh .sh-kwa .btn + .btn { margin-left: 6px; }\n\n/* listings, gbp, sources, files */\n.sh .sh-links { list-style: none; padding: 0; display: grid; gap: 6px; }\n.sh .sh-links li { display: flex; align-items: center; gap: 8px; min-width: 0; }\n.sh .sh-links a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--fg); }\n.sh .sh-inl { display: flex; gap: 8px; }\n.sh .sh-inl input { flex: 1; min-width: 0; border: 1px solid var(--line-2); background: var(--surface); color: var(--fg); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 14px; }\n.sh .sh-card > form + form { margin-top: 8px; }\n.sh .sh-tip { display: flex; gap: 8px; font-size: 12.5px; color: var(--muted); align-items: flex-start; }\n.sh .sh-tip .ic { width: 15px; height: 15px; flex: none; margin-top: 1px; }\n.sh .sh-gbp { list-style: none; padding: 0; display: grid; gap: 10px; }\n.sh .sh-gbp li { display: flex; gap: 12px; align-items: flex-start; }\n.sh .sh-gbp b { display: block; font-size: 14px; }\n.sh .sh-gbp small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.4; margin-top: 2px; }\n.sh .sh-tick { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 1.5px solid var(--line-2); background: var(--surface); display: grid; place-items: center; color: transparent; padding: 0; cursor: pointer; }\n.sh .sh-tick .ic { width: 15px; height: 15px; }\n.sh .sh-tick.on { background: var(--good); border-color: var(--good); color: #fff; }\n.sh .sh-src { list-style: none; padding: 0; display: grid; gap: 8px; }\n.sh .sh-src li { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(40px, 1fr) 24px auto; gap: 10px; align-items: center; font-size: 13px; }\n.sh .sh-src li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.sh .sh-src i { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }\n.sh .sh-src i em { display: block; height: 100%; background: var(--info); border-radius: 3px; }\n.sh .sh-src li.own i em { background: var(--good); }\n.sh .sh-src .pill { font-size: 11px; }\n.sh .sh-logos .ai-logo, .sh .sh-logos svg, .sh .sh-logos img { width: 16px; height: 16px; }\n.sh .sh-files { list-style: none; padding: 0; display: grid; gap: 6px; }\n.sh .sh-files li { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; min-width: 0; }\n.sh .sh-files a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--primary); font-size: 12px; }\n.sh .sh-ping { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; background: var(--surface-2); }\n.sh .sh-ping b { display: block; font-size: 14px; }\n.sh .sh-ping small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.4; margin-top: 2px; }\n.sh .sh-steps summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }\n.sh .sh-steps ol { margin: 8px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.55; color: var(--muted); }\n.sh .sh-steps a { color: var(--primary); }\n.sh .sh-types { display: flex; flex-wrap: wrap; gap: 6px; }\n.sh .sh-pre { max-height: 300px; overflow: auto; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; }\n.sh .sh-cover td { padding: 10px 8px; font-size: 13.5px; vertical-align: top; }\n.sh .sh-cover td:first-child { white-space: nowrap; }\n.sh .sh-cover td:nth-child(2) { white-space: nowrap; }\n\n.sh .sh-ixl .sh-ix { grid-template-columns: 28px 1fr; padding: 8px 0; }\n.sh .sh-perf { margin-top: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); display: grid; gap: 10px; }\n.sh .sh-perf-k { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }\n.sh .sh-perf-k small { display: block; color: var(--muted); font-size: 11.5px; }\n.sh .sh-perf-k b { font-size: 18px; }\n.sh .sh-q td, .sh .sh-q th { padding: 6px 8px; font-size: 13px; }\n@media (max-width: 1180px) { .sh .sh-cats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }\n@media (max-width: 980px) { .sh .sh-top, .sh .sh-grid { grid-template-columns: 1fr; } }\n@media (max-width: 640px) {\n  .sh .sh-cats { grid-template-columns: repeat(2, minmax(0, 1fr)); }\n  .sh .sh-ck { grid-template-columns: 28px 1fr; }\n  .sh .sh-ck .sh-gain { grid-column: 2; justify-self: start; }\n  .sh .sh-ck .btn, .sh .sh-ck .pill { grid-column: 2; justify-self: start; }\n  .sh .sh-score-in { flex-direction: column; align-items: flex-start; }\n  .sh .sh-cover td:first-child { white-space: normal; }\n  .sh .sh-cover tr { display: grid; grid-template-columns: 1fr auto; } .sh .sh-cover td:nth-child(3) { grid-column: 1 / -1; padding-top: 0; }\n  .sh .sh-kw thead { display: none; } .sh .sh-kw tr { display: grid; grid-template-columns: 1fr auto auto; } .sh .sh-kw td.sh-kwa { grid-column: 1 / -1; text-align: left; padding-top: 0; }\n  .sh .sh-src li { grid-template-columns: minmax(0, 1fr) auto 24px; } .sh .sh-src i, .sh .sh-src .sh-eng { display: none; }\n  .sh .sh-ping { flex-direction: column; align-items: flex-start; }\n}\n" }, "/app/web/src/app-seo.js": { "t": `/* Bookingbooster: the Search health view in the host console (Get found). One home at a time: a score across every
+` }, "/app/web/src/app-seo.css": { "t": "/* Search health view (web/src/app-seo.js) */\n.ag.sh { display: grid; gap: 18px; }\n.sh .t-good { color: var(--good); } .sh .t-warn { color: var(--warn); } .sh .t-bad { color: var(--bad); }\n.sh .sh-card { min-width: 0; }\n.sh .sh-card > .sh-help, .sh .sh-card > .sh-ta, .sh .sh-card > .sh-row, .sh .sh-card > ul, .sh .sh-card > form, .sh .sh-card > .tblwrap, .sh .sh-card > p, .sh .sh-card > .field, .sh .sh-card > .sh-serp, .sh .sh-card > details, .sh .sh-card > .btn, .sh .sh-card > .sh-ping, .sh .sh-card > .sh-types, .sh .sh-card > pre, .sh .sh-card > .eyebrow { margin-top: 12px; }\n.sh .sh-help { color: var(--muted); font-size: 13.5px; line-height: 1.5; margin: 0; }\n.sh .sh-ta { width: 100%; border: 1px solid var(--line-2); background: var(--surface); color: var(--fg); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 14.5px; line-height: 1.5; resize: vertical; min-width: 0; }\n.sh .sh-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n.sh .sh-sp { flex: 1; }\n.sh .sh-by { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }\n.sh .sh-by.ai { color: var(--info); }\n.sh .sh-by .ic { width: 14px; height: 14px; }\n.sh .sh-link { background: none; border: 0; padding: 0; color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; margin-left: 6px; }\n.sh .ag-ptabs .sh-pscore { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font: 700 17px var(--mono); background: var(--surface-2); }\n.sh .sh-pscore.t-good { background: var(--good-soft); } .sh .sh-pscore.t-warn { background: var(--warn-soft); } .sh .sh-pscore.t-bad { background: var(--bad-soft); }\n\n/* score and category tiles */\n.sh .sh-top { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 18px; align-items: stretch; }\n.sh .sh-score-in { display: flex; align-items: center; gap: 18px; height: 100%; }\n.sh .sh-score-in .disp { display: block; font-size: 28px; margin: 6px 0 4px; }\n.sh .sh-score-in p { margin: 0; font-size: 13.5px; line-height: 1.45; }\n.sh .sh-g-good .fg { stroke: var(--good); } .sh .sh-g-warn .fg { stroke: var(--warn); } .sh .sh-g-bad .fg { stroke: var(--bad); }\n.sh .sh-cats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }\n.sh .sh-cat { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-content: start; text-align: left; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; min-width: 0; }\n.sh .sh-cat:hover { border-color: var(--line-2); }\n.sh .sh-cat.on { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 16%, transparent); }\n.sh .sh-cat span { font-size: 12.5px; font-weight: 600; line-height: 1.3; }\n.sh .sh-cat b { font-size: 18px; }\n.sh .sh-cat i { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }\n.sh .sh-cat i em { display: block; height: 100%; border-radius: 3px; background: currentColor; }\n.sh .sh-cat small { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; }\n\n/* checks */\n.sh .sh-checks { list-style: none; padding: 0; margin: 12px 0 0; display: grid; }\n.sh .sh-ck { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 10px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }\n.sh .sh-ck:first-child { border-top: 0; }\n.sh .sh-ck b { display: block; font-size: 14.5px; }\n.sh .sh-ck small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }\n.sh .sh-ck p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; }\n.sh .sh-st { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; align-self: start; }\n.sh .sh-st .ic { width: 16px; height: 16px; }\n.sh .s-ok .sh-st { background: var(--good-soft); color: var(--good); }\n.sh .s-auto .sh-st { background: var(--info-soft); color: var(--info); }\n.sh .s-warn .sh-st { background: var(--warn-soft); color: var(--warn); }\n.sh .s-fail .sh-st { background: var(--bad-soft); color: var(--bad); }\n.sh .sh-gain { font: 600 12.5px var(--mono); color: var(--good); white-space: nowrap; }\n\n.sh .sh-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }\n.sh .field > span em { font-style: normal; font-size: 12px; margin-left: 6px; }\n.sh .sh-serp { margin-top: 12px; }\n\n/* faq ideas, keywords */\n.sh .sh-ideas { list-style: none; padding: 0; display: grid; gap: 14px; }\n.sh .sh-ideas li { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }\n.sh .sh-ideas li:first-child { border-top: 0; padding-top: 0; }\n.sh .sh-ideas b { font-size: 14px; }\n.sh .sh-kw td { padding: 9px 8px; }\n.sh .sh-kw td small { display: block; font-size: 12px; margin-top: 2px; }\n.sh .sh-kw .ic { width: 16px; height: 16px; }\n.sh .sh-kwa { white-space: nowrap; text-align: right; }\n.sh .sh-kwa .btn + .btn { margin-left: 6px; }\n\n/* listings, gbp, sources, files */\n.sh .sh-links { list-style: none; padding: 0; display: grid; gap: 6px; }\n.sh .sh-links li { display: flex; align-items: center; gap: 8px; min-width: 0; }\n.sh .sh-links a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--fg); }\n.sh .sh-inl { display: flex; gap: 8px; }\n.sh .sh-inl input { flex: 1; min-width: 0; border: 1px solid var(--line-2); background: var(--surface); color: var(--fg); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 14px; }\n.sh .sh-card > form + form { margin-top: 8px; }\n.sh .sh-tip { display: flex; gap: 8px; font-size: 12.5px; color: var(--muted); align-items: flex-start; }\n.sh .sh-tip .ic { width: 15px; height: 15px; flex: none; margin-top: 1px; }\n.sh .sh-gbp { list-style: none; padding: 0; display: grid; gap: 10px; }\n.sh .sh-gbp li { display: flex; gap: 12px; align-items: flex-start; }\n.sh .sh-gbp b { display: block; font-size: 14px; }\n.sh .sh-gbp small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.4; margin-top: 2px; }\n.sh .sh-tick { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 1.5px solid var(--line-2); background: var(--surface); display: grid; place-items: center; color: transparent; padding: 0; cursor: pointer; }\n.sh .sh-tick .ic { width: 15px; height: 15px; }\n.sh .sh-tick.on { background: var(--good); border-color: var(--good); color: #fff; }\n.sh .sh-src { list-style: none; padding: 0; display: grid; gap: 8px; }\n.sh .sh-src li { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(40px, 1fr) 24px auto; gap: 10px; align-items: center; font-size: 13px; }\n.sh .sh-src li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.sh .sh-src i { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }\n.sh .sh-src i em { display: block; height: 100%; background: var(--info); border-radius: 3px; }\n.sh .sh-src li.own i em { background: var(--good); }\n.sh .sh-src .pill { font-size: 11px; }\n.sh .sh-logos .ai-logo, .sh .sh-logos svg, .sh .sh-logos img { width: 16px; height: 16px; }\n.sh .sh-files { list-style: none; padding: 0; display: grid; gap: 6px; }\n.sh .sh-files li { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; min-width: 0; }\n.sh .sh-files a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--primary); font-size: 12px; }\n.sh .sh-ping { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; background: var(--surface-2); }\n.sh .sh-ping b { display: block; font-size: 14px; }\n.sh .sh-ping small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.4; margin-top: 2px; }\n.sh .sh-steps summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }\n.sh .sh-steps ol { margin: 8px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.55; color: var(--muted); }\n.sh .sh-steps a { color: var(--primary); }\n.sh .sh-types { display: flex; flex-wrap: wrap; gap: 6px; }\n.sh .sh-pre { max-height: 300px; overflow: auto; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; }\n.sh .sh-cover td { padding: 10px 8px; font-size: 13.5px; vertical-align: top; }\n.sh .sh-cover td:first-child { white-space: nowrap; }\n.sh .sh-cover td:nth-child(2) { white-space: nowrap; }\n\n.sh .sh-ixl .sh-ix { grid-template-columns: 28px 1fr; padding: 8px 0; }\n.sh .sh-perf { margin-top: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); display: grid; gap: 10px; }\n.sh .sh-perf-k { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }\n.sh .sh-perf-k small { display: block; color: var(--muted); font-size: 11.5px; }\n.sh .sh-perf-k b { font-size: 18px; }\n.sh .sh-q td, .sh .sh-q th { padding: 6px 8px; font-size: 13px; }\n@media (max-width: 1180px) { .sh .sh-cats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }\n@media (max-width: 980px) { .sh .sh-top, .sh .sh-grid { grid-template-columns: 1fr; } }\n@media (max-width: 640px) {\n  .sh .sh-cats { grid-template-columns: repeat(2, minmax(0, 1fr)); }\n  .sh .sh-ck { grid-template-columns: 28px 1fr; }\n  .sh .sh-ck .sh-gain { grid-column: 2; justify-self: start; }\n  .sh .sh-ck .btn, .sh .sh-ck .pill { grid-column: 2; justify-self: start; }\n  .sh .sh-score-in { flex-direction: column; align-items: flex-start; }\n  .sh .sh-cover td:first-child { white-space: normal; }\n  .sh .sh-cover tr { display: grid; grid-template-columns: 1fr auto; } .sh .sh-cover td:nth-child(3) { grid-column: 1 / -1; padding-top: 0; }\n  .sh .sh-kw thead { display: none; } .sh .sh-kw tr { display: grid; grid-template-columns: 1fr auto auto; } .sh .sh-kw td.sh-kwa { grid-column: 1 / -1; text-align: left; padding-top: 0; }\n  .sh .sh-src li { grid-template-columns: minmax(0, 1fr) auto 24px; } .sh .sh-src i, .sh .sh-src .sh-eng { display: none; }\n  .sh .sh-ping { flex-direction: column; align-items: flex-start; }\n}\n.sh .sh-track-f { display: grid; gap: 10px; margin-top: 10px; }\n.sh .sh-lbl { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }\n.sh .sh-lbl small { font-weight: 400; }\n.sh .sh-lbl input { border: 1px solid var(--line-2); background: var(--surface); color: var(--fg); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 14px; font-weight: 400; max-width: 360px; }\n" }, "/app/web/src/app-seo.js": { "t": `/* Bookingbooster: the Search health view in the host console (Get found). One home at a time: a score across every
    kind of search work that applies to a holiday let, the fixes worth doing first, and the tools to do them.
    Rules live in seo-rules.js (shared with the server). Drafts come from Claude when the server has a key, otherwise
    from the home's own facts. Registers into BB.appViews; app.js owns the frame and routing. */
@@ -2328,6 +2328,13 @@ var require_bb_embedded_files = __commonJS({
     const p = home(inst), st = inst.st, k = f.dataset.shform;
     if (k === 'link') { const u = String(st.sh_link || '').trim(); if (!/^https:\\/\\/\\S+\\.\\S+/.test(u)) { BB.toast('Paste a full link that starts with https://'); return; } BB.act.updateSeo(p.id, { sameAs: (BB.seo.seoOf(p).sameAs || []).concat(u) }); st.sh_link = ''; BB.toast(BB.seo.LINK_LABEL[BB.seo.linkKind(u)] + ' added', 'good'); }
     if (k === 'own') { const u = String(st.sh_ownurl || '').trim(), x = /^https?:\\/\\//i.test(u) ? u.replace(/^http:/i, 'https:') : 'https://' + u; const o = BB.act.updateSeo(p.id, { ownSite: x }); if (!o || !o.ownSite) { BB.toast('Paste your website address, like mycottage.co.uk'); return; } st.sh_ownurl = undefined; BB.toast('Website saved', 'good'); }
+    if (k === 'track') {
+      const px = String(st.sh_px != null ? st.sh_px : BB.seo.seoOf(p).metaPixel || '').trim(), ga = String(st.sh_ga != null ? st.sh_ga : BB.seo.seoOf(p).ga4 || '').trim();
+      if (px && !/^\\d{8,20}$/.test(px.replace(/\\s+/g, ''))) { BB.toast('The Meta Pixel ID is the long number in Events Manager, like 1234567890123456'); return; }
+      if (ga && !/^G-[A-Z0-9]{4,16}$/i.test(ga)) { BB.toast('The Google Analytics ID starts with G-, like G-AB12CD34EF'); return; }
+      BB.act.updateSeo(p.id, { metaPixel: px, ga4: ga });
+      st.sh_px = st.sh_ga = undefined; BB.toast(px || ga ? 'Tracking saved. It is on your site now.' : 'Tracking removed', 'good');
+    }
     if (k === 'video') { const u = String(st.sh_video || '').trim(); const o = BB.act.updateSeo(p.id, { videoUrl: u }); if (u && !(o && o.videoUrl)) { BB.toast('Paste a YouTube or Vimeo link'); return; } st.sh_video = undefined; BB.toast(u ? 'Video linked' : 'Video removed', 'good'); }
     if (k === 'pin') { const m = String(st.sh_pin || '').match(/(-?\\d+\\.\\d+)\\s*,\\s*(-?\\d+\\.\\d+)/); if (!m || !BB.act.setMapPin(p.id, m[1], m[2])) { BB.toast('Paste the pin as two numbers, like 54.4281, -2.9037'); return; } st.sh_pin = undefined; BB.toast('Map pin saved', 'good'); }
     inst.render();
@@ -2386,6 +2393,16 @@ var require_bb_embedded_files = __commonJS({
       k.dns.map(r => '<tr><td>' + esc(r.engine) + '</td><td class="mono">' + esc(r.type) + '</td><td class="mono">' + esc(r.name) + '</td><td class="mono">' + esc(r.value) + '</td><td><button class="btn sm ghost" data-sh="sh-own-copy" data-v="' + esc(r.value) + '" aria-label="Copy value">' + I('copy') + '</button></td></tr>').join('') + '</tbody></table></div><p class="sh-tip">' + I('bolt') + '<span>DNS proves the site is yours, but it does not add your structured data. Paste the snippet as well if you can.</span></p>' : '<p class="muted">DNS records appear here once automatic verification is switched on.</p>';
     return card('own', 'Your own website: ' + esc(o.ownSite.replace(/^https:\\/\\//, '')), 'Google \xB7 Bing \xB7 AI', status + body + (k.snippet || k.dns ? tabs + (tab === 'dns' ? dns : snip) : '') +
       '<div class="sh-row"><button class="btn sm ghost" data-sh="sh-own-del">' + I('x') + 'Remove this website</button><span class="sh-sp"></span><button class="btn sm primary" data-sh="sh-submit"' + (api() ? '' : ' disabled') + '>' + I('send') + 'Check now</button></div>');
+  }
+  // The host's own Meta Pixel and Google Analytics on this home's booking site and funnels.
+  function trackCard(inst, p, o) {
+    const st = inst.st, on = [o.metaPixel && 'Meta Pixel', o.ga4 && 'Google Analytics'].filter(Boolean);
+    const v = (k, d) => esc(st[k] != null ? st[k] : (d || ''));
+    return card('track', 'Ad and visitor tracking', on.length ? on.join(' \xB7 ') + ' on' : 'Optional \xB7 Facebook ads \xB7 Google Analytics',
+      '<p class="sh-help">Running Facebook or Instagram ads, or using Google Analytics? Paste your IDs and we add the tags to ' + esc(p.name) + '\\'s booking site and funnels. Bookings count as Purchase (with the amount), booking requests and funnel sign-ups as Lead, and going to payment as InitiateCheckout. Guests see a cookie banner first, and nothing loads unless they accept.</p>' +
+      '<form data-shform="track" class="sh-track-f"><label class="sh-lbl">Meta Pixel ID <small class="muted">Events Manager, Data sources</small><input data-shf="sh_px" inputmode="numeric" placeholder="1234567890123456" value="' + v('sh_px', o.metaPixel) + '"></label>' +
+      '<label class="sh-lbl">Google Analytics 4 measurement ID <small class="muted">Admin, Data streams</small><input data-shf="sh_ga" placeholder="G-AB12CD34EF" value="' + v('sh_ga', o.ga4) + '"></label>' +
+      '<div class="sh-row"><button class="btn sm primary" type="submit">' + I('check') + 'Save tracking</button></div></form>');
   }
   const files = (inst, p) => ((inst.st.sh_files || {})[p.id] || {});
   function edBox(inst, key, val, rows, ph) { return '<textarea class="sh-ta" data-shf="' + key + '" id="' + ID(inst, key) + '" rows="' + rows + '" placeholder="' + esc(ph || '') + '">' + esc(val || '') + '</textarea>'; }
@@ -2467,7 +2484,7 @@ var require_bb_embedded_files = __commonJS({
             (st.sh_show === 'files' ? (files.jsonld ? '<div class="sh-types">' + files.jsonld['@graph'].map(n => BB.pill('info', n['@type'])).join('') + '</div><span class="eyebrow">llms.txt</span><pre class="sh-pre">' + esc(files.llms) + '</pre><span class="eyebrow">Structured data</span><pre class="sh-pre">' + esc(JSON.stringify(files.jsonld, null, 2)) + '</pre>' : '<p class="muted">' + esc(files.error || 'Loading\u2026') + '</p>') : '')) +
         '</div>' +
 
-        ownCard(inst, p, o, live) +
+        ownCard(inst, p, o, live) + trackCard(inst, p, o) +
 
         card('cover', 'Every kind of search, covered', 'What is automatic and what is guidance', '<div class="tblwrap"><table class="tbl sh-cover"><tbody>' + COVER.map(([n, k, d]) => '<tr><td><b>' + esc(n) + '</b></td><td>' + BB.pill(COVL[k][0], COVL[k][1]) + '</td><td class="muted">' + esc(d) + '</td></tr>').join('') + '</tbody></table></div>') +
       '</div>';
@@ -7986,7 +8003,10 @@ body.p-lock { overflow: hidden; }
       if (!j.ok) return inst.set({ paying: false, payErr: j.error || 'That did not go through. Try again.' });
       BB.BOOT.trips = BB.BOOT.trips || {}; BB.BOOT.trips[j.bookingId] = j.tripUrl;
       if (j.invoiceUrl) { BB.BOOT.invoices = BB.BOOT.invoices || {}; BB.BOOT.invoices[j.bookingId] = j.invoiceUrl; }
-      if (j.checkoutUrl) { location.href = j.checkoutUrl; return; }
+      // The host's own Meta Pixel and GA4 (server/tracking.js) count the step; card payments count as a Purchase on the trip page after Stripe.
+      const T = window.bbTrack || function () {}, bk = (BB.store.get().bookings || []).find(x => x.id === j.bookingId), val = { value: Number(bk && bk.total) || 0, currency: 'GBP' };
+      if (j.checkoutUrl) { T('InitiateCheckout', val); setTimeout(() => { location.href = j.checkoutUrl; }, 300); return; }
+      if (j.request) T('Lead', val); else T('Purchase', Object.assign({ id: j.bookingId }, val));
       inst.st.paying = false; inst.set({ view: 'done', bookingId: j.bookingId, request: !!j.request }); window.scrollTo({ top: 0 });
       BB.toast(j.request ? 'Request sent to ' + firstName(BB.store.get().account.owner) : j.invoiceUrl ? 'Booked. Invoice sent to ' + f.email.trim() : 'Booked. Confirmation sent to ' + f.email.trim(), 'good');
     }).catch(e => { if (inst.alive) inst.set({ paying: false, payErr: e.message }); });
@@ -8164,7 +8184,7 @@ body.p-lock { overflow: hidden; }
   const clip = (t, n) => String(t || '').trim().slice(0, n);
 
   // The SEO fields a host can edit, kept together on the home so they never collide with booking fields.
-  const SEO_KEYS = { summary: 600, areaIntro: 4000, videoUrl: 300, sameAs: 12, keywords: 20, gbp: 20, metaTitle: 70, metaDescription: 170, ownSite: 120 };
+  const SEO_KEYS = { summary: 600, areaIntro: 4000, videoUrl: 300, sameAs: 12, keywords: 20, gbp: 20, metaTitle: 70, metaDescription: 170, ownSite: 120, metaPixel: 20, ga4: 20 };
   const seoOf = p => Object.assign({ summary: '', areaIntro: '', videoUrl: '', sameAs: [], keywords: [], gbp: {}, metaTitle: '', metaDescription: '' }, p.seo || {});
 
   // Where a link points, so we can tell listings, social profiles, maps and local press apart.
@@ -8397,6 +8417,9 @@ body.p-lock { overflow: hidden; }
       else if (k === 'gbp') { o[k] = {}; GBP.forEach(([id]) => { if (v && v[id]) o[k][id] = true; }); }
       // The host's own website hosted elsewhere: a public https address, kept as its origin. Empty removes it.
       else if (k === 'ownSite') { let x = ''; try { const u = new URL(String(v || '').trim()); if (u.protocol === 'https:' && !u.port && /^([a-z0-9-]+\\.)+[a-z]{2,}$/i.test(u.hostname)) x = u.origin.toLowerCase(); } catch (_) {} o[k] = x; }
+      // Ad and visitor tracking on this home's booking site and funnels (server/tracking.js). Empty removes it.
+      else if (k === 'metaPixel') { const x = String(v || '').replace(/\\s+/g, ''); o[k] = /^\\d{8,20}$/.test(x) ? x : ''; }
+      else if (k === 'ga4') { const x = String(v || '').trim().toUpperCase(); o[k] = /^G-[A-Z0-9]{4,16}$/.test(x) ? x : ''; }
       else if (k === 'videoUrl') o[k] = /^https:\\/\\/(www\\.)?(youtube\\.com|youtu\\.be|vimeo\\.com)\\/[^\\s<>"]+$/i.test(String(v || '').trim()) ? String(v).trim().slice(0, n) : '';
       else o[k] = clip(v, n);
     });
@@ -8409,7 +8432,7 @@ body.p-lock { overflow: hidden; }
     if (patch && (patch.lat !== undefined || patch.lng !== undefined)) { const la = Number(patch.lat), ln = Number(patch.lng); if (la >= 49 && la <= 61 && ln >= -9 && ln <= 2.5) { p.lat = Math.round(la * 1e5) / 1e5; p.lng = Math.round(ln * 1e5) / 1e5; } }
     if ('videoUrl' in o && o.videoUrl && o.videoUrl !== seoOf(p).videoUrl) o.videoAt = S().today;
     p.seo = Object.assign(seoOf(p), o);
-    const what = { summary: 'the answer-first summary', areaIntro: 'the local area guide', videoUrl: 'the walkthrough video', sameAs: 'where the home is listed', keywords: 'target searches', gbp: 'the Google Business Profile checklist', metaTitle: 'the Google title', metaDescription: 'the Google description', ownSite: 'your own website address' };
+    const what = { summary: 'the answer-first summary', areaIntro: 'the local area guide', videoUrl: 'the walkthrough video', sameAs: 'where the home is listed', keywords: 'target searches', gbp: 'the Google Business Profile checklist', metaTitle: 'the Google title', metaDescription: 'the Google description', ownSite: 'your own website address', metaPixel: 'the Meta Pixel', ga4: 'Google Analytics'};
     if (!keys.every(k => k === 'gbp' || k === 'keywords')) BB.log('site', 'Search health', 'Updated ' + keys.map(k => what[k]).join(' and ') + ' for ' + p.domain + '.', pid, ['Search health', p.domain, 'AI answers']);
     BB.store.commit({ type: 'property', id: pid });
     return p.seo;
@@ -10505,7 +10528,7 @@ body.p-lock { overflow: hidden; }
       '<footer class="s-foot"><span class="s-foot-brand">' + BB.lockup() + '<em>Direct booking websites, SEO, AI visibility and guest marketing for UK holiday let and short-term let hosts.</em>' + socials() + aiSummary(inst.uid) + '</span>' +
       '<nav aria-label="Footer"><div><b>Product</b><button data-scroll="product">Overview</button><button data-scroll="ai">AI search</button><button data-scroll="pricing">Pricing</button></div>' +
       '<div><b>Try it</b><button' + go('live') + '>Live demo</button><button' + go('app') + '>Host console</button><button' + go('property', { propertyId: 'laurel' }) + '>Property site</button></div>' +
-      '<div><b>Company</b>' + (LIVE() ? '<a href="/help">Help</a><a href="/partners">Partner programme</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>' : '<button data-scroll="customers">Customers</button>') + '<button data-act="start">Get started</button><button' + go('app') + '>Log in</button></div></nav>' +
+      '<div><b>Company</b>' + (LIVE() ? '<a href="/help">Help</a><a href="/partners">Partner programme</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="#cookies">Cookie settings</a>' : '<button data-scroll="customers">Customers</button>') + '<button data-act="start">Get started</button><button' + go('app') + '>Log in</button></div></nav>' +
       (LIVE() ? '<p class="s-foot-fine">\xA9 ' + new Date().getFullYear() + ' ' + esc(CO().name) + '.' + (CO().number ? ' Registered in England and Wales, company no. ' + esc(CO().number) + '.' : '') + (CO().address && !/to be confirmed/i.test(CO().address) ? ' Registered office: ' + esc(CO().address) + '.' : '') + (CO().vat ? ' VAT no. ' + esc(CO().vat) + '.' : '') + ' Prices include VAT. ' + AI_TM + ' <a href="mailto:' + esc(CO().support) + '">' + esc(CO().support) + '</a></p></footer>'
         : '<p class="s-foot-fine">\xA9 2026 Bookingbooster Ltd. Registered in England and Wales, company no. 01234567. Registered office: 1 Sample Street, Manchester M1 1AA. Prices include VAT. ' + AI_TM + ' <b>Sample details:</b> this is a prototype, and customers, figures and stories are sample data.</p></footer>') +
       '</div></section>';
@@ -10663,7 +10686,7 @@ body.p-lock { overflow: hidden; }
       if (ob.launchN >= LAUNCH.length) {
         if (signup) {
           signup.then(r => {
-            if (r.ok) { location.href = r.j.redirect || '/app'; return; }
+            if (r.ok) { const to = r.j.redirect || '/app', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); if (/stripe\\.com/.test(to)) T('InitiateCheckout', { value: ob.annual ? 1970 : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); return; }
             ob.launchN = -1; ob.acctErr = r.e.message; inst.render();
           });
           return;
@@ -10870,7 +10893,7 @@ body.p-lock { overflow: hidden; }
     if (e) { ob.acctErr = e; inst.render(); return; }
     ob.paying = true; inst.render();
     BB.api.call(BB.BOOT.signupUrl, { account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon })
-      .then(j => { location.href = j.redirect || '/app/pay'; }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
+      .then(j => { const to = j.redirect || '/app/pay', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); T('InitiateCheckout', { value: ob.annual ? 1970 : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
   }
 
   function onboard(inst) {
@@ -12593,6 +12616,7 @@ body.p-lock { overflow: hidden; }
       d.referrer = document.referrer.slice(0, 300);
       var q = new URLSearchParams(location.search); ['utm_source', 'utm_medium', 'utm_campaign'].forEach(function (k) { if (q.get(k)) d[k] = q.get(k); });
       var body = JSON.stringify(d);
+      if (window.bbTrack) window.bbTrack('Lead', {}); // our Meta Pixel and GA4, added below this script by the server
       try { fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body, keepalive: true, mode: 'cors' }).catch(function () {}); } catch (_) {}
     }, 0);
   }, true); // capture: read the answers before the page's own handler can reset the form
@@ -17584,6 +17608,95 @@ var require_own_site = __commonJS({
       return { reached: !!home, google: has((codes.google || {}).meta), bing: has((codes.bing || {}).code), structured: home.includes("Bookingbooster: helps Google"), sitemap };
     }
     module.exports = { originOf, jsonLd, kit, check };
+  }
+});
+
+// server/tracking.js
+var require_tracking = __commonJS({
+  "server/tracking.js"(exports, module) {
+    var PIXEL = /^\d{8,20}$/;
+    var GA = /^G-[A-Z0-9]{4,16}$/;
+    var cleanPixel = (v) => {
+      const x = String(v || "").replace(/\s+/g, "");
+      return PIXEL.test(x) ? x : "";
+    };
+    var cleanGa = (v) => {
+      const x = String(v || "").trim().toUpperCase();
+      return GA.test(x) ? x : "";
+    };
+    var clean = (o) => ({ pixel: cleanPixel(o && o.pixel), ga: cleanGa(o && o.ga) });
+    var has = (ids) => !!(ids && (ids.pixel || ids.ga));
+    var GA_NAME = { Lead: "generate_lead", CompleteRegistration: "sign_up", InitiateCheckout: "begin_checkout", Purchase: "purchase", Contact: "contact", Subscribe: "sign_up" };
+    var EVENTS = Object.keys(GA_NAME);
+    var cleanEvents = (list) => (Array.isArray(list) ? list : []).filter((e) => Array.isArray(e) && EVENTS.includes(e[0])).map(([n, d]) => {
+      const o = {};
+      d = d || {};
+      if (Number.isFinite(+d.value) && +d.value >= 0) o.value = Math.round(+d.value * 100) / 100;
+      if (o.value !== void 0) o.currency = /^[A-Z]{3}$/.test(d.currency || "") ? d.currency : "GBP";
+      if (d.id) o.id = String(d.id).replace(/[^\w-]/g, "").slice(0, 60);
+      return [n, o];
+    });
+    var json = (o) => JSON.stringify(o).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+    var RUNTIME = `(function(C){var K='bb_consent',w=window,d=document,q=[],on=false;
+function get(){try{return localStorage.getItem(K)}catch(_){return null}}
+function put(v){try{localStorage.setItem(K,v)}catch(_){}}
+function GA(n){return ${json(GA_NAME)}[n]||n}
+function fire(n,o){o=o||{};try{if(C.p&&w.fbq)w.fbq('track',n,o.value!==undefined?{value:o.value,currency:o.currency}:{},o.id?{eventID:n+'-'+o.id}:undefined)}catch(_){}
+try{if(C.g&&w.gtag){var g={};if(o.value!==undefined){g.value=o.value;g.currency=o.currency}if(o.id)g.transaction_id=o.id;w.gtag('event',GA(n),g)}}catch(_){}}
+function load(){if(on)return;on=true;
+if(C.p){!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(w,d,'script','https://connect.facebook.net/en_US/fbevents.js');w.fbq('init',C.p);w.fbq('track','PageView')}
+if(C.g){var s=d.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id='+C.g;d.head.appendChild(s);w.dataLayer=w.dataLayer||[];w.gtag=function(){w.dataLayer.push(arguments)};w.gtag('js',new Date());w.gtag('config',C.g)}
+(C.e||[]).forEach(function(x){fire(x[0],x[1])});while(q.length){var x=q.shift();fire(x[0],x[1])}}
+w.bbTrack=function(n,o){if(on)fire(n,o);else if(get()!=='n')q.push([n,o])};
+function bar(){if(d.getElementById('bb-ck'))return;var b=d.createElement('div');b.id='bb-ck';b.setAttribute('role','dialog');b.setAttribute('aria-label','Cookies');
+b.style.cssText='position:fixed;z-index:2147483646;left:12px;right:12px;bottom:12px;max-width:560px;margin:0 auto;background:#0F1630;color:#fff;border-radius:14px;padding:14px 16px;font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.25);display:flex;flex-wrap:wrap;gap:10px;align-items:center';
+b.innerHTML='<span style="flex:1 1 260px">We use cookies to see how people find this site and which ads work. Nothing is set unless you accept.</span><span style="display:flex;gap:8px"><button type="button" data-v="n" style="font:inherit;font-weight:600;padding:9px 14px;border-radius:9px;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;cursor:pointer">No thanks</button><button type="button" data-v="y" style="font:inherit;font-weight:600;padding:9px 14px;border-radius:9px;border:0;background:#fff;color:#0F1630;cursor:pointer">Accept</button></span>';
+b.addEventListener('click',function(e){var v=e.target&&e.target.getAttribute&&e.target.getAttribute('data-v');if(!v)return;put(v);b.remove();if(v==='y')load();else{q.length=0;if(on)location.reload()}});
+(d.body||d.documentElement).appendChild(b)}
+w.bbCookies=function(){var x=d.getElementById('bb-ck');if(x)x.remove();bar()};
+d.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href="#cookies"],[data-cookies]');if(a){e.preventDefault();w.bbCookies()}});
+var c=get();if(c==='y')load();else if(c!=='n'){if(d.body)bar();else d.addEventListener('DOMContentLoaded',bar)}
+})(`;
+    function tags(ids, events) {
+      ids = clean(ids);
+      if (!has(ids)) return "";
+      return "<script data-bb-track>" + RUNTIME + json({ p: ids.pixel, g: ids.ga, e: cleanEvents(events) }) + ")</script>";
+    }
+    var STUB = "<script>window.bbTrack=window.bbTrack||function(){}</script>";
+    function inject(html, snippet) {
+      if (!snippet || typeof html !== "string" || html.includes("data-bb-track")) return html;
+      const i = html.search(/<\/head>/i);
+      return i < 0 ? snippet + html : html.slice(0, i) + snippet + html.slice(i);
+    }
+    var hostIds = (p) => clean({ pixel: (p && p.seo || {}).metaPixel, ga: (p && p.seo || {}).ga4 });
+    function platform({ db, env }) {
+      const get = db.prepare("SELECT v FROM kv WHERE k = ?"), set = db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)");
+      let memo = null, at = 0;
+      const fromEnv = () => clean({ pixel: env.META_PIXEL_ID, ga: env.GA_MEASUREMENT_ID });
+      async function ids() {
+        if (memo && Date.now() - at < 6e4) return memo;
+        let saved = null;
+        try {
+          const r = await get.get("config:tracking");
+          saved = r ? JSON.parse(r.v) : null;
+        } catch (_) {
+        }
+        const e = fromEnv();
+        memo = saved ? { pixel: saved.pixel || e.pixel, ga: saved.ga || e.ga } : e;
+        at = Date.now();
+        return memo;
+      }
+      async function save(o) {
+        const raw = { pixel: String(o.pixel || "").trim(), ga: String(o.ga || "").trim() }, c = clean(raw);
+        if (raw.pixel && !c.pixel) return { error: "The Meta Pixel ID is the long number in Events Manager, for example 1234567890123456." };
+        if (raw.ga && !c.ga) return { error: "The Google Analytics ID starts with G-, for example G-AB12CD34EF." };
+        await set.run("config:tracking", JSON.stringify(c));
+        memo = null;
+        return { ok: true, ids: await ids() };
+      }
+      return { ids, save, env: fromEnv };
+    }
+    module.exports = { tags, inject, hostIds, platform, clean, cleanPixel, cleanGa, has, STUB, EVENTS };
   }
 });
 
@@ -25241,7 +25354,8 @@ W.addEventListener('change',function(e){if(e.target.id==='bw-pr'){st.promo=e.tar
 function go(kind){var q=quote();if(!q||q.pr.length)return;var nm=txt('nm'),em=txt('em');if(!nm||!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(em)){st.err='Add your name and a valid email.';draw();return}
 st.busy=true;st.err='';draw();var src=qs.get('utm_source')==='funnel'||qs.get('utm_source')==='email'?'campaign':(/google|bing|duckduckgo/.test(document.referrer)?'google':(/chatgpt|perplexity|gemini|claude|copilot/.test(document.referrer)?'ai':'website'));
 fetch(K.url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:kind||undefined,input:{propertyId:K.pid,checkIn:st.a,checkOut:st.b,name:nm,email:em,phone:txt('ph'),adults:val('ad'),children:val('ch'),pets:chk('pt'),promo:st.promo,subscribe:chk('sb'),source:src}})}).then(function(r){return r.json()}).then(function(j){st.busy=false;
-if(!j.ok){st.err=j.error||'Those dates could not be booked.';draw();return}if(j.checkoutUrl){location.href=j.checkoutUrl;return}
+if(!j.ok){st.err=j.error||'Those dates could not be booked.';draw();return}var T=window.bbTrack||function(){};if(j.checkoutUrl){T('InitiateCheckout',{value:q.total,currency:'GBP'});setTimeout(function(){location.href=j.checkoutUrl},300);return}
+if(j.request)T('Lead',{value:q.total,currency:'GBP'});else T('Purchase',{value:q.total,currency:'GBP',id:j.bookingId});
 st.done=j.invoiceUrl?{t:'You are booked',p:'Your invoice with the bank details is on its way to '+em+'. Pay within '+K.bank.days+' days to keep the dates.',u:j.tripUrl}:j.request?{t:'Request sent',p:'Your host will confirm shortly and email you a secure payment link.',u:j.tripUrl}:{t:'You are booked',p:'Your confirmation is on its way to '+em+'.',u:j.tripUrl};draw()}).catch(function(){st.busy=false;st.err='Something went wrong. Try again.';draw()})}
 draw()})();`;
     var EDIT = `(function(){var C=window.__COPY__||{},d=document;
@@ -26082,6 +26196,7 @@ var require_studio = __commonJS({
     var EV = require_events();
     var G = require_geo();
     var Gen = require_generate();
+    var tracking = require_tracking();
     module.exports = function(o) {
       const { cfg, ws, auth, pub, urls, stripeReady, log, json, jsonBody, send, err, ip } = o;
       const gen = Gen(cfg);
@@ -26742,14 +26857,15 @@ var require_studio = __commonJS({
             BB.log("campaign", "Funnels", name + ' signed up through "' + fn.name + '"' + (consent ? " and joined your guest list." : " (no marketing consent)."), g.id);
             BB.store.commit({ type: "guest", id: g.id });
           });
-          res.writeHead(303, { location: base + "/thanks" });
+          res.writeHead(303, { location: base + "/thanks?l=1" });
           res.end();
           return true;
         }
         if (m !== "GET" && m !== "HEAD") return false;
         countView(w, fn, step, req).catch(() => {
         });
-        send(res, 200, FN.page(w.state, prop, fn, step, ctx), HTML, { "cache-control": "no-cache" });
+        const tg = tracking.tags(tracking.hostIds(prop), step === "thanks" && u.searchParams.get("l") === "1" ? [["Lead", {}]] : []) || tracking.STUB;
+        send(res, 200, tracking.inject(FN.page(w.state, prop, fn, step, ctx), tg), HTML, { "cache-control": "no-cache" });
         return true;
       }
       return { host, preview, publishedSite, funnel, gen };
@@ -27159,7 +27275,7 @@ var require_legal = __commonJS({
         `If you are unhappy with how we handle your data, you can complain to the Information Commissioner's Office at <a href="https://ico.org.uk/make-a-complaint/">ico.org.uk</a>.`
       ) + sec(
         "Cookies",
-        "Two cookies are strictly necessary, so we do not ask before setting them: <code>bb_s</code> keeps hosts signed in, and <code>bb_demo</code> keeps your own copy of the demo for 7 days if you try it. If you arrive through a partner's referral link, <code>bb_ref</code> remembers that partner's code for " + cfg.affiliate.cookieDays + " days so they are credited if you sign up, and partners have <code>bb_aff</code> to stay signed in. Booking sites set no cookies. The host app can keep an offline copy of the console on a host's phone; signing out clears it."
+        "Two cookies are strictly necessary, so we do not ask before setting them: <code>bb_s</code> keeps hosts signed in, and <code>bb_demo</code> keeps your own copy of the demo for 7 days if you try it. If you arrive through a partner's referral link, <code>bb_ref</code> remembers that partner's code for " + cfg.affiliate.cookieDays + " days so they are credited if you sign up, and partners have <code>bb_aff</code> to stay signed in. Booking sites set no cookies of their own. <b>Optional analytics and advertising cookies:</b> if we, or a host on their own booking site, use Meta Pixel (Facebook and Instagram ads) or Google Analytics, a banner asks first and they only load if you press Accept. Your choice is kept in your browser for that site. To change it, use the Cookie settings link where the page has one, or clear the site's data in your browser. Meta and Google then act as separate controllers for that data under their own privacy policies. The host app can keep an offline copy of the console on a host's phone; signing out clears it."
       ) + sec("Changes", "We will update this notice when what we do changes, and tell hosts by email about anything significant.") + draft;
       const terms = "<h1>Terms of service</h1><p>These terms are between you, the host, and " + co + " (\u201Cwe\u201D). " + reg + "</p>" + sec(
         "The service",
@@ -27283,6 +27399,9 @@ var require_server = __commonJS({
     var seoTools = require_seo_tools()(cfg);
     var google = require_google_search()(cfg, { get: (k) => kvGet.get(k), set: (k, v) => kvSet.run(k, v) }, (...a) => log(...a));
     var ownSite = require_own_site();
+    var tracking = require_tracking();
+    var ourTrack = tracking.platform({ db, env: process.env });
+    var ourTags = async (events) => tracking.tags(await ourTrack.ids(), events) || tracking.STUB;
     var bing = require_bing_webmaster()(cfg, { get: (k) => kvGet.get(k), set: (k, v) => kvSet.run(k, v) }, (...a) => log(...a));
     var credits = require_credits()({ cfg, db, log });
     var leads = require_leads()({ db, cfg, msg, auth, log });
@@ -27609,21 +27728,24 @@ var require_server = __commonJS({
       const s = w.state;
       if (req && w.kind === "live") visits.count(req, w.id, p.id, s.today);
       const gsv = host ? (google.enabled ? await google.metaTag(new URL(canonical).origin) : "") + (bing.enabled ? await bing.metaTag(new URL(canonical).origin) : "") : "";
+      const tg = tracking.tags(tracking.hostIds(p)) || tracking.STUB;
       const built = studio.publishedSite(w, p, canonical);
-      if (built) return send(res, 200, gsv ? built.replace("<head>", "<head>" + gsv) : built, "text/html; charset=utf-8", { "cache-control": "no-cache" });
+      if (built) return send(res, 200, tracking.inject(gsv ? built.replace("<head>", "<head>" + gsv) : built, tg), "text/html; charset=utf-8", { "cache-control": "no-cache" });
       const st = pub.siteState(s, p.id);
       send(res, 200, pages.page({
         title: seo.titleOf(p),
         description: seo.descOf(p),
-        head: gsv + seo.head(s, p, canonical),
+        head: gsv + tg + seo.head(s, p, canonical),
         content: seo.content(s, p, canonical),
         boot: publicBoot(w, "site", { state: st, focus: p.id, opts: { propertyId: p.id }, siteUrl: canonical }),
         banner: building(p) ? "<b>Preview</b> Only you can see this. " + E(p.name) + " goes live when its site checklist is done." : stripeReady(w) ? null : w.kind === "live" ? null : "<b>Demo</b> No real bookings are taken here."
       }), "text/html; charset=utf-8", { "cache-control": "no-cache" });
     }
-    function tripPage(res, w, b, k, step) {
+    function tripPage(res, w, b, k, step, paid) {
       const s = w.state;
       const st = pub.tripState(s, b.id);
+      const ph = s.properties.find((x) => x.id === b.propertyId);
+      const head = paid && b.status !== "cancelled" ? tracking.tags(tracking.hostIds(ph), [["Purchase", { value: b.total || 0, currency: "GBP", id: b.id }]]) : "";
       const base = "/api/public/" + w.slug + "/trip/" + encodeURIComponent(b.id);
       const q = "?k=" + encodeURIComponent(k);
       const p = s.properties.find((x) => x.id === b.propertyId);
@@ -27633,6 +27755,7 @@ var require_server = __commonJS({
         pages.page({
           title: "Your stay at " + p.name,
           robots: "noindex, nofollow",
+          head,
           boot: publicBoot(w, "trip", { state: st, trip: b.id, step: step || null, opts: { bookingId: b.id, step: step || void 0 }, actUrl: base + "/act" + q, idUrl: base + "/id" + q, stateUrl: base + "/state" + q, poll: cfg.serverless, streamUrl: base + "/stream" + q, depositUrl: base + "/deposit" + q, siteUrl: urls.site(w, p), trips: { [b.id]: urls.trip(w, b) } })
         }),
         "text/html; charset=utf-8",
@@ -27942,6 +28065,10 @@ var require_server = __commonJS({
       const all = s.account.tier === "all", m = all ? 29 : 15;
       return '<p style="margin:6px 0 0">Plus ' + (all ? "All channels, with dates and prices kept in step on every booking site" : "the calendar sync add-on") + ", " + (s.account.annual ? "\xA3" + m * 12 + " a year" : "\xA3" + m + " a month") + ".</p>";
     }
+    async function planPaidTags(w, u) {
+      if (u.searchParams.get("paid") !== "1" || (w.row || {}).billing_status !== "active") return "";
+      return tracking.tags(await ourTrack.ids(), [["Purchase", { value: w.state.account.annual ? 1970 : 197, currency: "GBP", id: w.id }]]);
+    }
     function payPage(w, note) {
       const s = w.state, price = 197, ended = (w.row || {}).billing_status === "cancelled";
       const due = s.account.annual ? "\xA3" + price * 10 + (ended ? " for the year" : " for your first year") : "\xA3" + price + (ended ? " for the month" : " for your first month");
@@ -28000,7 +28127,10 @@ var require_server = __commonJS({
           return b ? send(res, 200, b, MIME["." + md[3].split(".").pop()], { "cache-control": "public, max-age=31536000, immutable" }) : notFound(res);
         }
       }
-      if (p === "/embed/forms.js") return file(res, path.join(ROOT, "web", "embed"), "forms.js", "public, max-age=3600");
+      if (p === "/embed/forms.js") {
+        const t = tracking.tags(await ourTrack.ids());
+        return send(res, 200, fs.readFileSync(path.join(ROOT, "web", "embed", "forms.js"), "utf8") + (t ? "\n" + t.replace(/^<script[^>]*>|<\/script>$/g, "") + ";\n" : ""), "text/javascript; charset=utf-8", { "cache-control": "public, max-age=600", "access-control-allow-origin": "*" });
+      }
       if (p.startsWith("/email-img/brand/")) return file(res, path.join(__dirname, "emails", "brand"), p.slice("/email-img/brand/".length), "public, max-age=86400");
       if (p.startsWith("/email-img/")) return file(res, path.join(__dirname, "emails", "guest-img"), p.slice("/email-img/".length), "public, max-age=86400");
       if (p === "/healthz") return json(res, { ok: true });
@@ -28116,7 +28246,7 @@ Disallow: /
         const b = w.state.bookings.find((x) => x.id === bid);
         if (!b) return notFound(res);
         const step = ["checkin", "messages", "guide", "checkout", "trip"].includes(u.searchParams.get("step")) ? u.searchParams.get("step") : u.searchParams.get("done") || u.searchParams.get("paid") ? "done" : null;
-        return tripPage(res, w, b, k, step);
+        return tripPage(res, w, b, k, step, u.searchParams.get("paid") === "1");
       }
       if (mm = p.match(/^\/ical\/([a-z0-9-]+)\/([^/]+)\/([A-Za-z0-9_-]+)(?:\.([a-z0-9]+))?\.ics$/)) {
         const r = await ws.bySlug(mm[1]);
@@ -28295,14 +28425,14 @@ Disallow: /
         return send(res, 200, pages.page({
           title: p === "/start" ? "Start your booking site \xB7 Bookingbooster" : mkt.TITLE,
           description: mkt.DESCRIPTION,
-          head: mkt.head(cfg.baseUrl, p) + (p === "/" ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : "") + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : "") + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : "") : ""),
+          head: await ourTags() + mkt.head(cfg.baseUrl, p) + (p === "/" ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : "") + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : "") + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : "") : ""),
           content: p === "/" ? mkt.content(cfg.baseUrl, co) : "",
           boot: { mode: "marketing", state: marketing(), opts: Object.assign({ view }, pre), company: co, signupUrl: "/api/signup", hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: "/api/domains/search", payFirst: stripe.enabled, loggedIn: !!await me(req) }
         }), "text/html; charset=utf-8", { "cache-control": "no-cache" });
       }
       if (m === "GET" && Object.hasOwn(answers.PAGES, p)) {
         const a = answers.render(cfg.baseUrl, p);
-        return send(res, 200, pages.plain({ title: a.title, head: a.head, body: a.body, wide: "read", index: true }), "text/html; charset=utf-8", { "cache-control": "no-cache" });
+        return send(res, 200, pages.plain({ title: a.title, head: await ourTags() + a.head, body: a.body, wide: "read", index: true }), "text/html; charset=utf-8", { "cache-control": "no-cache" });
       }
       if (p === "/robots.txt") return send(res, 200, seo.robots(cfg.baseUrl + "/sitemap.xml"), "text/plain; charset=utf-8");
       if (p === "/sitemap.xml") {
@@ -28508,13 +28638,14 @@ Disallow: /
               log("pay done", e.message);
             }
           }
-          return redirect(res, await mustPay(req, w) ? "/app/pay?msg=pending" : (await ws.open(w.id)).state.properties.length ? "/app?welcome=1" : "/app/setup");
+          return redirect(res, await mustPay(req, w) ? "/app/pay?msg=pending" : (await ws.open(w.id)).state.properties.length ? "/app?welcome=1&paid=1" : "/app/setup?paid=1");
         }
         if (p === "/app/setup" && m === "GET") {
           if (!await needsSetup(req, w)) return redirect(res, "/app");
           return send(res, 200, pages.page({
             title: "Set up your site \xB7 Bookingbooster",
             robots: "noindex",
+            head: await planPaidTags(w, u),
             boot: { mode: "marketing", setup: true, setupUrl: "/api/setup", hub: effects.channex.pub(), state: marketing(), opts: { view: "onboard" }, company: publicCompany(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: "/api/domains/search", loggedIn: true }
           }), "text/html; charset=utf-8", { "cache-control": "no-store" });
         }
@@ -28525,7 +28656,7 @@ Disallow: /
           flows.seen(w.id).catch(() => {
           });
         }
-        if (p === "/app" || p === "/app/phone") return send(res, 200, pages.page({ title: w.state.account.business + " \xB7 Bookingbooster", robots: "noindex", app: true, boot: await hostBoot(w, p === "/app/phone" ? "mobile" : "app"), banner: testNotes().length && u.searchParams.get("welcome") ? "<b>Test mode</b> " + E(testNotes().join(", ")) + " are not switched on for this server yet." : await isAdmin(req) ? '<b>Team</b> <a href="/admin">Open the team admin</a>: leads and outreach, email campaigns and templates, host accounts, Stripe.' : null }), "text/html; charset=utf-8", { "cache-control": "no-store" });
+        if (p === "/app" || p === "/app/phone") return send(res, 200, pages.page({ title: w.state.account.business + " \xB7 Bookingbooster", robots: "noindex", app: true, head: await planPaidTags(w, u), boot: await hostBoot(w, p === "/app/phone" ? "mobile" : "app"), banner: testNotes().length && u.searchParams.get("welcome") ? "<b>Test mode</b> " + E(testNotes().join(", ")) + " are not switched on for this server yet." : await isAdmin(req) ? '<b>Team</b> <a href="/admin">Open the team admin</a>: leads and outreach, email campaigns and templates, host accounts, Stripe.' : null }), "text/html; charset=utf-8", { "cache-control": "no-store" });
         if (p === "/app/billing") return send(res, 200, await billingPage(w, u.searchParams));
         if (p === "/app/account" && m === "GET") return send(res, 200, await accountPage(w, s, u.searchParams.get("msg")));
         if (p === "/app/account/export") {
@@ -28886,8 +29017,14 @@ Disallow: /
           hub.live ? "All channels is on" : hub.ready ? "Waiting for " + Math.max(0, hub.need - hub.paying) + " more paying hosts" : "Channel key not added yet",
           '<p class="adm-help" style="margin:0 0 10px">All channels: ' + (hub.ready ? "the channel key is set. " + hub.paying + " of " + hub.need + " paying hosts needed before hosts see it." : "add the secret CHANNEX_API_KEY in the live settings to switch it on.") + '</p><p class="adm-help" style="margin:0 0 6px">Google Vacation Rentals feed (give these to Google after approval):</p><p style="margin:0 0 4px;word-break:break-all"><code>' + E(gf) + '</code></p><p style="margin:0;word-break:break-all"><code>' + E(gf.replace(/listings\.zip$/, "pos.xml")) + "</code></p>"
         );
+        const ti = await ourTrack.ids(), te = ourTrack.env();
+        const trk = A.card(
+          "Ad and visitor tracking",
+          ti.pixel || ti.ga ? [ti.pixel && "Meta Pixel on", ti.ga && "Google Analytics on"].filter(Boolean).join(" \xB7 ") : "Not set up yet",
+          '<form class="adm-form" method="post" action="/admin/tracking"><small class="adm-help">These tags go on booking-booster.co.uk (home, pricing, sign-up, answer pages) and on every marketing site that loads our form script. Visitors see a cookie banner first and nothing loads unless they accept. Sign-ups, checkouts, plan payments and form leads are sent as conversions (CompleteRegistration, InitiateCheckout, Purchase, Lead). Hosts add their own IDs for their booking sites in Search health.</small>' + field("pixel", ti.pixel, "1234567890123456", "", "Meta Pixel ID (Events Manager, Data sources)") + field("ga", ti.ga, "G-AB12CD34EF", "", "Google Analytics 4 measurement ID") + (te.pixel || te.ga ? '<small class="adm-help">Also set on the server: ' + E([te.pixel && "META_PIXEL_ID", te.ga && "GA_MEASUREMENT_ID"].filter(Boolean).join(", ")) + ". A blank box here falls back to it.</small>" : "") + '<div class="row"><button class="btn primary">Save</button></div></form>'
+        );
         const bk = A.card("Backups", backup.list().length + " kept", '<p class="adm-help" style="margin:0 0 12px">' + backup.list().length + ' daily database backups kept on the server.</p><a class="btn sm" href="/admin/backup">' + A.icon("down") + "Download the latest</a>");
-        return shell({ title: "Settings", heading: "Stripe, links and backups", active: "settings", sub: "Payments, the links the lead emails use, and backups.", body: '<div class="adm-cols"><div class="adm-stack">' + stripeCard + ch + bk + "</div>" + links + "</div>" });
+        return shell({ title: "Settings", heading: "Stripe, links and backups", active: "settings", sub: "Payments, the links the lead emails use, and backups.", body: '<div class="adm-cols"><div class="adm-stack">' + stripeCard + trk + ch + bk + "</div>" + links + "</div>" });
       }
       const since = Date.now() - 30 * 864e5;
       const hour = +(/* @__PURE__ */ new Date()).toLocaleString("en-GB", { timeZone: "Europe/London", hour: "2-digit", hour12: false });
@@ -28934,6 +29071,10 @@ Disallow: /
       if (p === "/admin/stripe/key") {
         const r = await stripeAuto.saveKey(f.key);
         return r.error ? await adminPage(req, res, "", "settings", r.error) : await adminPage(req, res, "Stripe is connected in " + r.mode + " mode." + (r.setup && r.setup.error ? " Prices and webhooks could not be set up yet: " + r.setup.error : " Plan prices and webhooks are ready."), "settings");
+      }
+      if (p === "/admin/tracking") {
+        const r = await ourTrack.save({ pixel: f.pixel, ga: f.ga });
+        return r.error ? await adminPage(req, res, "", "settings", r.error) : await adminPage(req, res, "Tracking saved. " + (r.ids.pixel || r.ids.ga ? "Tags are live on the marketing pages now." : "No tags are set."), "settings");
       }
       if (p === "/admin/settings") {
         const at = f.webinar_day ? leads.ukAt(f.webinar_day, f.webinar_time || "12:30") : 0;

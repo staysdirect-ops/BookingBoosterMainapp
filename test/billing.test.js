@@ -52,7 +52,7 @@ test('the booking site stays offline to guests until the first payment', async (
   assert.equal(await liveMail(), 0, 'no "site is live" email while the site is still offline');
   // the return from Checkout confirms it with Stripe straight away, without waiting for the webhook
   sessions.cs_done = { id: 'cs_done', status: 'complete', customer: 'cus_b', metadata: { workspace: wsId(), kind: 'plan', plan: 'Growth' } };
-  const done = await t.call('/app/pay/done?session=cs_done'); assert.equal(done.headers.get('location'), '/app?welcome=1');
+  const done = await t.call('/app/pay/done?session=cs_done'); assert.equal(done.headers.get('location'), '/app?welcome=1&paid=1');
   assert.equal((await t.call('/app')).status, 200); assert.equal((await t.call('/app/pay')).headers.get('location'), '/app');
   assert.equal((await fetch(t.base + path)).status, 503, 'paid, but still building: guests see opening soon until the site checklist is done');
   assert.equal((await paid()).status, 200, 'the webhook arriving later is fine');

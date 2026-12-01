@@ -621,7 +621,10 @@
       if (!j.ok) return inst.set({ paying: false, payErr: j.error || 'That did not go through. Try again.' });
       BB.BOOT.trips = BB.BOOT.trips || {}; BB.BOOT.trips[j.bookingId] = j.tripUrl;
       if (j.invoiceUrl) { BB.BOOT.invoices = BB.BOOT.invoices || {}; BB.BOOT.invoices[j.bookingId] = j.invoiceUrl; }
-      if (j.checkoutUrl) { location.href = j.checkoutUrl; return; }
+      // The host's own Meta Pixel and GA4 (server/tracking.js) count the step; card payments count as a Purchase on the trip page after Stripe.
+      const T = window.bbTrack || function () {}, bk = (BB.store.get().bookings || []).find(x => x.id === j.bookingId), val = { value: Number(bk && bk.total) || 0, currency: 'GBP' };
+      if (j.checkoutUrl) { T('InitiateCheckout', val); setTimeout(() => { location.href = j.checkoutUrl; }, 300); return; }
+      if (j.request) T('Lead', val); else T('Purchase', Object.assign({ id: j.bookingId }, val));
       inst.st.paying = false; inst.set({ view: 'done', bookingId: j.bookingId, request: !!j.request }); window.scrollTo({ top: 0 });
       BB.toast(j.request ? 'Request sent to ' + firstName(BB.store.get().account.owner) : j.invoiceUrl ? 'Booked. Invoice sent to ' + f.email.trim() : 'Booked. Confirmation sent to ' + f.email.trim(), 'good');
     }).catch(e => { if (inst.alive) inst.set({ paying: false, payErr: e.message }); });

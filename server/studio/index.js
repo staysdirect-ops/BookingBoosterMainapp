@@ -10,6 +10,7 @@ const FN = require('./funnels');
 const EV = require('./events');
 const G = require('./geo');
 const Gen = require('./generate');
+const tracking = require('../tracking');
 
 module.exports = function (o) {
   const { cfg, ws, auth, pub, urls, stripeReady, log, json, jsonBody, send, err, ip } = o;
@@ -383,11 +384,13 @@ module.exports = function (o) {
         BB.log('campaign', 'Funnels', name + ' signed up through "' + fn.name + '"' + (consent ? ' and joined your guest list.' : ' (no marketing consent).'), g.id);
         BB.store.commit({ type: 'guest', id: g.id });
       });
-      res.writeHead(303, { location: base + '/thanks' }); res.end(); return true;
+      res.writeHead(303, { location: base + '/thanks?l=1' }); res.end(); return true;
     }
     if (m !== 'GET' && m !== 'HEAD') return false;
     countView(w, fn, step, req).catch(() => {});
-    send(res, 200, FN.page(w.state, prop, fn, step, ctx), HTML, { 'cache-control': 'no-cache' });
+    // The host's own Meta Pixel and GA4 (from Search health); a real sign-up lands on thanks?l=1 and counts as a Lead.
+    const tg = tracking.tags(tracking.hostIds(prop), step === 'thanks' && u.searchParams.get('l') === '1' ? [['Lead', {}]] : []) || tracking.STUB;
+    send(res, 200, tracking.inject(FN.page(w.state, prop, fn, step, ctx), tg), HTML, { 'cache-control': 'no-cache' });
     return true;
   }
 

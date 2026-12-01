@@ -60,6 +60,10 @@ const assist = require('./assist')(cfg);
 const seoTools = require('./seo-tools')(cfg);
 const google = require('./google-search')(cfg, { get: k => kvGet.get(k), set: (k, v) => kvSet.run(k, v) }, (...a) => log(...a));
 const ownSite = require('./own-site');
+const tracking = require('./tracking');
+const ourTrack = tracking.platform({ db, env: process.env });
+// Our Meta Pixel and GA4 tags for booking-booster.co.uk pages, with any conversions to fire on this view.
+const ourTags = async events => tracking.tags(await ourTrack.ids(), events) || tracking.STUB;
 const bing = require('./bing-webmaster')(cfg, { get: k => kvGet.get(k), set: (k, v) => kvSet.run(k, v) }, (...a) => log(...a));
 const credits = require('./credits')({ cfg, db, log });
 const leads = require('./leads')({ db, cfg, msg, auth, log });
@@ -271,21 +275,25 @@ async function sitePage(res, w, p, canonical, host, req) {
   const s = w.state; if (req && w.kind === 'live') visits.count(req, w.id, p.id, s.today);
   // A site on its own address carries our Google verification tag on its home page, so we can submit it to Search Console.
   const gsv = host ? (google.enabled ? await google.metaTag(new URL(canonical).origin) : '') + (bing.enabled ? await bing.metaTag(new URL(canonical).origin) : '') : '';
+  const tg = tracking.tags(tracking.hostIds(p)) || tracking.STUB; // the host's own Meta Pixel and GA4, from Search health
   const built = studio.publishedSite(w, p, canonical); // a site designed and published in the Site builder
-  if (built) return send(res, 200, gsv ? built.replace('<head>', '<head>' + gsv) : built, 'text/html; charset=utf-8', { 'cache-control': 'no-cache' });
+  if (built) return send(res, 200, tracking.inject(gsv ? built.replace('<head>', '<head>' + gsv) : built, tg), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' });
   const st = pub.siteState(s, p.id);
   send(res, 200, pages.page({
-    title: seo.titleOf(p), description: seo.descOf(p), head: gsv + seo.head(s, p, canonical), content: seo.content(s, p, canonical),
+    title: seo.titleOf(p), description: seo.descOf(p), head: gsv + tg + seo.head(s, p, canonical), content: seo.content(s, p, canonical),
     boot: publicBoot(w, 'site', { state: st, focus: p.id, opts: { propertyId: p.id }, siteUrl: canonical }),
     banner: building(p) ? '<b>Preview</b> Only you can see this. ' + E(p.name) + ' goes live when its site checklist is done.' : stripeReady(w) ? null : (w.kind === 'live' ? null : '<b>Demo</b> No real bookings are taken here.'),
   }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' });
 }
-function tripPage(res, w, b, k, step) {
+function tripPage(res, w, b, k, step, paid) {
   const s = w.state; const st = pub.tripState(s, b.id);
+  // Back from Stripe after paying: the host's own pixel and GA4 count the booking (only on this one view).
+  const ph = s.properties.find(x => x.id === b.propertyId);
+  const head = paid && b.status !== 'cancelled' ? tracking.tags(tracking.hostIds(ph), [['Purchase', { value: (b.total || 0), currency: 'GBP', id: b.id }]]) : '';
   const base = '/api/public/' + w.slug + '/trip/' + encodeURIComponent(b.id);
   const q = '?k=' + encodeURIComponent(k);
   const p = s.properties.find(x => x.id === b.propertyId);
-  send(res, 200, pages.page({ title: 'Your stay at ' + p.name, robots: 'noindex, nofollow',
+  send(res, 200, pages.page({ title: 'Your stay at ' + p.name, robots: 'noindex, nofollow', head,
     boot: publicBoot(w, 'trip', { state: st, trip: b.id, step: step || null, opts: { bookingId: b.id, step: step || undefined }, actUrl: base + '/act' + q, idUrl: base + '/id' + q, stateUrl: base + '/state' + q, poll: cfg.serverless, streamUrl: base + '/stream' + q, depositUrl: base + '/deposit' + q, siteUrl: urls.site(w, p), trips: { [b.id]: urls.trip(w, b) } }) }),
   'text/html; charset=utf-8', { 'cache-control': 'no-store' });
 }
@@ -487,6 +495,11 @@ function addonLine(s) {
   const all = s.account.tier === 'all', m = all ? 29 : 15;
   return '<p style="margin:6px 0 0">Plus ' + (all ? 'All channels, with dates and prices kept in step on every booking site' : 'the calendar sync add-on') + ', ' + (s.account.annual ? '£' + m * 12 + ' a year' : '£' + m + ' a month') + '.</p>';
 }
+// Back from paying for the plan (/app/pay/done adds paid=1): our Meta Pixel and GA4 count the sale, on that one view only.
+async function planPaidTags(w, u) {
+  if (u.searchParams.get('paid') !== '1' || (w.row || {}).billing_status !== 'active') return '';
+  return tracking.tags(await ourTrack.ids(), [['Purchase', { value: w.state.account.annual ? 1970 : 197, currency: 'GBP', id: w.id }]]);
+}
 function payPage(w, note) {
   const s = w.state, price = 197, ended = (w.row || {}).billing_status === 'cancelled';
   const due = s.account.annual ? '£' + price * 10 + (ended ? ' for the year' : ' for your first year') : '£' + price + (ended ? ' for the month' : ' for your first month');
@@ -550,7 +563,8 @@ async function route(req, res) {
     return notFound(res);
   }
   { const md = p.match(/^\/media\/([A-Za-z0-9_-]+)\/([a-z0-9-]+)\/([a-z0-9]+\.(?:jpg|png|webp))$/); if (md) { const b = await files.get('media/' + md[1] + '/' + md[2] + '/' + md[3]); return b ? send(res, 200, b, MIME['.' + md[3].split('.').pop()], { 'cache-control': 'public, max-age=31536000, immutable' }) : notFound(res); } }
-  if (p === '/embed/forms.js') return file(res, path.join(ROOT, 'web', 'embed'), 'forms.js', 'public, max-age=3600');
+  // The lead form connector on our other marketing sites also carries our Meta Pixel and GA4 (with the consent banner).
+  if (p === '/embed/forms.js') { const t = tracking.tags(await ourTrack.ids()); return send(res, 200, fs.readFileSync(path.join(ROOT, 'web', 'embed', 'forms.js'), 'utf8') + (t ? '\n' + t.replace(/^<script[^>]*>|<\/script>$/g, '') + ';\n' : ''), 'text/javascript; charset=utf-8', { 'cache-control': 'public, max-age=600', 'access-control-allow-origin': '*' }); }
   if (p.startsWith('/email-img/brand/')) return file(res, path.join(__dirname, 'emails', 'brand'), p.slice('/email-img/brand/'.length), 'public, max-age=86400');
   if (p.startsWith('/email-img/')) return file(res, path.join(__dirname, 'emails', 'guest-img'), p.slice('/email-img/'.length), 'public, max-age=86400');
   if (p === '/healthz') return json(res, { ok: true });
@@ -630,7 +644,7 @@ async function route(req, res) {
     if (!r || !auth.verify(k, 'trip', r.id, bid)) return send(res, 403, pages.plain({ title: 'Link expired', body: '<h1>This trip link has expired.</h1><p>Ask your host to send it again.</p>' }));
     const w = await ws.open(r.id); w.catchUp(); const b = w.state.bookings.find(x => x.id === bid); if (!b) return notFound(res);
     const step = ['checkin', 'messages', 'guide', 'checkout', 'trip'].includes(u.searchParams.get('step')) ? u.searchParams.get('step') : (u.searchParams.get('done') || u.searchParams.get('paid') ? 'done' : null);
-    return tripPage(res, w, b, k, step);
+    return tripPage(res, w, b, k, step, u.searchParams.get('paid') === '1');
   }
   // <token>.ics carries direct bookings and blocks made here; <token>.<calendar>.ics (for example .airbnb.ics) also
   // carries the dates read from every other calendar, so Airbnb, Vrbo and Booking.com block each other through us.
@@ -773,10 +787,10 @@ async function route(req, res) {
       annual: q('annual') === '1', addon: q('addon') === '1', ref: aff.cookieCode(req), email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q('email')) ? q('email') : '', name: q('name'), business: q('business') } : {};
     const co = publicCompany();
     return send(res, 200, pages.page({ title: p === '/start' ? 'Start your booking site · Bookingbooster' : mkt.TITLE, description: mkt.DESCRIPTION,
-      head: mkt.head(cfg.baseUrl, p) + (p === '/' ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : '') + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : '') + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : '') : ''), content: p === '/' ? mkt.content(cfg.baseUrl, co) : '',
+      head: await ourTags() + mkt.head(cfg.baseUrl, p) + (p === '/' ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : '') + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : '') + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : '') : ''), content: p === '/' ? mkt.content(cfg.baseUrl, co) : '',
       boot: { mode: 'marketing', state: marketing(), opts: Object.assign({ view }, pre), company: co, signupUrl: '/api/signup', hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', payFirst: stripe.enabled, loggedIn: !!await me(req) } }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' });
   }
-  if (m === 'GET' && Object.hasOwn(answers.PAGES, p)) { const a = answers.render(cfg.baseUrl, p); return send(res, 200, pages.plain({ title: a.title, head: a.head, body: a.body, wide: 'read', index: true }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' }); }
+  if (m === 'GET' && Object.hasOwn(answers.PAGES, p)) { const a = answers.render(cfg.baseUrl, p); return send(res, 200, pages.plain({ title: a.title, head: await ourTags() + a.head, body: a.body, wide: 'read', index: true }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' }); }
   if (p === '/robots.txt') return send(res, 200, seo.robots(cfg.baseUrl + '/sitemap.xml'), 'text/plain; charset=utf-8');
   if (p === '/sitemap.xml') {
     // Privacy and terms join the sitemap once a solicitor has reviewed them (LEGAL_REVIEWED); until then they say Draft and stay out of search.
@@ -891,18 +905,18 @@ async function route(req, res) {
         try { const cs = await stripe.api('GET', '/checkout/sessions/' + sid); const md = cs.metadata || {};
           if (cs.status === 'complete' && md.kind === 'plan' && md.workspace === w.id) await planPaid(w.id, cs.customer, md.plan); } catch (e) { log('pay done', e.message); }
       }
-      return redirect(res, await mustPay(req, w) ? '/app/pay?msg=pending' : (await ws.open(w.id)).state.properties.length ? '/app?welcome=1' : '/app/setup');
+      return redirect(res, await mustPay(req, w) ? '/app/pay?msg=pending' : (await ws.open(w.id)).state.properties.length ? '/app?welcome=1&paid=1' : '/app/setup?paid=1');
     }
     if (p === '/app/setup' && m === 'GET') {
       if (!await needsSetup(req, w)) return redirect(res, '/app');
-      return send(res, 200, pages.page({ title: 'Set up your site · Bookingbooster', robots: 'noindex',
+      return send(res, 200, pages.page({ title: 'Set up your site · Bookingbooster', robots: 'noindex', head: await planPaidTags(w, u),
         boot: { mode: 'marketing', setup: true, setupUrl: '/api/setup', hub: effects.channex.pub(), state: marketing(), opts: { view: 'onboard' }, company: publicCompany(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', loggedIn: true } }), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
     }
     if (p === '/api/setup' && m === 'POST') return await setupHome(req, res, w);
     if ((p === '/app' || p === '/app/phone') && await needsSetup(req, w)) return redirect(res, '/app/setup');
     if (w.catchUp()) ws.persist(w, { rollover: true });
     if (p === '/app' || p === '/app/phone') { flows.seen(w.id).catch(() => {}); } // for the quiet-host check
-    if (p === '/app' || p === '/app/phone') return send(res, 200, pages.page({ title: w.state.account.business + ' · Bookingbooster', robots: 'noindex', app: true, boot: await hostBoot(w, p === '/app/phone' ? 'mobile' : 'app'), banner: testNotes().length && u.searchParams.get('welcome') ? '<b>Test mode</b> ' + E(testNotes().join(', ')) + ' are not switched on for this server yet.' : (await isAdmin(req) ? '<b>Team</b> <a href="/admin">Open the team admin</a>: leads and outreach, email campaigns and templates, host accounts, Stripe.' : null) }), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
+    if (p === '/app' || p === '/app/phone') return send(res, 200, pages.page({ title: w.state.account.business + ' · Bookingbooster', robots: 'noindex', app: true, head: await planPaidTags(w, u), boot: await hostBoot(w, p === '/app/phone' ? 'mobile' : 'app'), banner: testNotes().length && u.searchParams.get('welcome') ? '<b>Test mode</b> ' + E(testNotes().join(', ')) + ' are not switched on for this server yet.' : (await isAdmin(req) ? '<b>Team</b> <a href="/admin">Open the team admin</a>: leads and outreach, email campaigns and templates, host accounts, Stripe.' : null) }), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
     if (p === '/app/billing') return send(res, 200, await billingPage(w, u.searchParams));
     if (p === '/app/account' && m === 'GET') return send(res, 200, await accountPage(w, s, u.searchParams.get('msg')));
     if (p === '/app/account/export') { // everything in the account, as one JSON file (UK GDPR data portability)
@@ -1151,8 +1165,14 @@ async function adminPage(req, res, note, section, err) {
       '<p class="adm-help" style="margin:0 0 10px">All channels: ' + (hub.ready ? 'the channel key is set. ' + hub.paying + ' of ' + hub.need + ' paying hosts needed before hosts see it.' : 'add the secret CHANNEX_API_KEY in the live settings to switch it on.') + '</p>' +
       '<p class="adm-help" style="margin:0 0 6px">Google Vacation Rentals feed (give these to Google after approval):</p>' +
       '<p style="margin:0 0 4px;word-break:break-all"><code>' + E(gf) + '</code></p><p style="margin:0;word-break:break-all"><code>' + E(gf.replace(/listings\.zip$/, 'pos.xml')) + '</code></p>');
+    const ti = await ourTrack.ids(), te = ourTrack.env();
+    const trk = A.card('Ad and visitor tracking', ti.pixel || ti.ga ? [ti.pixel && 'Meta Pixel on', ti.ga && 'Google Analytics on'].filter(Boolean).join(' · ') : 'Not set up yet',
+      '<form class="adm-form" method="post" action="/admin/tracking"><small class="adm-help">These tags go on booking-booster.co.uk (home, pricing, sign-up, answer pages) and on every marketing site that loads our form script. Visitors see a cookie banner first and nothing loads unless they accept. Sign-ups, checkouts, plan payments and form leads are sent as conversions (CompleteRegistration, InitiateCheckout, Purchase, Lead). Hosts add their own IDs for their booking sites in Search health.</small>' +
+      field('pixel', ti.pixel, '1234567890123456', '', 'Meta Pixel ID (Events Manager, Data sources)') + field('ga', ti.ga, 'G-AB12CD34EF', '', 'Google Analytics 4 measurement ID') +
+      (te.pixel || te.ga ? '<small class="adm-help">Also set on the server: ' + E([te.pixel && 'META_PIXEL_ID', te.ga && 'GA_MEASUREMENT_ID'].filter(Boolean).join(', ')) + '. A blank box here falls back to it.</small>' : '') +
+      '<div class="row"><button class="btn primary">Save</button></div></form>');
     const bk = A.card('Backups', backup.list().length + ' kept', '<p class="adm-help" style="margin:0 0 12px">' + backup.list().length + ' daily database backups kept on the server.</p><a class="btn sm" href="/admin/backup">' + A.icon('down') + 'Download the latest</a>');
-    return shell({ title: 'Settings', heading: 'Stripe, links and backups', active: 'settings', sub: 'Payments, the links the lead emails use, and backups.', body: '<div class="adm-cols"><div class="adm-stack">' + stripeCard + ch + bk + '</div>' + links + '</div>' });
+    return shell({ title: 'Settings', heading: 'Stripe, links and backups', active: 'settings', sub: 'Payments, the links the lead emails use, and backups.', body: '<div class="adm-cols"><div class="adm-stack">' + stripeCard + trk + ch + bk + '</div>' + links + '</div>' });
   }
   // overview
   const since = Date.now() - 30 * 864e5;
@@ -1200,6 +1220,7 @@ async function adminPost(req, res, p) {
   const f = await formBody(req); let mm;
   const url = v => { v = String(v || '').trim(); return /^https?:\/\/[^\s"<>]+$/i.test(v) ? v.slice(0, 500) : ''; };
   if (p === '/admin/stripe/key') { const r = await stripeAuto.saveKey(f.key); return r.error ? await adminPage(req, res, '', 'settings', r.error) : await adminPage(req, res, 'Stripe is connected in ' + r.mode + ' mode.' + (r.setup && r.setup.error ? ' Prices and webhooks could not be set up yet: ' + r.setup.error : ' Plan prices and webhooks are ready.'), 'settings'); }
+  if (p === '/admin/tracking') { const r = await ourTrack.save({ pixel: f.pixel, ga: f.ga }); return r.error ? await adminPage(req, res, '', 'settings', r.error) : await adminPage(req, res, 'Tracking saved. ' + (r.ids.pixel || r.ids.ga ? 'Tags are live on the marketing pages now.' : 'No tags are set.'), 'settings'); }
   if (p === '/admin/settings') {
     const at = f.webinar_day ? leads.ukAt(f.webinar_day, f.webinar_time || '12:30') : 0;
     await leads.saveSettings({ webinar_at: at, join_url: url(f.join_url), replay_url: url(f.replay_url), meeting_url: url(f.meeting_url), book_call_url: url(f.book_call_url), sample_report_url: url(f.sample_report_url) });

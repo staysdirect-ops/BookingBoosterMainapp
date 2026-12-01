@@ -49,7 +49,7 @@ test('the return from Checkout and the webhook racing each other send one welcom
   Object.assign(sessions[planSession], { status: 'complete', customer: 'cus_e2e' });
   const ev = { type: 'checkout.session.completed', data: { object: Object.assign({}, sessions[planSession], { payment_status: 'paid' }) } };
   const [done, wh] = await Promise.all([t.call('/app/pay/done?session=' + planSession), hook(ev)]);
-  assert.equal(done.headers.get('location'), '/app?welcome=1'); assert.equal(wh.status, 200);
+  assert.equal(done.headers.get('location'), '/app?welcome=1&paid=1'); assert.equal(wh.status, 200);
   assert.equal(await status(), 'active');
   assert.equal((await fetch(t.base + '/s/' + slug + '/')).status, 503, 'paid, but still building until the site checklist is done');
   await new Promise(r => setTimeout(r, 800)); assert.equal(await count("meta LIKE '%site-live%'"), 0, 'no "site is live" email while it is building');
