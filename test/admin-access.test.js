@@ -35,3 +35,15 @@ test('the team overview says what is missing before launch, and that emails are 
   if (+held) assert.match(admin, new RegExp(held + ' emails? held so far'));
   assert.match(admin, /<b>Stripe<\/b>/);
 });
+
+test('an account the team gave a free plan shows as free, not paying, so revenue stays right', async () => {
+  await t.sql("INSERT INTO kv (k, v) VALUES ('config:admins', 'host@example.co.uk') ON CONFLICT (k) DO UPDATE SET v = excluded.v");
+  await login('host@example.co.uk');
+  await t.sql("UPDATE workspaces SET billing_status = 'active', stripe_customer = NULL WHERE kind = 'live'");
+  const users = (await t.call('/admin/hosts')).body;
+  assert.match(users, /Free \(comped\)/); assert.match(users, /about £0 a month · 1 free/);
+  assert.match((await t.call('/admin')).body, /0 paying, 1 free/);
+  await t.sql("UPDATE workspaces SET stripe_customer = 'cus_test' WHERE kind = 'live'");
+  assert.doesNotMatch((await t.call('/admin/hosts')).body, /Free \(comped\)/);
+  await t.sql("UPDATE workspaces SET billing_status = 'trial', stripe_customer = NULL WHERE kind = 'live'");
+});
