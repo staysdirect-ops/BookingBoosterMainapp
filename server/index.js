@@ -1085,7 +1085,9 @@ async function adminPage(req, res, note, section, err) {
   const leadRows = await db.prepare('SELECT * FROM leads ORDER BY created_at DESC LIMIT 300').all();
   const info = new Map(await Promise.all(leadRows.map(async l => [l.id, await leads.info(l.id)])));
   const waiting = leadRows.filter(l => { const f = info.get(l.id); return f && f.status === 'waiting'; });
-  const accts = await db.prepare("SELECT w.id, w.slug, w.plan, w.billing_status, w.created_at, c.allowance_left, c.topup_left, (SELECT coalesce(sum(l.amount), 0) FROM ai_ledger l WHERE l.workspace_id = w.id AND l.kind = 'use' AND l.created_at > ?) AS ai_used FROM workspaces w LEFT JOIN ai_credit c ON c.workspace_id = w.id WHERE w.kind = 'live' ORDER BY w.created_at DESC LIMIT 300").all(Date.now() - 30 * 864e5);
+  const accts = await db.prepare("SELECT w.id, w.slug, w.plan, w.billing_status, w.stripe_customer, w.created_at, c.allowance_left, c.topup_left, (SELECT coalesce(sum(l.amount), 0) FROM ai_ledger l WHERE l.workspace_id = w.id AND l.kind = 'use' AND l.created_at > ?) AS ai_used FROM workspaces w LEFT JOIN ai_credit c ON c.workspace_id = w.id WHERE w.kind = 'live' ORDER BY w.created_at DESC LIMIT 300").all(Date.now() - 30 * 864e5);
+  // Comped: switched to a paid plan by the team with no Stripe customer, so it brings in no money.
+  const comped = a => a.billing_status === 'active' && !a.stripe_customer, payingN = accts.filter(a => a.billing_status === 'active' && !comped(a)).length, compN = accts.filter(comped).length;
   const aiTotal = accts.reduce((a, x) => a + Number(x.ai_used || 0), 0) / credits.UNIT;
   const st = await leads.loadSettings();
   const field = (n, v, ph, type, label) => A.field(n, v, label || ph, { ph: label ? ph : '', type });
@@ -1109,7 +1111,7 @@ async function adminPage(req, res, note, section, err) {
   };
   const LEAD_HEADS = ['When', 'Form', 'Who', 'Answers', 'Emails', ''];
   const hostRow = a => {
-    const left = a.allowance_left == null ? null : (Math.max(0, Number(a.allowance_left)) + Number(a.topup_left || 0)) / credits.UNIT, b = billing[a.billing_status] || ['muted', a.billing_status || 'Not paid yet'];
+    const left = a.allowance_left == null ? null : (Math.max(0, Number(a.allowance_left)) + Number(a.topup_left || 0)) / credits.UNIT, b = comped(a) ? ['muted', 'Free (comped)'] : billing[a.billing_status] || ['muted', a.billing_status || 'Not paid yet'];
     return '<tr><td class="num" style="white-space:nowrap">' + d(a.created_at) + '</td><td><b>' + E(a.slug) + '</b></td><td>' + E(a.plan || '') + '</td><td>' + A.pill(b[0], b[1]) + '</td><td class="num">' + (left == null ? '<small>Not used yet</small>' : credits.money(left)) + '</td><td class="num">' + credits.money(Number(a.ai_used || 0) / credits.UNIT) + '</td>' +
       '<td><details class="adm-x"><summary>' + adminUi.icon('plus') + 'Add credit</summary><form class="adm-form" method="post" action="/admin/credits/' + E(a.id) + '">' + field('pounds', '', 'Pounds to add, e.g. 20', 'number') + '<button class="btn primary sm">Add AI credit</button></form></details></td></tr>';
   };
@@ -1132,7 +1134,7 @@ async function adminPage(req, res, note, section, err) {
   if (section === 'leads') return shell({ title: 'Leads', active: 'leads', sub: leadRows.length + ' leads from the website forms and imports. Website leads get their follow-up emails by themselves; imported leads get none; anything marked “Waiting for you” needs a person. Imported hosts to phone are worked through on the <a href="/admin/outreach">Outreach</a> page.',
     body: '<details class="adm-x" style="margin-bottom:16px"><summary>' + A.icon('plus') + 'Import leads from a CSV</summary>' + importCard + '</details><section class="a-card a-flush">' + A.table(LEAD_HEADS, leadRows.map(leadRow), 'No leads yet. They arrive here from the forms on the website.') + '</section>' });
   if (section === 'hosts') return shell({ title: 'Host accounts', active: 'hosts', sub: accts.length + ' host accounts · AI credit: each plan includes ' + credits.money(cfg.credits.monthly) + ' a month' + (cfg.credits.markup !== 1 ? ', usage charged at ' + cfg.credits.markup + '× cost' : ', usage charged at cost') + '.',
-    body: '<div class="adm-kpis">' + A.kpi('Host accounts', accts.length) + A.kpi('Paying', accts.filter(a => a.billing_status === 'active').length) + A.kpi('Not paid yet', accts.filter(a => !a.billing_status || a.billing_status === 'trial').length) + A.kpi('AI used, 30 days', credits.money(aiTotal), '', 'by all hosts', true) + '</div>' +
+    body: '<div class="adm-kpis">' + A.kpi('Host accounts', accts.length) + A.kpi('Paying', payingN, '', compN ? compN + ' more on a free plan' : '') + A.kpi('Not paid yet', accts.filter(a => !a.billing_status || a.billing_status === 'trial').length) + A.kpi('AI used, 30 days', credits.money(aiTotal), '', 'by all hosts', true) + '</div>' +
       '<section class="a-card a-flush">' + A.table(HOST_HEADS, accts.map(hostRow), 'No host accounts yet.') + '</section>' });
   if (section === 'settings') {
     const wd = st.webinar_at ? new Date(st.webinar_at) : null;
@@ -1162,7 +1164,7 @@ async function adminPage(req, res, note, section, err) {
     actions: '<a class="btn sm" href="/admin/leads">' + A.icon('users') + 'All leads</a><a class="btn sm" href="/admin/campaigns">' + A.icon('mail') + 'Email campaigns</a>',
     body: launch + '<div class="adm-kpis">' + A.kpi('Leads, last 30 days', leadRows.filter(l => l.created_at > since).length, '', leadRows.length + ' in total') + A.kpi('Waiting for you', waiting.length, waiting.length ? '' : 'All clear', 'need a person to act') +
       A.kpi('Sites to finish', sitesWaiting ? '<a href="/admin/sites">' + sitesWaiting + '</a>' : 0, sitesWaiting ? '' : 'All clear', 'handed to the team by hosts') +
-      A.kpi('Host accounts', accts.length, '', accts.filter(a => a.billing_status === 'active').length + ' paying') + A.kpi('AI used, 30 days', credits.money(aiTotal), '', 'by all hosts', true) + '</div>' + await marketingRow(A) +
+      A.kpi('Host accounts', accts.length, '', payingN + ' paying' + (compN ? ', ' + compN + ' free' : '')) + A.kpi('AI used, 30 days', credits.money(aiTotal), '', 'by all hosts', true) + '</div>' + await marketingRow(A) +
       '<div class="a-grid adm-top"><div class="a-s8">' + A.card('Waiting for you', waiting.length + ' lead' + (waiting.length === 1 ? '' : 's'), needs, waiting.length ? 'a-flush' : '').replace('<div class="a-card-h">', waiting.length ? '<div class="a-card-h" style="padding:18px 20px 0">' : '<div class="a-card-h">') + '</div>' +
       '<div class="a-s4 adm-stack">' + A.card('Newest leads', '<a href="/admin/leads">See all</a>', '<div class="adm-list">' + (leadRows.slice(0, 6).map(l => '<div><span><b>' + E(l.email || l.phone || '') + '</b><small>' + E(l.kind) + ' · ' + d(l.created_at) + '</small></span></div>').join('') || '<div><span><small>No leads yet.</small></span></div>') + '</div>') + stripeCard + '</div></div>' });
 }

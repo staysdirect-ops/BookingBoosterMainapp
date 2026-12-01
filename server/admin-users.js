@@ -10,7 +10,9 @@ module.exports = function ({ db, ws, cfg, credits, urls, ui, E, send, email, adm
   const ago = t => { if (!t) return 'never'; const m = (Date.now() - t) / 6e4; return m < 60 ? Math.max(1, Math.round(m)) + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
   const gbp = n => '£' + Math.round(Number(n) || 0).toLocaleString('en-GB');
   const BILL = { trial: ['warn', 'Not paid yet'], active: ['good', 'Paying'], past_due: ['bad', 'Payment failed'], cancelled: ['muted', 'Cancelled'] };
-  const bill = st => { const b = BILL[st] || ['warn', 'Not paid yet']; return A.pill(b[0], b[1]); };
+  // Comped: on a paid plan with no Stripe customer, so the team gave it free and it brings in no money.
+  const comped = a => !!a && a.billing_status === 'active' && !a.stripe_customer;
+  const bill = (st, a) => { const b = comped(a) ? ['muted', 'Free (comped)'] : BILL[st] || ['warn', 'Not paid yet']; return A.pill(b[0], b[1]); };
   const page = async (res, o, status) => send(res, status || 200, A.shell(Object.assign({ email: await email(), active: 'hosts' }, o)), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
 
   const Q = {
@@ -41,12 +43,12 @@ module.exports = function ({ db, ws, cfg, credits, urls, ui, E, send, email, adm
     const sums = new Map(await Promise.all(accts.map(async a => [a.id, await summary(a.id).catch(() => null)])));
     const term = String(q.get('q') || '').trim().toLowerCase(), fb = BILL[q.get('billing')] ? q.get('billing') : '';
     const shown = accts.filter(a => { const s = sums.get(a.id) || {}; return (!fb || (a.billing_status || 'trial') === fb) && (!term || [a.email, a.name, a.slug, s.business, s.owner].some(x => String(x || '').toLowerCase().includes(term))); });
-    const paying = accts.filter(a => a.billing_status === 'active').length, fails = accts.filter(a => a.billing_status === 'past_due').length;
+    const paying = accts.filter(a => a.billing_status === 'active' && !comped(a)).length, compN = accts.filter(comped).length, fails = accts.filter(a => a.billing_status === 'past_due').length;
     const mrr = paying * 197, recent = accts.filter(a => a.created_at > Date.now() - 30 * 864e5).length, active7 = accts.filter(a => a.last_seen > Date.now() - 7 * 864e5).length;
     const row = a => {
       const s = sums.get(a.id) || {}, left = creditLeft(a);
       return '<tr><td><a href="/admin/hosts/' + E(a.id) + '" style="color:inherit;text-decoration:none"><b>' + E(s.business || a.slug) + '</b></a><small>' + E(a.name || s.owner || '') + ' · ' + E(a.email || 'no login') + (a.email && !a.verified ? ' · email not confirmed' : '') + '</small></td>' +
-        '<td>' + bill(a.billing_status) + '<small>' + E(a.plan || 'No plan') + '</small></td>' +
+        '<td>' + bill(a.billing_status, a) + '<small>' + E(a.plan || 'No plan') + '</small></td>' +
         '<td class="num"><b>' + (s.live || 0) + '</b> of ' + ((s.props || []).length) + ' live' + (s.domains && s.domains.length ? '<small>' + E(s.domains[0]) + '</small>' : '') + '</td>' +
         '<td class="num"><b>' + (s.bookings || 0) + '</b><small>' + (s.direct || 0) + ' direct · ' + gbp(s.revenue) + '</small></td>' +
         '<td class="num">' + (left == null ? '<small>Not used yet</small>' : credits.money(left)) + '<small>' + credits.money(Number(a.ai_used || 0) / credits.UNIT) + ' used, 30 days</small></td>' +
@@ -61,7 +63,7 @@ module.exports = function ({ db, ws, cfg, credits, urls, ui, E, send, email, adm
     return page(res, { title: 'Users', note, err,
       sub: accts.length + ' host account' + (accts.length === 1 ? '' : 's') + ' and everyone who can sign in to them. Open one to see their sites, bookings, billing, emails and AI use.',
       actions: '<a class="btn sm" href="/admin/hosts/export.csv">' + A.icon('down') + 'Download CSV</a>',
-      body: '<div class="adm-kpis">' + A.kpi('Host accounts', accts.length, '', recent + ' joined in the last 30 days') + A.kpi('Paying', paying, '', 'about ' + gbp(mrr) + ' a month', true) +
+      body: '<div class="adm-kpis">' + A.kpi('Host accounts', accts.length, '', recent + ' joined in the last 30 days') + A.kpi('Paying', paying, '', 'about ' + gbp(mrr) + ' a month' + (compN ? ' · ' + compN + ' free' : ''), true) +
         A.kpi('Payment failed', fails, '', fails ? '<a href="/admin/hosts?billing=past_due">See who</a>' : 'none') + A.kpi('Active this week', active7, '', 'opened their console') + '</div>' +
         '<section class="a-card a-flush"><div class="a-card-h" style="padding:18px 20px 0;flex-wrap:wrap;gap:8px"><h3>Host accounts</h3><div class="adm-chips">' + chips + '</div></div>' + search +
         A.table(['Account', 'Billing', 'Sites', '>Bookings', '>AI credit', 'Joined', ''], shown.map(row), term || fb ? 'Nobody matches.' : 'No host accounts yet.') + '</section>' +
@@ -80,11 +82,11 @@ module.exports = function ({ db, ws, cfg, credits, urls, ui, E, send, email, adm
     const a = (await Q.accts.all(Date.now() - 30 * 864e5)).find(x => x.id === id); const s = a && await summary(id);
     if (!s) return page(res, { title: 'Not found', sub: 'That account does not exist. <a href="/admin/hosts">Back to users</a>', body: '' }, 404);
     const w = s.w, st = s.s, left = creditLeft(a), people = await Q.users.all(id), login = await Q.lastLogin.get(id);
-    const acct = A.card('Account', bill(a.billing_status), '<div class="adm-list">' +
+    const acct = A.card('Account', bill(a.billing_status, a), '<div class="adm-list">' +
       '<div><span><small>Business</small><b>' + E(s.business) + '</b></span></div>' +
       '<div><span><small>Owner</small><b>' + E(a.name || s.owner || '–') + '</b></span></div>' +
       '<div><span><small>Sign-in email</small><b>' + E(a.email || 'No login') + '</b></span>' + (a.email ? A.pill(a.verified ? 'good' : 'warn', a.verified ? 'Confirmed' : 'Not confirmed') : '') + '</div>' +
-      '<div><span><small>Plan</small><b>' + E(a.plan || 'No plan') + '</b></span>' + bill(a.billing_status) + '</div>' +
+      '<div><span><small>Plan</small><b>' + E(a.plan || 'No plan') + '</b></span>' + bill(a.billing_status, a) + '</div>' +
       '<div><span><small>Joined</small><b>' + d(a.created_at) + '</b></span><span><small>Last seen</small><b>' + ago(a.last_seen) + '</b></span></div>' +
       '<div><span><small>Last sign-in</small><b>' + dt(login && login.at) + '</b></span><span><small>Setup</small><b>' + (s.onboarded ? 'Finished' : 'Not finished') + '</b></span></div>' +
       '<div><span><small>Stripe customer (their plan)</small><b class="mono">' + (a.stripe_customer ? '<a href="https://dashboard.stripe.com/customers/' + E(a.stripe_customer) + '" target="_blank" rel="noopener">' + E(a.stripe_customer) + '</a>' : '–') + '</b></span></div>' +
@@ -104,7 +106,7 @@ module.exports = function ({ db, ws, cfg, credits, urls, ui, E, send, email, adm
     const logins = A.card('People who can sign in', people.length + '', '<div class="adm-list">' + (people.map(u => '<div><span><b>' + E(u.email) + '</b><small>' + E(u.name || '') + ' · since ' + d(u.created_at) + '</small></span>' + A.pill(u.verified ? 'good' : 'warn', u.verified ? 'Confirmed' : 'Not confirmed') + '</div>').join('') || '<div><span><small>Nobody.</small></span></div>') + '</div>');
     const actions = (a.email ? '<a class="btn sm" href="mailto:' + E(a.email) + '">' + A.icon('mail') + 'Email them</a><form method="post" action="/admin/hosts/' + E(id) + '/reset" style="display:inline"><button class="btn sm">Send a password reset</button></form>' : '') +
       (s.props[0] ? '<a class="btn sm" href="' + E(urls.site(w, s.props[0])) + '" target="_blank" rel="noopener">' + A.icon('out') + 'Their site</a>' : '');
-    return page(res, { title: s.business, note, err, back: ['/admin/hosts', 'Users'], sub: bill(a.billing_status) + ' ' + E(a.plan || '') + ' · ' + E(a.name || s.owner || '') + ' · ' + E(a.email || 'no login'), actions: '<div class="adm-inline">' + actions + '</div>',
+    return page(res, { title: s.business, note, err, back: ['/admin/hosts', 'Users'], sub: bill(a.billing_status, a) + ' ' + E(a.plan || '') + ' · ' + E(a.name || s.owner || '') + ' · ' + E(a.email || 'no login'), actions: '<div class="adm-inline">' + actions + '</div>',
       body: '<div class="adm-kpis">' + A.kpi('Bookings', s.bookings, '', s.upcoming + ' still to come') + A.kpi('Direct bookings', s.direct, '', gbp(s.revenue) + ' taken direct', true) + A.kpi('Guests', s.guests, '', 'on their list') + A.kpi('Homes live', s.live + ' of ' + s.props.length, '', s.domains.length ? E(s.domains.join(', ')) : 'on our address') + '</div>' +
         '<div class="a-grid adm-top"><div class="a-s8 adm-stack">' + bookings + outbox + '</div><div class="a-s4 adm-stack">' + acct + sites + ai + logins + '</div></div>' });
   }
