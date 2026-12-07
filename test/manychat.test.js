@@ -122,9 +122,9 @@ test('the guide lookup can answer as a ManyChat Dynamic Block that saves the gui
   const r = await (await fetch(t.base + '/webhooks/manychat/guide?dynamic=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ig_id: 5, first_name: 'Sam Jones', last_input_text: 'leak' }) })).json();
   assert.equal(r.version, 'v2');
   assert.equal(r.content.type, 'instagram');
-  assert.match(r.content.messages[0].text, /^Hi Sam! /);
-  assert.equal(r.content.messages[1].type, 'image'); assert.match(r.content.messages[1].url, /\/media\/guide-leak\.jpg$/);
-  assert.match(r.content.messages[2].text, /^Fee Leak Worksheet 👆 Grab last year/);
+  assert.equal(r.content.messages.length, 2);
+  assert.equal(r.content.messages[0].type, 'image'); assert.match(r.content.messages[0].url, /\/media\/guide-leak\.jpg$/);
+  assert.match(r.content.messages[1].text, /^Fee Leak Worksheet 👆 Grab last year/);
   assert.deepEqual(r.content.actions.map(a => a.field_name + '=' + a.value.split('/').pop()), ['bb_guide=leak', 'bb_guide_url=leak']);
 });
 

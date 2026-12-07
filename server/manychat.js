@@ -88,10 +88,9 @@ module.exports = function ({ cfg, kv }) {
   // so later steps can use {{bb_guide_url}} without response mapping.
   function dynamic(g, d) {
     const type = d && (d.ig_id || d.ig_username) ? 'instagram' : 'messenger';
-    const first = String((d && d.first_name) || '').trim().split(/\s+/)[0];
-    const hi = (first ? 'Hi ' + first + '! ' : 'Hi there! ') + 'Thanks so much for getting in touch 😊';
+    // The flow's own first message already says hi by name, so this is just the cover and a friendly line about the guide.
     const G = GUIDES[g.guide] || {};
-    return { version: 'v2', content: { type, messages: [{ type: 'text', text: hi }, { type: 'image', url: g.guide_image }, { type: 'text', text: g.guide_title + ' 👆 ' + (G.chat || g.intro) }], actions: [
+    return { version: 'v2', content: { type, messages: [{ type: 'image', url: g.guide_image }, { type: 'text', text: g.guide_title + ' 👆 ' + (G.chat || g.intro) }], actions: [
       { action: 'set_field_value', field_name: 'bb_guide', value: g.guide },
       { action: 'set_field_value', field_name: 'bb_guide_url', value: g.guide_url },
     ], quick_replies: [] } };
