@@ -132,3 +132,11 @@ test('each guide has a web page on the site that links the PDF, and unknown guid
   assert.equal((await fetch(t.base + '/guides/nope')).status, 404);
   assert.match(h, /href="\/guides\/swipe"/);
 });
+
+test('a HELP lead who wants setup done for them is flagged hot for the team, with phone and techy saved', async () => {
+  const r = await hook({ id: '77', name: 'Pat', email: 'pat@example.co.uk', phone: '+447700900123', ig_id: 9, custom_fields: { bb_topic: 'help', bb_techy: 'non-techy', bb_homes: '2-3', bb_callback: 'yes' } });
+  assert.equal(r.status, 200);
+  await t.until(async () => mails.find(m => /^HOT: .*New ManyChat lead \(help\): pat@example\.co\.uk/.test(m.subject)));
+  const row = (await t.sql("SELECT kind, phone, data FROM leads WHERE email = 'pat@example.co.uk'"))[0];
+  assert.equal(row.kind, 'manychat-sales'); assert.equal(JSON.parse(row.data).techy, 'non-techy'); assert.match(row.phone, /447700900123/);
+});

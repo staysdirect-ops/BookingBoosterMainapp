@@ -36,7 +36,7 @@ module.exports = function ({ cfg, kv }) {
     const cf = d && d.custom_fields && typeof d.custom_fields === 'object' ? d.custom_fields : null;
     if (!cf) return d || {};
     const o = { email: d.email, name: d.name || [d.first_name, d.last_name].filter(Boolean).join(' '), phone: d.phone || d.whatsapp_phone, subscriber_id: d.id, instagram: d.ig_username };
-    ['guide', 'consent', 'topic', 'homes', 'town', 'channel'].forEach(k => { if (cf['bb_' + k] != null && String(cf['bb_' + k]).trim()) o[k] = cf['bb_' + k]; });
+    ['guide', 'consent', 'topic', 'homes', 'town', 'channel', 'techy', 'callback'].forEach(k => { if (cf['bb_' + k] != null && String(cf['bb_' + k]).trim()) o[k] = cf['bb_' + k]; });
     if (!o.channel) o.channel = d.ig_id || d.ig_username ? 'instagram' : 'facebook';
     Object.keys(o).forEach(k => { if (o[k] == null || o[k] === '') delete o[k]; });
     return o;
@@ -50,7 +50,7 @@ module.exports = function ({ cfg, kv }) {
     const channel = CHANNELS.includes(String(d.channel || '').toLowerCase()) ? String(d.channel).toLowerCase() : 'dm';
     const data = { page: 'manychat-' + channel, channel, consent: yes(d.consent) ? 'yes' : 'no' };
     if (guide) { data.sequence = 'guide'; data.guide = guide.key; }
-    ['topic', 'homes', 'town', 'subscriber_id', 'instagram', 'phone'].forEach(k => { if (d[k] != null && String(d[k]).trim()) data[k] = String(d[k]).trim().slice(0, 300); });
+    ['topic', 'homes', 'town', 'subscriber_id', 'instagram', 'phone', 'techy', 'callback'].forEach(k => { if (d[k] != null && String(d[k]).trim()) data[k] = String(d[k]).trim().slice(0, 300); });
     return { lead: { email, name: String(d.name || '').trim().slice(0, 120), kind: guide ? 'manychat-guide' : 'manychat-' + (data.topic ? 'sales' : 'contact'), data }, guide };
   }
   // Which guide a DM or comment asked for. One Instagram flow serves all 9 keywords: it asks /webhooks/manychat/guide,

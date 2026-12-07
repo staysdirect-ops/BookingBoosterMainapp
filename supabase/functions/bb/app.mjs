@@ -18080,7 +18080,7 @@ var require_manychat = __commonJS({
         const cf = d && d.custom_fields && typeof d.custom_fields === "object" ? d.custom_fields : null;
         if (!cf) return d || {};
         const o = { email: d.email, name: d.name || [d.first_name, d.last_name].filter(Boolean).join(" "), phone: d.phone || d.whatsapp_phone, subscriber_id: d.id, instagram: d.ig_username };
-        ["guide", "consent", "topic", "homes", "town", "channel"].forEach((k) => {
+        ["guide", "consent", "topic", "homes", "town", "channel", "techy", "callback"].forEach((k) => {
           if (cf["bb_" + k] != null && String(cf["bb_" + k]).trim()) o[k] = cf["bb_" + k];
         });
         if (!o.channel) o.channel = d.ig_id || d.ig_username ? "instagram" : "facebook";
@@ -18101,7 +18101,7 @@ var require_manychat = __commonJS({
           data.sequence = "guide";
           data.guide = guide.key;
         }
-        ["topic", "homes", "town", "subscriber_id", "instagram", "phone"].forEach((k) => {
+        ["topic", "homes", "town", "subscriber_id", "instagram", "phone", "techy", "callback"].forEach((k) => {
           if (d[k] != null && String(d[k]).trim()) data[k] = String(d[k]).trim().slice(0, 300);
         });
         return { lead: { email, name: String(d.name || "").trim().slice(0, 120), kind: guide ? "manychat-guide" : "manychat-" + (data.topic ? "sales" : "contact"), data }, guide };
@@ -30572,7 +30572,7 @@ Disallow: /
       }
       const leadId = Number((await mcIns.run(l.kind, l.email, l.name, String(l.data.phone || "").replace(/[^\d+]/g, "").slice(0, 20), JSON.stringify(l.data), now, l.data.consent === "yes" ? new Date(now).toISOString().slice(0, 10) : null)).lastInsertRowid);
       if (await leads.start(leadId, l.kind, l.email, l.data)) ws.defer(leads.advance(leadId), "leads");
-      msg.sendEmail({ to: cfg.company.support, subject: "New ManyChat lead (" + (guide ? guide.title : l.data.topic || "DM") + "): " + l.email, text: JSON.stringify(Object.assign({ email: l.email, name: l.name }, l.data), null, 2), meta: { lead: l.kind } });
+      msg.sendEmail({ to: cfg.company.support, subject: (/non/i.test(l.data.techy || "") || l.data.callback ? "HOT: call back, wants setup done for them. " : "") + "New ManyChat lead (" + (guide ? guide.title : l.data.topic || "DM") + "): " + l.email, text: JSON.stringify(Object.assign({ email: l.email, name: l.name }, l.data), null, 2), meta: { lead: l.kind } });
       reply(leadId);
     }
     async function lead(req, res) {
