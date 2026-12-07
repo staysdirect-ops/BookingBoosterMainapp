@@ -116,6 +116,18 @@ Series stop when someone unsubscribes (every email has a link) or signs up for a
 
 Hosts can switch "News and offers" off in their account page or with the link in each campaign email. Everything is kept in the `kv` table, so this needs no database change.
 
+## Email sending health
+
+`/admin/sending` (team only, `server/email-ops.js`):
+
+- **Connect Resend without touching the server.** Paste a Full access Resend API key. It is checked with Resend and stored encrypted (`RESEND_API_KEY` in the environment still wins). The app then adds the sending domains (from `EMAIL_FROM`, `LEADS_FROM` and `GUEST_EMAIL_DOMAIN`) to Resend, shows each domain's DNS records to add in 20i with their status, checks DMARC, and creates the signed webhook to `/webhooks/resend`. Status is refreshed every 30 minutes until verified.
+- **Bounces and spam complaints.** Hard bounces and Resend suppressions stop every email to that address. Spam complaints stop marketing and sales emails (anything with an unsubscribe link or sent as broadcast) and end the lead series, but booking and security emails still go. The team can add or remove addresses by hand.
+- **Retries.** Rate limits, provider outages and network errors are retried after 5 minutes, 30 minutes and 2 hours, then marked failed. Callers are told the email was accepted, so nothing is sent twice.
+- **Held emails.** Emails made while sending was off are listed; the team ticks which to send once sending works. Nothing is released by itself.
+- **Numbers.** Sent, delivered, bounce rate (keep under 2%) and complaint rate (Gmail's limit is 0.3%; aim under 0.1%) for the last 30 days, and the latest problems.
+
+On Supabase, run `supabase/email.sql` once (it adds the `email_suppress` table and two indexes). Until then, sending works as before and the do-not-email list says it needs the update.
+
 ## Emails to hosts
 
 Sent from the designed templates in `server/emails/host-*.html` (`server/host-emails.js` for the scheduled ones):

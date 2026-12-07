@@ -21,32 +21,101 @@ module.exports = function (db, cfg) {
     return html;
   }
 
+  // Addresses we must not email (server/email-ops.js fills this from Resend's bounce and complaint events):
+  // a hard bounce stops every email to that address; a spam complaint stops marketing (anything with an unsubscribe
+  // link or marked broadcast) but still lets booking and security emails through. If the table is missing (the live
+  // database has not had supabase/email.sql yet) sending carries on as before.
+  const supGet = db.prepare('SELECT reason FROM email_suppress WHERE email = ?');
+  async function suppressed(to, marketing) {
+    try { const r = await supGet.get(String(to).toLowerCase()); return r && (r.reason !== 'complaint' || marketing) ? r.reason : null; } catch (_) { return null; }
+  }
+  const metaUpd = db.prepare('UPDATE outbox SET status = ?, provider_id = ?, error = ?, meta = ? WHERE id = ?');
+  // Temporary problems (rate limits, provider outages, network) are tried again by the background job: after 5 minutes,
+  // 30 minutes and 2 hours, then the email is marked failed. Callers are told it was accepted, so they never send twice.
+  const RETRY = [5 * 60e3, 30 * 60e3, 2 * 3600e3];
+  const transient = e => !e.status || e.status === 429 || e.status >= 500;
+
+  async function deliver(provider, m, att, headers) {
+    let res, j;
+    if (provider === 'resend') {
+      res = await fetch((cfg.email.apiBase || 'https://api.resend.com') + '/emails', { method: 'POST', headers: { authorization: 'Bearer ' + cfg.email.resendKey, 'content-type': 'application/json' },
+        body: JSON.stringify({ from: m.from || cfg.email.from, to: [m.to], subject: m.subject, text: m.text, html: m.html || undefined, reply_to: m.replyTo || undefined, headers, attachments: att.length ? att.map(a => ({ filename: a.filename, content: a.b64, content_type: a.type })) : undefined }) });
+      j = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(j.message || 'Resend error ' + res.status), { status: res.status });
+      return j.id || null;
+    }
+    res = await fetch((cfg.email.apiBase || 'https://api.postmarkapp.com') + '/email', { method: 'POST', headers: { 'X-Postmark-Server-Token': cfg.email.postmarkToken, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ From: m.from || cfg.email.from, To: m.to, Subject: m.subject, TextBody: m.text, HtmlBody: m.html || undefined, ReplyTo: m.replyTo || undefined, Headers: Object.entries(headers).map(([Name, Value]) => ({ Name, Value })), Attachments: att.length ? att.map(a => ({ Name: a.filename, Content: a.b64, ContentType: a.type })) : undefined, MessageStream: m.broadcast ? 'broadcast' : 'outbound' }) });
+    j = await res.json().catch(() => ({}));
+    if (!res.ok || j.ErrorCode) throw Object.assign(new Error(j.Message || 'Postmark error ' + res.status), { status: res.ok ? 422 : res.status });
+    return j.MessageID || null;
+  }
+  const unsubHeaders = u => u ? { 'List-Unsubscribe': '<' + u + '>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {};
+
   async function sendEmail({ workspaceId, to, subject, text, html, from, replyTo, meta, unsubscribeUrl, attachments }) {
     // attachments: [{ filename, content (Buffer or string), type }]
     const att = (attachments || []).map(a => ({ filename: a.filename, type: a.type || 'application/octet-stream', b64: Buffer.from(a.content).toString('base64') }));
     if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return { ok: false, error: 'No valid email address' };
     const provider = cfg.email.provider;
-    const r = await ins.run(workspaceId || null, 'email', to, subject, text || '', html || null, provider ? 'sending' : 'test', provider || 'test-outbox', JSON.stringify(Object.assign({}, meta, att.length ? { attachments: att.map(a => a.filename) } : {})), Date.now());
+    const marketing = !!(unsubscribeUrl || (meta && meta.broadcast));
+    // what is needed to send it again later (a retry, or a held email released by the team)
+    const m = Object.assign({}, meta, att.length ? { attachments: att.map(a => a.filename) } : {}, { send: { from: from || undefined, replyTo: replyTo || undefined, unsub: unsubscribeUrl || undefined } });
+    const sup = await suppressed(to, marketing);
+    if (sup) {
+      const r = await ins.run(workspaceId || null, 'email', to, subject, text || '', html || null, 'suppressed', provider || 'test-outbox', JSON.stringify(m), Date.now());
+      await upd.run('suppressed', null, sup === 'complaint' ? 'Not sent: this person marked an earlier email as spam' : 'Not sent: this address bounced before', Number(r.lastInsertRowid));
+      return { ok: true, id: Number(r.lastInsertRowid), suppressed: sup };
+    }
+    const r = await ins.run(workspaceId || null, 'email', to, subject, text || '', html || null, provider ? 'sending' : 'test', provider || 'test-outbox', JSON.stringify(m), Date.now());
     const id = Number(r.lastInsertRowid);
     if (!provider) return { ok: true, id, test: true };
-    const headers = {}; if (unsubscribeUrl) { headers['List-Unsubscribe'] = '<' + unsubscribeUrl + '>'; headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click'; }
     try {
-      let res, j;
-      if (provider === 'resend') {
-        res = await fetch((cfg.email.apiBase || 'https://api.resend.com') + '/emails', { method: 'POST', headers: { authorization: 'Bearer ' + cfg.email.resendKey, 'content-type': 'application/json' },
-          body: JSON.stringify({ from: from || cfg.email.from, to: [to], subject, text, html, reply_to: replyTo || undefined, headers, attachments: att.length ? att.map(a => ({ filename: a.filename, content: a.b64, content_type: a.type })) : undefined }) });
-        j = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(j.message || 'Resend error ' + res.status);
-        await upd.run('sent', j.id || null, null, id);
-      } else {
-        res = await fetch((cfg.email.apiBase || 'https://api.postmarkapp.com') + '/email', { method: 'POST', headers: { 'X-Postmark-Server-Token': cfg.email.postmarkToken, 'content-type': 'application/json', accept: 'application/json' },
-          body: JSON.stringify({ From: from || cfg.email.from, To: to, Subject: subject, TextBody: text, HtmlBody: html, ReplyTo: replyTo || undefined, Headers: Object.entries(headers).map(([Name, Value]) => ({ Name, Value })), Attachments: att.length ? att.map(a => ({ Name: a.filename, Content: a.b64, ContentType: a.type })) : undefined, MessageStream: meta && meta.broadcast ? 'broadcast' : 'outbound' }) });
-        j = await res.json().catch(() => ({}));
-        if (!res.ok || j.ErrorCode) throw new Error(j.Message || 'Postmark error ' + res.status);
-        await upd.run('sent', j.MessageID || null, null, id);
-      }
+      const pid = await deliver(provider, { to, subject, text, html, from, replyTo, broadcast: meta && meta.broadcast }, att, unsubHeaders(unsubscribeUrl));
+      await upd.run('sent', pid, null, id);
       return { ok: true, id };
-    } catch (e) { await upd.run('failed', null, String(e.message).slice(0, 300), id); return { ok: false, id, error: e.message }; }
+    } catch (e) {
+      if (transient(e) && !att.length) {
+        m.tries = 1; m.next = Date.now() + RETRY[0];
+        await metaUpd.run('retry', null, String(e.message).slice(0, 300), JSON.stringify(m), id);
+        return { ok: true, id, queued: true };
+      }
+      await upd.run('failed', null, String(e.message).slice(0, 300), id); return { ok: false, id, error: e.message };
+    }
+  }
+
+  // Sends one saved outbox row again: a retry, or a held (test-outbox) email the team chose to release.
+  const rowGet = db.prepare('SELECT * FROM outbox WHERE id = ?');
+  async function resend(id, why) {
+    const row = await rowGet.get(id); if (!row || row.channel !== 'email') return { ok: false, error: 'Not found' };
+    if (why === 'release' ? row.status !== 'test' : row.status !== 'retry') return { ok: false, error: 'Already handled' };
+    const provider = cfg.email.provider; if (!provider) return { ok: false, error: 'Email sending is not connected' };
+    let m = {}; try { m = JSON.parse(row.meta || '{}') || {}; } catch (_) {}
+    if (m.attachments) return { ok: false, error: 'Has attachments, which are not kept' };
+    const sd = m.send || {}, marketing = !!(sd.unsub || m.broadcast);
+    const sup = await suppressed(row.recipient, marketing);
+    if (sup) { await upd.run('suppressed', null, 'Not sent: on the do-not-email list (' + sup + ')', id); return { ok: false, error: 'suppressed' }; }
+    if (why === 'release') { m.released = Date.now(); delete m.tries; delete m.next; }
+    try {
+      const pid = await deliver(provider, { to: row.recipient, subject: row.subject, text: row.body, html: row.html, from: sd.from, replyTo: sd.replyTo, broadcast: m.broadcast }, [], unsubHeaders(sd.unsub));
+      delete m.next; await metaUpd.run('sent', pid, null, JSON.stringify(m), id); return { ok: true, id };
+    } catch (e) {
+      const tries = (m.tries || 0) + 1;
+      if (why !== 'release' && transient(e) && tries <= RETRY.length) { m.tries = tries; m.next = Date.now() + RETRY[tries - 1]; await metaUpd.run('retry', null, String(e.message).slice(0, 300), JSON.stringify(m), id); }
+      else { m.tries = tries; delete m.next; await metaUpd.run('failed', null, String(e.message).slice(0, 300), JSON.stringify(m), id); }
+      return { ok: false, id, error: e.message };
+    }
+  }
+  // Background job: send the retries that are due.
+  const retryRows = db.prepare("SELECT id, meta FROM outbox WHERE status = 'retry' ORDER BY id LIMIT 200");
+  async function retryDue(t) {
+    if (!cfg.email.provider) return 0;
+    let n = 0;
+    for (const r of await retryRows.all()) {
+      let m = {}; try { m = JSON.parse(r.meta || '{}') || {}; } catch (_) {}
+      if ((m.next || 0) > (t || Date.now())) continue;
+      if ((await resend(r.id)).ok) n++;
+    }
+    return n;
   }
 
   // UK mobiles: 07… becomes +447…
@@ -66,5 +135,5 @@ module.exports = function (db, cfg) {
       await upd.run('sent', j.sid || null, null, id); return { ok: true, id };
     } catch (e) { await upd.run('failed', null, String(e.message).slice(0, 300), id); return { ok: false, id, error: e.message }; }
   }
-  return { sendEmail, sendSms, template, outbox: (wid, n) => list.all(wid, n || 50), e164 };
+  return { sendEmail, sendSms, template, outbox: (wid, n) => list.all(wid, n || 50), e164, resend, retryDue, suppressed };
 };
