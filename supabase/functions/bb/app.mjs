@@ -30498,16 +30498,43 @@ Disallow: /
       return notFound(res);
     }
     var mcIns = db.prepare("INSERT INTO leads (kind, email, name, phone, data, created_at, source, consent_at, has_email) VALUES (?, ?, ?, ?, ?, ?, 'manychat', ?, 1)");
+    var mcFind = db.prepare("SELECT id, data, consent_at FROM leads WHERE source = 'manychat' AND lower(email) = lower(?) AND kind = ? AND created_at > ? ORDER BY id DESC LIMIT 1");
+    var mcUpd = db.prepare("UPDATE leads SET data = ?, consent_at = ? WHERE id = ?");
+    var mcSeq = db.prepare("SELECT vars FROM lead_seq WHERE lead_id = ?");
+    var mcSeqUpd = db.prepare("UPDATE lead_seq SET vars = ?, idx = CASE WHEN idx > 1 THEN 1 ELSE idx END, status = CASE WHEN status = 'done' THEN 'active' ELSE status END, next_at = NULL, updated_at = ? WHERE lead_id = ?");
     async function manychatLead(req, res) {
       if (!await manychat.allowed(req)) return json(res, { error: "Not allowed" }, 401);
       if (!auth.limit("manychat", 600, 36e5)) return json(res, { error: "Too many requests" }, 429);
       const r = manychat.parse(await jsonBody(req, 2e4));
       if (r.error) return json(res, { ok: false, error: r.error }, 400);
       const { lead: l, guide } = r, now = Date.now();
+      const reply = (id) => json(res, { ok: true, lead_id: id, guide_title: guide ? guide.title : "", guide_url: guide ? guide.url : "", signup_url: cfg.baseUrl + "/start?plan=Growth&utm_source=" + l.data.channel + "&utm_medium=dm&utm_campaign=manychat" });
+      const prev = await mcFind.get(l.email, l.kind, now - 2 * 864e5);
+      if (prev) {
+        let d = {};
+        try {
+          d = JSON.parse(prev.data || "{}") || {};
+        } catch (_) {
+        }
+        if ((d.guide || "") === (l.data.guide || "")) {
+          const upgrade = l.data.consent === "yes" && d.consent !== "yes";
+          const merged = Object.assign(d, l.data, { consent: upgrade ? "yes" : d.consent || l.data.consent });
+          await mcUpd.run(JSON.stringify(merged), upgrade ? new Date(now).toISOString().slice(0, 10) : prev.consent_at, prev.id);
+          if (upgrade) {
+            const sq = await mcSeq.get(prev.id);
+            if (sq) {
+              const v = Object.assign(JSON.parse(sq.vars || "{}"), { consent: "yes" });
+              await mcSeqUpd.run(JSON.stringify(v), now, prev.id);
+              ws.defer(leads.advance(Number(prev.id)), "leads");
+            }
+          }
+          return reply(Number(prev.id));
+        }
+      }
       const leadId = Number((await mcIns.run(l.kind, l.email, l.name, String(l.data.phone || "").replace(/[^\d+]/g, "").slice(0, 20), JSON.stringify(l.data), now, l.data.consent === "yes" ? new Date(now).toISOString().slice(0, 10) : null)).lastInsertRowid);
       if (await leads.start(leadId, l.kind, l.email, l.data)) ws.defer(leads.advance(leadId), "leads");
       msg.sendEmail({ to: cfg.company.support, subject: "New ManyChat lead (" + (guide ? guide.title : l.data.topic || "DM") + "): " + l.email, text: JSON.stringify(Object.assign({ email: l.email, name: l.name }, l.data), null, 2), meta: { lead: l.kind } });
-      json(res, { ok: true, lead_id: leadId, guide_title: guide ? guide.title : "", guide_url: guide ? guide.url : "", signup_url: cfg.baseUrl + "/start?plan=Growth&utm_source=" + l.data.channel + "&utm_medium=dm&utm_campaign=manychat" });
+      reply(leadId);
     }
     async function lead(req, res) {
       const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type" };
