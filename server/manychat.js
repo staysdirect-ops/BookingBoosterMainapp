@@ -7,15 +7,15 @@ const crypto = require('node:crypto');
 
 // The free guides. key = what ManyChat sends (also the DM keyword, in capitals), file = web/guides/<file>
 const GUIDES = {
-  playbook: { file: 'direct-booking-playbook.pdf', title: 'The Direct Booking Playbook', intro: "The Direct Booking Playbook: the 4 things that move bookings direct, for UK holiday let hosts." },
-  leak: { file: 'fee-leak-worksheet.pdf', title: 'Fee Leak Worksheet', intro: "The Fee Leak Worksheet: 5 minutes with last year's payout report shows what platform fees really cost you." },
-  templates: { file: 'guest-message-template-pack.pdf', title: 'Guest Message Template Pack', intro: "The Guest Message Template Pack: 8 messages from booking to come-back offer, each with an email and a text version." },
-  audit: { file: 'ai-search-self-audit.pdf', title: 'AI Search Self-Audit', intro: "The AI Search Self-Audit: 20 minutes to see if ChatGPT, Gemini and Google's AI know your place exists." },
-  aiguide: { file: 'get-found-in-ai-search.pdf', title: 'Get Recommended by AI', intro: "Get Recommended by AI: how hosts show up in ChatGPT, Google and AI search, with local pages, reviews and FAQs." },
-  checklist: { file: 'direct-booking-launch-checklist.pdf', title: '7-Day Direct Booking Launch Checklist', intro: "The 7-Day Launch Checklist: launch your direct booking site in a week, one day at a time." },
-  website: { file: 'direct-booking-website-must-haves.pdf', title: 'Direct Booking Website Scorecard', intro: "The Direct Booking Website Scorecard: does your site have the 20 must-haves?" },
-  repeat: { file: 'repeat-guest-engine.pdf', title: 'The Repeat Guest Engine', intro: "The Repeat Guest Engine: consent-first email and text plays that bring past guests back direct." },
-  swipe: { file: 'repeat-guest-swipe-file.pdf', title: 'Repeat Guest Swipe File', intro: "The Repeat Guest Swipe File: 12 ready-to-send campaigns that bring guests back direct." },
+  playbook: { file: 'direct-booking-playbook.pdf', title: 'The Direct Booking Playbook', intro: "The Direct Booking Playbook: the 4 things that move bookings direct, for UK holiday let hosts.", chat: "It's the 4 things that actually move bookings away from the big platforms and onto your own site. Short, practical, no fluff." },
+  leak: { file: 'fee-leak-worksheet.pdf', title: 'Fee Leak Worksheet', intro: "The Fee Leak Worksheet: 5 minutes with last year's payout report shows what platform fees really cost you.", chat: "Grab last year's payout report and a cuppa. In about 5 minutes you'll see what the platforms really took from you, and it's usually more than people think." },
+  templates: { file: 'guest-message-template-pack.pdf', title: 'Guest Message Template Pack', intro: "The Guest Message Template Pack: 8 messages from booking to come-back offer, each with an email and a text version.", chat: "It's the 8 messages I'd send a guest, from the moment they book right through to the come-back offer. Each one comes as an email and a text, so you can just copy, tweak and send." },
+  audit: { file: 'ai-search-self-audit.pdf', title: 'AI Search Self-Audit', intro: "The AI Search Self-Audit: 20 minutes to see if ChatGPT, Gemini and Google's AI know your place exists.", chat: "Give it 20 minutes and you'll know whether ChatGPT, Gemini and Google's AI actually know your place exists. Most hosts are a bit surprised by the answer." },
+  aiguide: { file: 'get-found-in-ai-search.pdf', title: 'Get Recommended by AI', intro: "Get Recommended by AI: how hosts show up in ChatGPT, Google and AI search, with local pages, reviews and FAQs.", chat: "It walks you through how hosts get suggested by ChatGPT and Google's AI, using local pages, reviews and FAQs. Plain English, no tech skills needed." },
+  checklist: { file: 'direct-booking-launch-checklist.pdf', title: '7-Day Direct Booking Launch Checklist', intro: "The 7-Day Launch Checklist: launch your direct booking site in a week, one day at a time.", chat: "It breaks launching your own booking site into one small job a day for a week, so it never feels like a big project." },
+  website: { file: 'direct-booking-website-must-haves.pdf', title: 'Direct Booking Website Scorecard', intro: "The Direct Booking Website Scorecard: does your site have the 20 must-haves?", chat: "It's a quick scorecard of the 20 things a good direct booking site needs. Tick them off and you'll see exactly where yours is losing bookings." },
+  repeat: { file: 'repeat-guest-engine.pdf', title: 'The Repeat Guest Engine', intro: "The Repeat Guest Engine: consent-first email and text plays that bring past guests back direct.", chat: "It's all about getting past guests to come back and book with you direct, with emails and texts that are friendly and consent-first, never spammy." },
+  swipe: { file: 'repeat-guest-swipe-file.pdf', title: 'Repeat Guest Swipe File', intro: "The Repeat Guest Swipe File: 12 ready-to-send campaigns that bring guests back direct.", chat: "It's 12 ready-made campaigns for bringing past guests back direct. Pick one, pop your details in and send." },
 };
 const CHANNELS = ['instagram', 'facebook', 'messenger', 'whatsapp', 'tiktok'];
 const yes = v => v === true || /^(1|y|yes|true|on|ok|sure)$/i.test(String(v == null ? '' : v).trim());
@@ -88,7 +88,10 @@ module.exports = function ({ cfg, kv }) {
   // so later steps can use {{bb_guide_url}} without response mapping.
   function dynamic(g, d) {
     const type = d && (d.ig_id || d.ig_username) ? 'instagram' : 'messenger';
-    return { version: 'v2', content: { type, messages: [{ type: 'image', url: g.guide_image }, { type: 'text', text: g.intro }], actions: [
+    const first = String((d && d.first_name) || '').trim().split(/\s+/)[0];
+    const hi = (first ? 'Hi ' + first + '! ' : 'Hi there! ') + 'Thanks so much for getting in touch 😊';
+    const G = GUIDES[g.guide] || {};
+    return { version: 'v2', content: { type, messages: [{ type: 'text', text: hi }, { type: 'image', url: g.guide_image }, { type: 'text', text: g.guide_title + ' 👆 ' + (G.chat || g.intro) }], actions: [
       { action: 'set_field_value', field_name: 'bb_guide', value: g.guide },
       { action: 'set_field_value', field_name: 'bb_guide_url', value: g.guide_url },
     ], quick_replies: [] } };
