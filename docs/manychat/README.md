@@ -30,7 +30,7 @@ People who already have an account stop getting them, and one-click unsubscribe 
 
 ## What the webhook takes
 
-`POST /webhooks/manychat` with header `X-BB-Key: <MANYCHAT_SECRET>` and a JSON body:
+`POST /webhooks/manychat` with header `X-ManyChat-Key: <MANYCHAT_SECRET>` and a JSON body:
 
 | Field | Required | Notes |
 |---|---|---|
@@ -73,7 +73,7 @@ Settings > Tags, create: `guide-requested`, `wants-call`, `hot-lead`, `human-nee
 ### 4. The shared External Request (10 minutes)
 You build this once, inside the flow **"Send to Bookingbooster"** (see flows.md, flow S1), and every other flow jumps to it.
 1. Action > **External Request**. Method **POST**. URL `https://booking-booster.co.uk/webhooks/manychat`.
-2. Headers: `Content-Type: application/json` and `X-BB-Key: <your secret>`.
+2. Headers: `Content-Type: application/json` and `X-ManyChat-Key: <your secret>` (not X-BB-Key: the website forwarder drops x-bb-* headers).
 3. Body (JSON), using ManyChat's insert-field button for each value:
 ```json
 {

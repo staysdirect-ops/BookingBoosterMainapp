@@ -77,3 +77,10 @@ test('a DM lead who gives a phone number goes to the top of the power dialler', 
   const html = (await t.call('/admin/dialler')).body;
   assert.match(html, /Sam Caller/); assert.match(html, /Messaged us in a DM/); assert.match(html, /asked for a call/);
 });
+
+test('the key also works as X-ManyChat-Key or a Bearer token, which get past the website forwarder', async () => {
+  const send = h => fetch(t.base + '/webhooks/manychat', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, h), body: JSON.stringify({ email: 'hdr@example.co.uk', topic: 'question' }) });
+  assert.equal((await send({ 'x-manychat-key': KEY })).status, 200);
+  assert.equal((await send({ authorization: 'Bearer ' + KEY })).status, 200);
+  assert.equal((await send({ 'x-manychat-key': 'nope-nope-nope-nope-nope-nope-00' })).status, 401);
+});
