@@ -15306,6 +15306,11 @@ create table if not exists email_suppress (email text primary key, reason text n
 create index if not exists outbox_pid on outbox(provider_id);
 create index if not exists outbox_status on outbox(status, created_at);
 create index if not exists pay_ws on payments(workspace_id, booking_id);
+-- the daily sales operation (server/sales.js): stage changes, cash, refunds and the team's tallies, one row each
+create table if not exists sales_events (id bigserial primary key, at bigint not null, day text not null, agent text, lead_id bigint, kind text not null,
+  stage text, amount integer not null default 0, ref text unique, note text);
+create index if not exists sales_events_day on sales_events(day, kind);
+create index if not exists sales_events_lead on sales_events(lead_id, at);
 `;
   }
 });
@@ -15315,7 +15320,7 @@ var require_db = __commonJS({
   "server/db.js"(exports, module) {
     var SCHEMA = require_schema();
     var PK = { payments: ["id"], kv: ["k"], secrets: ["workspace_id", "name"], lead_seq: ["lead_id"], lead_optout: ["email"], email_suppress: ["email"], domains: ["host"], dial_locks: ["lead_id"] };
-    var SERIAL = /* @__PURE__ */ new Set(["outbox", "leads", "ai_ledger", "dial_calls"]);
+    var SERIAL = /* @__PURE__ */ new Set(["outbox", "leads", "ai_ledger", "dial_calls", "sales_events"]);
     function translate(sql) {
       let s = sql.trim();
       s = s.replace(/([a-z_]+(?:\.[a-z_]+)?)\s*=\s*\?\s+COLLATE NOCASE/gi, "lower($1) = lower(?)");
@@ -20807,7 +20812,7 @@ var require_admin_shell = __commonJS({
     var icon = (k, cls) => '<svg class="ic ' + (cls || "") + '" viewBox="0 0 24 24" aria-hidden="true">' + (I[k] || I.spark) + "</svg>";
     var MARK = '<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2747F5"/><path d="M22 54 L50 28 L78 54" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 74 L50 57 L68 74" fill="none" stroke="#FFC42E" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     var NAV = [
-      ["Team", [["overview", "/admin", "dash", "Overview"], ["leads", "/admin/leads", "users", "Leads"], ["outreach", "/admin/outreach", "phone", "Outreach"], ["dialler", "/admin/dialler", "phone", "Dialler"], ["hosts", "/admin/hosts", "home", "Users"], ["sites", "/admin/sites", "check", "Sites to finish"], ["partners", "/admin/affiliates", "share", "Partners"]]],
+      ["Team", [["overview", "/admin", "dash", "Overview"], ["sales", "/admin/sales", "check", "Sales today"], ["leads", "/admin/leads", "users", "Leads"], ["outreach", "/admin/outreach", "phone", "Outreach"], ["dialler", "/admin/dialler", "phone", "Dialler"], ["hosts", "/admin/hosts", "home", "Users"], ["sites", "/admin/sites", "check", "Sites to finish"], ["partners", "/admin/affiliates", "share", "Partners"]]],
       ["Marketing", [["flows", "/admin/flows", "spark", "Sales flows"], ["campaigns", "/admin/campaigns", "mail", "Email campaigns"], ["emails", "/admin/emails", "doc", "Email templates"], ["social", "/admin/social", "share", "Social posts"]]],
       ["Settings", [["sending", "/admin/sending", "mail", "Email sending"], ["settings", "/admin/settings", "gear", "Stripe, links and backups"]]]
     ];
@@ -27372,6 +27377,847 @@ var require_studio = __commonJS({
   }
 });
 
+// server/dialler.js
+var require_dialler = __commonJS({
+  "server/dialler.js"(exports, module) {
+    var crypto = __require("node:crypto");
+    var O = require_outreach_admin();
+    var OUTCOMES = [
+      ["no_answer", "No answer", "Called, no answer", false],
+      ["voicemail", "Left voicemail", "Left a message", false],
+      ["callback", "Call back later", "Call back later", true, true],
+      ["interested", "Interested", "Spoke, interested", true],
+      ["demo", "Demo booked", "Demo booked", true],
+      ["not_interested", "Not interested", "Spoke, not interested", true],
+      ["wrong_number", "Wrong number", "Wrong number", false],
+      ["dnc", "Do not call again", "Do not contact", true]
+    ];
+    var OUT = Object.fromEntries(OUTCOMES.map((o) => [o[0], { key: o[0], label: o[1], status: o[2], spoke: o[3], needsDate: !!o[4] }]));
+    var CALLABLE = ["Not contacted", "Called, no answer", "Left a message"];
+    var MAX_TRIES = 4;
+    var RETRY_GAP = 20 * 36e5;
+    var TPS_DAYS = 28;
+    var LOCK_MS = 15 * 6e4;
+    var DAY = 864e5;
+    function uk(ms) {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+      return { dow: p.weekday, day: p.year + "-" + p.month + "-" + p.day, h: +p.hour % 24, min: +p.minute };
+    }
+    function ukLocal(s) {
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(s || ""))) return null;
+      const t = Date.parse(s + ":00Z");
+      if (isNaN(t)) return null;
+      const off = (x) => Date.parse(new Date(x).toLocaleString("sv-SE", { timeZone: "Europe/London" }).replace(" ", "T") + "Z") - x;
+      return t - off(t - off(t));
+    }
+    var ukInput = (ms) => new Date(ms).toLocaleString("sv-SE", { timeZone: "Europe/London" }).replace(" ", "T").slice(0, 16);
+    function inHours(ms) {
+      const t = uk(ms), m = t.h * 60 + t.min;
+      if (t.dow === "Sun") return false;
+      if (t.dow === "Sat") return m >= 600 && m < 960;
+      return m >= 540 && m < 1200;
+    }
+    var HOURS_TEXT = "Monday to Friday 9am to 8pm and Saturday 10am to 4pm, UK time";
+    function e164(v) {
+      let d = String(v || "").replace(/[^\d+]/g, "");
+      if (d.startsWith("+")) return /^\+\d{9,15}$/.test(d) ? d : "";
+      if (d.startsWith("0044")) d = d.slice(4);
+      else if (d.startsWith("44")) d = d.slice(2);
+      else if (d.startsWith("0")) d = d.slice(1);
+      else return "";
+      return /^\d{9,10}$/.test(d) ? "+44" + d : "";
+    }
+    var local = (v) => String(v || "").replace(/^\+44/, "0");
+    var mmss = (s) => {
+      s = Math.max(0, Math.round(+s || 0));
+      const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+      return (h ? h + "h " + String(m).padStart(2, "0") + "m" : m + "m ") + (h ? "" : String(s % 60).padStart(2, "0") + "s");
+    };
+    var secs = (v) => {
+      const s = String(v || "").trim();
+      let m;
+      if (m = s.match(/^(\d{1,3}):(\d{1,2})$/)) return +m[1] * 60 + +m[2];
+      if (/^\d{1,5}$/.test(s)) return +s;
+      return null;
+    };
+    var tpsOk = (d, now) => !!(d.tps && d.tps.state === "clear" && now - d.tps.at < TPS_DAYS * DAY);
+    module.exports = function({ db, cfg, E, ui, email, send, redirect, formBody, json, log, now, fetch: fx }) {
+      now = now || (() => Date.now());
+      fx = fx || ((...a) => fetch(...a));
+      log = log || (() => {
+      });
+      const dc = cfg.dialler || {};
+      const twilioOn = () => !!(cfg.sms && cfg.sms.sid && cfg.sms.token && dc.callerId);
+      const key = (id) => crypto.createHmac("sha256", cfg.secret).update("dial:" + id).digest("hex").slice(0, 32);
+      const page = async (res, o) => send(res, 200, ui.shell(Object.assign({ email: await email(), active: "dialler" }, o)), "text/html; charset=utf-8", { "cache-control": "no-store" });
+      async function leads() {
+        const rows = await db.prepare("SELECT id, name, phone, email, data, source FROM leads WHERE kind = 'import' OR (source = 'manychat' AND phone IS NOT NULL AND phone <> '') ORDER BY id").all();
+        return rows.map((r) => {
+          let d = {};
+          try {
+            d = JSON.parse(r.data || "{}") || {};
+          } catch (_) {
+          }
+          if (r.source === "manychat") {
+            d.Town = d.Town || d.town || "";
+            d["Pitch angle"] = d["Pitch angle"] || "they messaged us on " + (d.channel === "facebook" || d.channel === "messenger" ? "Facebook" : "Instagram") + (d.topic === "book-call" ? " and asked for a call" : d.guide ? " for the free " + d.guide + " guide" : "");
+          }
+          return Object.assign(r, { d, inbound: r.source === "manychat", status: O.STATUSES.includes(d["Outreach status"]) ? d["Outreach status"] : "Not contacted" });
+        });
+      }
+      async function lead(id) {
+        return (await leads()).find((x) => x.id === +id);
+      }
+      const saveLead = (r) => db.prepare("UPDATE leads SET data = ? WHERE id = ? AND (kind = 'import' OR source = 'manychat')").run(JSON.stringify(r.d), r.id);
+      async function agentInfo(em) {
+        const r = await db.prepare("SELECT v FROM kv WHERE k = ?").get("dialler:agent:" + em);
+        let o = {};
+        try {
+          o = JSON.parse(r ? r.v : "{}") || {};
+        } catch (_) {
+        }
+        return { email: em, name: o.name || nameOf(em), phone: o.phone || "" };
+      }
+      const nameOf = (em) => {
+        const n = String(em || "").split("@")[0].replace(/[._\d-]+/g, " ").trim().split(" ")[0] || em;
+        return n.charAt(0).toUpperCase() + n.slice(1);
+      };
+      async function names() {
+        const rows = await db.prepare("SELECT k, v FROM kv WHERE k LIKE 'dialler:agent:%'").all();
+        const o = {};
+        rows.forEach((r) => {
+          try {
+            o[r.k.slice(14)] = JSON.parse(r.v).name;
+          } catch (_) {
+          }
+        });
+        return (em) => o[em] || nameOf(em);
+      }
+      async function callStats() {
+        const rows = await db.prepare("SELECT lead_id, COUNT(*) AS n, MAX(started_at) AS last FROM dial_calls WHERE mode <> 'note' GROUP BY lead_id").all();
+        return new Map(rows.map((r) => [Number(r.lead_id), { n: Number(r.n), last: Number(r.last) }]));
+      }
+      const openFollowUps = () => db.prepare("SELECT * FROM dial_calls WHERE follow_up_at IS NOT NULL AND follow_up_done = 0 ORDER BY follow_up_at").all();
+      async function locks() {
+        const rows = await db.prepare("SELECT lead_id, agent, until FROM dial_locks WHERE until > ?").all(now());
+        return new Map(rows.map((r) => [Number(r.lead_id), r.agent]));
+      }
+      const lock = (id, me) => db.prepare("INSERT OR REPLACE INTO dial_locks (lead_id, agent, until) VALUES (?, ?, ?)").run(id, me, now() + LOCK_MS);
+      const unlock = (id) => db.prepare("DELETE FROM dial_locks WHERE lead_id = ?").run(id);
+      async function next(me) {
+        const t = now(), all = await leads(), st = await callStats(), lk = await locks(), fu = await openFollowUps(), today = uk(t).day, wk = O.weekOf(t);
+        const pending = new Set(fu.map((f) => Number(f.lead_id)));
+        const free = (r) => !lk.has(r.id) || lk.get(r.id) === me;
+        const mine = fu.filter((f) => f.agent === me && Number(f.follow_up_at) <= t).map((f) => all.find((r) => r.id === Number(f.lead_id))).filter((r) => r && r.status !== "Do not contact" && free(r));
+        if (mine.length) return { lead: mine[0], why: "Follow-up due" };
+        const ok = (r) => r.phone && CALLABLE.includes(r.status) && !pending.has(r.id) && free(r) && r.d.dial_skip !== today && !(r.d.tps && r.d.tps.state === "listed") && (!st.get(r.id) || st.get(r.id).n < MAX_TRIES && t - st.get(r.id).last > RETRY_GAP);
+        const rank = (r) => r.inbound ? -1 : (r.d.week === wk ? 0 : 2) + (tpsOk(r.d, t) ? 0 : 4);
+        const PRI = { A: 0, B: 1, C: 2 };
+        const pool = all.filter(ok).sort((a, b) => rank(a) - rank(b) || (PRI[a.d.Priority] ?? 9) - (PRI[b.d.Priority] ?? 9) || (+a.d.import_row || 0) - (+b.d.import_row || 0) || a.id - b.id);
+        return pool.length ? { lead: pool[0], why: pool[0].inbound ? "Messaged us in a DM" : pool[0].d.week === wk ? "This week's list" : "From the full list" } : null;
+      }
+      const CSS = "<style>.x-app .dl-grid{display:grid;gap:16px;align-items:start}@container xapp (min-width:1000px){.x-app .dl-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}.x-app .dl-num{font:600 26px var(--mono);letter-spacing:.01em;margin:6px 0 2px}.x-app .dl-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 0}.x-app .dl-call{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:16px 0 4px}.x-app .dl-call .btn.big{font-size:16px;padding:12px 22px}.x-app .dl-timer{font:600 20px var(--mono);min-width:80px}.x-app .dl-timer.on{color:var(--good)}.x-app .dl-outs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.x-app .dl-outs label{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;font-weight:600;font-size:14px}.x-app .dl-outs input{accent-color:var(--primary)}.x-app .dl-outs label:has(input:checked){border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}.x-app .dl-hist{display:grid;gap:0}.x-app .dl-hist>div{padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}.x-app .dl-hist>div:last-child{border:0}.x-app .dl-hist small{color:var(--muted);display:block}.x-app .dl-warn{background:var(--warn-soft,#FFF4D6);color:#7a5200;border-radius:12px;padding:11px 14px;font-size:14px;margin:0 0 16px}.x-app .dl-warn b{font-weight:700}.x-app .dl-script{font-size:14px;line-height:1.6;margin:0;padding-left:18px}.x-app .dl-script li{margin:0 0 6px}.x-app .dl-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}.x-app .dl-tabs a{text-decoration:none}</style>";
+      const tabs = (cur) => '<div class="dl-tabs">' + [["call", "/admin/dialler", "Dialler"], ["stats", "/admin/dialler/stats", "Team dashboard"], ["settings", "/admin/dialler/settings", "Settings and TPS"]].map(([k, h, l]) => '<a class="btn sm' + (k === cur ? " primary" : "") + '" href="' + h + '">' + l + "</a>").join("") + "</div>";
+      async function mySummary(me) {
+        const from = startOf("today"), rows = await db.prepare("SELECT outcome, duration FROM dial_calls WHERE agent = ? AND started_at >= ? AND outcome IS NOT NULL").all(me, from);
+        const spoke = rows.filter((r) => OUT[r.outcome] && OUT[r.outcome].spoke).length, wins = rows.filter((r) => ["interested", "demo"].includes(r.outcome)).length;
+        const due = (await openFollowUps()).filter((f) => f.agent === me && Number(f.follow_up_at) <= now()).length;
+        return '<div class="adm-kpis">' + ui.kpi("Dials today", rows.length, "", "calls you logged") + ui.kpi("Spoke to", spoke, "", rows.length ? Math.round(100 * spoke / rows.length) + "% of dials" : "") + ui.kpi("Interested or demo", wins, "", "today", true) + ui.kpi("Talk time", mmss(rows.reduce((a, r) => a + (+r.duration || 0), 0)), "", "today") + ui.kpi("Follow-ups due", due, "", "yours, now or overdue") + "</div>";
+      }
+      async function dialPage(res, u, note, err) {
+        const me = await email(), t = now(), q = u.searchParams, agent = await agentInfo(me), nm = await names();
+        let pick = null;
+        if (q.get("lead")) {
+          const r = await lead(q.get("lead"));
+          if (r) pick = { lead: r, why: "Opened by you" };
+        }
+        if (!pick) pick = await next(me);
+        const tw = twilioOn() && !!agent.phone, hours = dc.anyHour || inHours(t);
+        const warn = (!hours ? '<div class="dl-warn"><b>Outside calling hours.</b> Calls are allowed ' + HOURS_TEXT + ". You can still update notes and follow-ups.</div>" : "") + (dc.record ? '<div class="dl-warn"><b>Calls are recorded.</b> Say so at the start of every call: \u201CJust so you know, this call is recorded for training.\u201D</div>' : "");
+        const mode = tw ? "Twilio rings your phone (" + E(local(agent.phone)) + ") first, then connects the host. They see our number, " + E(local(dc.callerId)) + "." : "Calls go from your own phone or softphone. Never withhold your number: the host must be able to ring it back." + (twilioOn() ? ' <a href="/admin/dialler/settings">Add your phone</a> to call through Twilio.' : "");
+        const lockedBy = pick ? (await locks()).get(pick.lead.id) : null;
+        if (pick && (!lockedBy || lockedBy === me)) await lock(pick.lead.id, me);
+        let body;
+        if (!pick) body = ui.card("Nobody left to call right now", "", '<div class="a-empty"><p>Everyone callable has been rung recently, is waiting for a follow-up, or is marked not to call. Hosts are offered again ' + RETRY_GAP / 36e5 + " hours after the last try, up to " + MAX_TRIES + ' tries. Import more hosts on the <a href="/admin/leads">Leads</a> page.</div>');
+        else {
+          const r = pick.lead, d = r.d, history = await db.prepare("SELECT * FROM dial_calls WHERE lead_id = ? ORDER BY started_at DESC LIMIT 20").all(r.id);
+          const site = /^https?:\/\/[^\s"<>]+$/i.test(d.Website || "") ? d.Website : "", src = /^https?:\/\/[^\s"<>]+$/i.test(d["Source URL"] || "") ? d["Source URL"] : "";
+          const screened = tpsOk(d, t), listed = d.tps && d.tps.state === "listed", dnc = r.status === "Do not contact";
+          const canCall = screened && !dnc && hours && !(lockedBy && lockedBy !== me);
+          const why = dnc ? "Marked do not contact." : listed ? "This number is on TPS or CTPS. Do not call it." : !screened ? "Screen this number against TPS and CTPS before calling." : !hours ? "Outside calling hours." : lockedBy && lockedBy !== me ? nm(lockedBy) + " has this host open." : "";
+          const callId = q.get("call") && /^\d+$/.test(q.get("call")) ? q.get("call") : "";
+          const tpsForm = '<form method="post" action="/admin/dialler/tps" class="adm-inline" style="margin-top:8px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm" name="state" value="clear">Screened: not on TPS or CTPS</button><button class="btn sm ghost" name="state" value="listed">On TPS or CTPS</button></form>';
+          const callBtn = !canCall ? '<button class="btn primary big" disabled>' + ui.icon("phone") + 'Call</button><span class="adm-help">' + E(why) + "</span>" : tw ? '<form method="post" action="/admin/dialler/start" style="display:inline"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn primary big">' + ui.icon("phone") + "Call " + E(local(r.phone)) + "</button></form>" : '<a class="btn primary big" id="dl-call" href="tel:' + E(r.phone) + '" data-lead="' + r.id + '">' + ui.icon("phone") + "Call " + E(local(r.phone)) + "</a>";
+          const hostCard = ui.card(
+            r.name || d["Business / property name"] || "Host",
+            ui.pill("info", pick.why),
+            '<p class="adm-help" style="margin:0">' + E([d["Accommodation type"], d.Town, d.County, d.Region].filter(Boolean).join(" \xB7 ")) + '</p><div class="dl-num">' + E(local(r.phone)) + '</div><div class="dl-meta">' + ui.pill(d.Priority === "A" ? "good" : d.Priority === "B" ? "info" : "muted", "Priority " + (d.Priority || "?")) + ui.pill(r.status === "Not contacted" ? "muted" : "info", r.status) + (listed ? ui.pill("bad", "On TPS/CTPS") : screened ? ui.pill("good", "TPS screened " + uk(d.tps.at).day) : ui.pill("bad", "Not TPS screened")) + (site ? '<a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : '<span class="adm-help">No website</span>') + (src ? '<a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : "") + "</div>" + (d["Pitch angle"] ? '<p style="margin:12px 0 0"><b>Pitch:</b> ' + E(d["Pitch angle"]) + "</p>" : "") + (/sole trader/i.test(d["Entity type (PECR)"] || "") ? '<p class="adm-help" style="margin:4px 0 0">Sole trader: phone only, no cold email.</p>' : "") + (!screened && !listed ? tpsForm : "") + '<div class="dl-call">' + callBtn + '<span class="dl-timer" id="dl-timer" aria-live="polite">' + (callId ? "\u2026" : "0m 00s") + "</span>" + (tw && callId ? '<span class="adm-help" id="dl-status">Ringing your phone\u2026</span>' : "") + '</div><p class="adm-help" style="margin:6px 0 0">' + mode + '</p><p style="margin:12px 0 0"><a href="/admin/sales/lead/' + r.id + '">Deal details</a>' + (d.Stage ? " \xB7 stage: " + E(d.Stage) : "") + (d.Problem ? " \xB7 " + E(String(d.Problem).slice(0, 120)) : "") + '</p><form method="post" action="/admin/dialler/skip" style="margin-top:12px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm ghost">Skip for today</button></form>'
+          );
+          const hist = ui.card("Call history", history.length + " call" + (history.length === 1 ? "" : "s"), '<div class="dl-hist">' + (history.length ? history.map((h) => "<div><b>" + E(OUT[h.outcome] ? OUT[h.outcome].label : h.mode === "note" ? "Note" : "Not finished") + "</b> \xB7 " + E(nm(h.agent)) + " \xB7 " + E(when(h.started_at)) + (h.duration ? " \xB7 " + mmss(h.duration) : "") + (h.notes ? "<small>" + E(h.notes) + "</small>" : "") + (h.follow_up_at ? "<small>Follow-up " + E(when(h.follow_up_at)) + (+h.follow_up_done ? " (done)" : "") + "</small>" : "") + "</div>").join("") : "<div><small>No calls yet." + (d.Response ? " Earlier note: " + E(d.Response) : "") + "</small></div>") + "</div>");
+          const fu2 = q.get("fu") || ukInput(t + DAY).slice(0, 11) + "10:00";
+          const outForm = ui.card("How did it go?", "", '<form method="post" action="/admin/dialler/save" class="adm-form" id="dl-form"><input type="hidden" name="lead" value="' + r.id + '"><input type="hidden" name="call" id="dl-callid" value="' + E(callId) + '"><div class="dl-outs" role="radiogroup" aria-label="Call result">' + OUTCOMES.map((o) => '<label><input type="radio" name="outcome" value="' + o[0] + '" required>' + E(o[1]) + "</label>").join("") + "</div>" + ui.field("notes", "", "Notes", { area: true, ph: "What they said, who to ask for, best time\u2026" }) + '<div class="adm-two">' + ui.field("follow_up", "", "Follow-up (UK time)", { type: "datetime-local", extra: ' id="dl-fu" data-default="' + E(fu2) + '"', help: "Needed for \u201CCall back later\u201D. It comes back to you when it is due." }) + ui.field("duration", "", "Talk time (m:ss)", { ph: "Filled in by the timer", extra: ' id="dl-dur" inputmode="numeric"' }) + '</div><div class="adm-inline"><button class="btn primary" name="go" value="next">Save and next host</button><button class="btn ghost" name="go" value="stop">Save and stop</button></div></form>');
+          const script = ui.card("Call guide", "", '<ol class="dl-script"><li>\u201CHi, is that ' + E(d["Contact name"] || "the owner") + "? It's " + E(agent.name) + " from Bookingbooster. Have you got two minutes?\u201D</li>" + (dc.record ? "<li>\u201CJust so you know, this call is recorded for training.\u201D</li>" : "") + "<li>Why we called: " + E(d["Pitch angle"] || "direct bookings without the OTA fees") + '.</li><li>Ask: how many of your bookings come direct today? What do Airbnb and Booking.com fees cost you a year?</li><li>Offer a 15-minute demo. Book it while you are on the call.</li><li>Never end without a next step. \u201CInterested\u201D with no date gets the next cadence follow-up by itself.</li><li>If they ask not to be called again, choose <b>Do not call again</b>. That is final.</li></ol><p class="adm-help" style="margin:8px 0 0"><a href="/admin/sales/scripts">Full scripts: voicemail, discovery, close, payment, referrals</a></p>');
+          body = '<div class="dl-grid"><div class="adm-stack">' + hostCard + hist + '</div><div class="adm-stack">' + outForm + script + "</div></div>" + JS(tw, callId);
+        }
+        const fu = (await openFollowUps()).filter((f) => f.agent === me), all = fu.length ? await leads() : [];
+        const fuCard = fu.length ? '<div style="margin-top:16px">' + ui.card("Your follow-ups", fu.length + " open", '<div class="adm-list">' + fu.slice(0, 30).map((f) => {
+          const l = all.find((x) => x.id === Number(f.lead_id)) || {};
+          const late = Number(f.follow_up_at) <= t;
+          return "<div><span><b>" + E(l.name || "Host " + f.lead_id) + "</b><small>" + E(when(f.follow_up_at)) + (f.notes ? " \xB7 " + E(f.notes.slice(0, 90)) : "") + "</small></span>" + ui.pill(late ? "bad" : "muted", late ? "Due" : "Later") + '<a class="btn sm" href="/admin/dialler?lead=' + f.lead_id + '">Open</a></div>';
+        }).join("") + "</div>") + "</div>" : "";
+        return page(res, {
+          title: "Dialler",
+          heading: "Power dialler",
+          sub: "One host at a time, priority A and this week's list first. Call, record how it went, and the next host comes up. Every call is logged against you.",
+          note,
+          err,
+          body: CSS + tabs("call") + warn + await mySummary(me) + body + fuCard
+        });
+      }
+      const when = (ms) => (/* @__PURE__ */ new Date(+ms)).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      const JS = (tw, callId) => '<script>(function(){var t0=0,iv=0,el=document.getElementById("dl-timer"),dur=document.getElementById("dl-dur"),cid=document.getElementById("dl-callid"),fu=document.getElementById("dl-fu");function f(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+"m "+String(s%60).padStart(2,"0")+"s"}function go(){t0=Date.now();el.classList.add("on");iv=setInterval(function(){var s=(Date.now()-t0)/1000;el.textContent=f(s);dur.value=Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0")},1000)}document.querySelectorAll("input[name=outcome]").forEach(function(r){r.addEventListener("change",function(){if(iv){clearInterval(iv);iv=0;el.classList.remove("on")}if(r.value==="callback"&&!fu.value)fu.value=fu.dataset.default;fu.required=r.value==="callback"})});var a=document.getElementById("dl-call");if(a)a.addEventListener("click",function(){var b=new URLSearchParams({lead:a.dataset.lead});fetch("/admin/dialler/start",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},body:b}).then(function(r){return r.json()}).then(function(j){if(j.call)cid.value=j.call;if(j.error)alert(j.error)}).catch(function(){});go()});' + (tw && callId ? 'var st=document.getElementById("dl-status");function poll(){fetch("/admin/dialler/call/' + callId + '.json").then(function(r){return r.json()}).then(function(j){st.textContent=j.text;if(j.answered&&!iv){t0=j.answered;go()}if(j.ended){clearInterval(iv);iv=0;el.classList.remove("on");el.textContent=f(j.duration);dur.value=Math.floor(j.duration/60)+":"+String(j.duration%60).padStart(2,"0")}else setTimeout(poll,2000)}).catch(function(){setTimeout(poll,4000)})}poll();' : "") + "})();</script>";
+      function startOf(range) {
+        const t = now(), d = uk(t), mid = ukLocal(d.day + "T00:00");
+        if (range === "today") return mid;
+        if (range === "week") return ukLocal(O.weekOf(t) + "T00:00") > t ? ukLocal(O.weekOf(t) + "T00:00") - 7 * DAY : ukLocal(O.weekOf(t) + "T00:00");
+        if (range === "month") return ukLocal(d.day.slice(0, 8) + "01T00:00");
+        return 0;
+      }
+      async function statsPage(res, u) {
+        const q = u.searchParams, range = ["today", "week", "month", "all"].includes(q.get("range")) ? q.get("range") : "week", from = startOf(range), nm = await names(), t = now();
+        const agentF = String(q.get("agent") || "").toLowerCase();
+        const rows = await db.prepare("SELECT * FROM dial_calls WHERE started_at >= ? ORDER BY started_at DESC").all(from);
+        const done = rows.filter((r) => r.outcome), fu = await openFollowUps();
+        const agents = [...new Set(done.map((r) => r.agent).concat(fu.map((f) => f.agent)))].sort();
+        const costMin = +dc.costPerMin || 0;
+        const line = (label, list, em) => {
+          const spoke = list.filter((r) => OUT[r.outcome].spoke).length, wins = list.filter((r) => ["interested", "demo"].includes(r.outcome)).length, demos = list.filter((r) => r.outcome === "demo").length;
+          const talk = list.reduce((a, r) => a + (+r.duration || 0), 0), tw = list.filter((r) => r.mode === "twilio"), cost = tw.reduce((a, r) => a + Math.ceil((+r.duration || 0) / 60), 0) * costMin * 2;
+          const myFu = em ? fu.filter((f) => f.agent === em) : fu, late = myFu.filter((f) => Number(f.follow_up_at) <= t).length;
+          return "<tr><td><b>" + E(label) + "</b>" + (em ? "<small>" + E(em) + "</small>" : "") + '</td><td class="num">' + list.length + '</td><td class="num">' + spoke + "<small>" + (list.length ? Math.round(100 * spoke / list.length) : 0) + '%</small></td><td class="num">' + wins + '</td><td class="num">' + demos + '</td><td class="num">' + mmss(talk) + '</td><td class="num">' + (spoke ? mmss(list.filter((r) => OUT[r.outcome].spoke).reduce((a, r) => a + (+r.duration || 0), 0) / spoke) : "\u2013") + '</td><td class="num">' + myFu.length + (late ? '<small style="color:var(--bad)">' + late + " overdue</small>" : "") + '</td><td class="num">' + (tw.length ? "\xA3" + cost.toFixed(2) + (demos ? "<small>\xA3" + (cost / demos).toFixed(2) + " a demo</small>" : "") : "\u2013") + "</td></tr>";
+        };
+        const per = agents.map((a) => line(nm(a), done.filter((r) => r.agent === a), a));
+        const table = ui.table(["Agent", ">Dials", ">Spoke to", ">Interested", ">Demos", ">Talk time", ">Avg call", ">Follow-ups", ">Call cost"], per.concat(agents.length > 1 ? [line("Whole team", done)] : []), "No calls logged in this period.");
+        const chips = '<div class="adm-chips" style="margin:0 0 16px">' + [["today", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]].map(([k, l]) => '<a class="chip' + (k === range ? " on" : "") + '" href="/admin/dialler/stats?range=' + k + '">' + l + "</a>").join("") + '<a class="btn sm ghost" style="margin-left:auto" href="/admin/dialler/calls.csv?range=' + range + '">' + ui.icon("down") + "Download calls (CSV)</a></div>";
+        const all = await leads(), byId = new Map(all.map((l) => [l.id, l]));
+        const log2 = done.filter((r) => !agentF || r.agent === agentF).slice(0, 200).map((r) => {
+          const l = byId.get(Number(r.lead_id)) || {};
+          return "<tr><td>" + E(when(r.started_at)) + "</td><td>" + E(nm(r.agent)) + '</td><td><a href="/admin/dialler?lead=' + r.lead_id + '">' + E(l.name || "Host " + r.lead_id) + "</a><small>" + E(local(r.phone || l.phone)) + "</small></td><td>" + ui.pill(["interested", "demo"].includes(r.outcome) ? "good" : ["dnc", "not_interested", "wrong_number"].includes(r.outcome) ? "bad" : "muted", OUT[r.outcome].label) + '</td><td class="num">' + (r.duration ? mmss(r.duration) : "\u2013") + "<small>" + (r.mode === "twilio" ? "Twilio" : "Own phone") + '</small></td><td class="wrap">' + E(r.notes || "") + (r.follow_up_at ? "<small>Follow-up " + E(when(r.follow_up_at)) + "</small>" : "") + (r.recording ? "<small>Recorded</small>" : "") + "</td></tr>";
+        });
+        const agentChips = agents.length > 1 ? '<div class="adm-chips" style="margin:0 0 12px"><a class="chip' + (!agentF ? " on" : "") + '" href="/admin/dialler/stats?range=' + range + '">Everyone</a>' + agents.map((a) => '<a class="chip' + (a === agentF ? " on" : "") + '" href="/admin/dialler/stats?range=' + range + "&agent=" + encodeURIComponent(a) + '">' + E(nm(a)) + "</a>").join("") + "</div>" : "";
+        const overdue = fu.filter((f) => Number(f.follow_up_at) <= t);
+        const fuCard = overdue.length ? ui.card("Follow-ups due across the team", overdue.length + "", '<div class="adm-list">' + overdue.slice(0, 40).map((f) => {
+          const l = byId.get(Number(f.lead_id)) || {};
+          return "<div><span><b>" + E(l.name || "Host " + f.lead_id) + "</b><small>" + E(nm(f.agent)) + " \xB7 due " + E(when(f.follow_up_at)) + '</small></span><a class="btn sm" href="/admin/dialler?lead=' + f.lead_id + '">Open</a></div>';
+        }).join("") + "</div>") : "";
+        return page(res, {
+          title: "Dialler dashboard",
+          heading: "Calls by agent",
+          sub: "Every call logged in the dialler, by agent. \u201CSpoke to\u201D counts calls where someone answered (call back, interested, demo, not interested, do not call). Call cost is only for calls through Twilio, both legs, at \xA3" + costMin.toFixed(2) + " a minute each.",
+          body: CSS + tabs("stats") + chips + '<section class="a-card a-flush">' + table + "</section>" + (fuCard ? '<div style="margin-top:16px">' + fuCard + "</div>" : "") + '<div style="margin-top:16px">' + ui.card("Call log", done.length + " in this period", agentChips + '</section><section class="a-card a-flush">' + ui.table(["When", "Agent", "Host", "Result", ">Talk time", "Notes"], log2, "No calls yet.")) + "</div>"
+        });
+      }
+      async function csv(res, u) {
+        const range = ["today", "week", "month", "all"].includes(u.searchParams.get("range")) ? u.searchParams.get("range") : "all", nm = await names();
+        const rows = await db.prepare("SELECT * FROM dial_calls WHERE started_at >= ? AND outcome IS NOT NULL ORDER BY started_at").all(startOf(range)), byId = new Map((await leads()).map((l) => [l.id, l]));
+        const c = (v) => {
+          v = String(v == null ? "" : v);
+          if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+          return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+        };
+        const out = [["When (UK)", "Agent", "Agent email", "Host", "Phone", "Result", "Talk time (seconds)", "How", "Notes", "Follow-up (UK)"]].concat(rows.map((r) => [ukInput(+r.started_at).replace("T", " "), nm(r.agent), r.agent, (byId.get(Number(r.lead_id)) || {}).name || "", local(r.phone), OUT[r.outcome].label, r.duration || 0, r.mode, r.notes || "", r.follow_up_at ? ukInput(+r.follow_up_at).replace("T", " ") : ""]));
+        return send(res, 200, out.map((r) => r.map(c).join(",")).join("\r\n") + "\r\n", "text/csv; charset=utf-8", { "content-disposition": 'attachment; filename="calls-' + range + '.csv"', "cache-control": "no-store" });
+      }
+      async function settingsPage(res, note, err) {
+        const me = await email(), a = await agentInfo(me), all = await leads(), t = now();
+        const clear = all.filter((r) => tpsOk(r.d, t)).length, listed = all.filter((r) => r.d.tps && r.d.tps.state === "listed").length, stale = all.filter((r) => r.d.tps && r.d.tps.state === "clear" && !tpsOk(r.d, t)).length;
+        const mine = ui.card("You", "", '<form method="post" action="/admin/dialler/settings" class="adm-form">' + ui.field("name", a.name, "Your first name", { help: "Used in the call guide and on the dashboard." }) + ui.field("phone", a.phone ? local(a.phone) : "", "Your phone for Twilio calls", { ph: "07700 900123", help: twilioOn() ? "Twilio rings this phone first, then connects the host." : "Only used once Twilio is switched on. Until then you call from your own phone." }) + '<button class="btn primary sm">Save</button></form>');
+        const tps = ui.card("TPS and CTPS screening", clear + " clear \xB7 " + listed + " listed", '<p class="adm-help" style="margin:0 0 12px">Screen every number before it is called, and again every ' + TPS_DAYS + " days. Download the list, run it through a TPS/CTPS checker, then paste the results back here. Numbers on TPS or CTPS are never offered in the dialler. " + (stale ? "<b>" + stale + " screenings are older than " + TPS_DAYS + " days</b> and need checking again." : "") + '</p><p style="margin:0 0 12px"><a class="btn sm" href="/admin/dialler/numbers.csv">' + ui.icon("down") + 'Numbers to screen (CSV)</a></p><form method="post" action="/admin/dialler/tps/bulk" class="adm-form">' + ui.field("clear", "", "Numbers that came back clear", { area: true, ph: "One per line, any format" }) + ui.field("listed", "", "Numbers on TPS or CTPS", { area: true, ph: "One per line, any format" }) + '<button class="btn primary sm">Save the screening results</button></form>');
+        const tw = ui.card("Calling through Twilio", twilioOn() ? ui.pill("good", "On") : ui.pill("muted", "Off"), '<p class="adm-help" style="margin:0">' + (twilioOn() ? "Calls show " + E(local(dc.callerId)) + ". " + (dc.record ? "Calls are recorded and agents must say so." : "Calls are not recorded.") : "Off until TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and DIALLER_CALLER_ID (a UK number on the Twilio account) are set in the server settings. Until then agents call from their own phones and log the call here.") + "</p>");
+        return page(res, { title: "Dialler settings", heading: "Dialler settings", sub: "Your details, and the TPS and CTPS screening that every number needs before it is called.", note, err, body: CSS + tabs("settings") + '<div class="adm-cols"><div class="adm-stack">' + mine + tw + '</div><div class="adm-stack">' + tps + "</div></div>" });
+      }
+      async function twilioStart(call, agentPhone, to) {
+        const base = cfg.baseUrl, k = key(call), auth = "Basic " + Buffer.from(cfg.sms.sid + ":" + cfg.sms.token).toString("base64");
+        const body = new URLSearchParams({
+          To: agentPhone,
+          From: dc.callerId,
+          Url: base + "/webhooks/twilio-voice/bridge?call=" + call + "&k=" + k,
+          Timeout: "25",
+          StatusCallback: base + "/webhooks/twilio-voice/agent?call=" + call + "&k=" + k,
+          StatusCallbackEvent: "completed"
+        });
+        const r = await fx((cfg.sms.apiBase || "https://api.twilio.com") + "/2010-04-01/Accounts/" + cfg.sms.sid + "/Calls.json", { method: "POST", headers: { authorization: auth, "content-type": "application/x-www-form-urlencoded" }, body: body.toString() });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.message || "Twilio error " + r.status);
+        return j.sid;
+      }
+      const xml = (s) => String(s).replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]);
+      const twiml = (res, inner) => send(res, 200, '<?xml version="1.0" encoding="UTF-8"?><Response>' + inner + "</Response>", "text/xml; charset=utf-8", { "cache-control": "no-store" });
+      async function webhook(req, res, p, u) {
+        const id = u.searchParams.get("call"), k = String(u.searchParams.get("k") || ""), want = /^\d+$/.test(id || "") ? key(id) : "";
+        if (!want || k.length !== want.length || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(want))) return send(res, 404, "", "text/plain");
+        const f = await formBody(req), c = await db.prepare("SELECT * FROM dial_calls WHERE id = ?").get(+id);
+        if (!c) return twiml(res, "<Hangup/>");
+        const base = cfg.baseUrl + "/webhooks/twilio-voice/", qs = "?call=" + id + "&amp;k=" + k;
+        if (p.endsWith("/bridge")) {
+          await db.prepare("UPDATE dial_calls SET status = ? WHERE id = ?").run("connecting", +id);
+          return twiml(res, '<Say voice="Polly.Amy">Connecting you now.</Say><Dial callerId="' + xml(dc.callerId) + '" timeout="30" answerOnBridge="true" action="' + base + "done" + qs + '"' + (dc.record ? ' record="record-from-answer-dual"' : "") + '><Number statusCallbackEvent="answered" statusCallback="' + base + "answered" + qs + '">' + xml(c.phone) + "</Number></Dial>");
+        }
+        if (p.endsWith("/answered")) {
+          await db.prepare("UPDATE dial_calls SET answered_at = ?, status = ? WHERE id = ? AND answered_at IS NULL").run(now(), "live", +id);
+          return twiml(res, "");
+        }
+        if (p.endsWith("/done")) {
+          const dur = Math.max(0, parseInt(f.DialCallDuration, 10) || 0);
+          await db.prepare("UPDATE dial_calls SET ended_at = ?, duration = ?, status = ?, provider_id = ?, recording = ? WHERE id = ?").run(now(), dur, "ended:" + String(f.DialCallStatus || "").slice(0, 20), String(f.DialCallSid || "").slice(0, 64), f.RecordingUrl ? String(f.RecordingUrl).slice(0, 300) : null, +id);
+          return twiml(res, "<Hangup/>");
+        }
+        if (p.endsWith("/agent")) {
+          if (!/^ended/.test(c.status || "")) await db.prepare("UPDATE dial_calls SET ended_at = ?, status = ? WHERE id = ?").run(now(), "ended:" + String(f.CallStatus || "agent").slice(0, 20), +id);
+          return twiml(res, "");
+        }
+        return send(res, 404, "", "text/plain");
+      }
+      const backLead = (id) => "/admin/dialler?lead=" + (+id || "");
+      async function start(req, res, me, f, wantsJson) {
+        const r = await lead(f.lead), t = now(), out = (code, msg) => wantsJson ? json(res, { error: msg }, code) : dialPage(res, new URL("http://x" + backLead(f.lead)), "", msg);
+        if (!r || !r.phone) return out(404, "That host has no phone number.");
+        if (r.status === "Do not contact") return out(409, "This host asked not to be called.");
+        if (!tpsOk(r.d, t)) return out(409, "Screen this number against TPS and CTPS first.");
+        if (!dc.anyHour && !inHours(t)) return out(409, "Calls are allowed " + HOURS_TEXT + ".");
+        const lk = (await locks()).get(r.id);
+        if (lk && lk !== me) return out(409, "Someone else has this host open.");
+        const a = await agentInfo(me), tw = twilioOn() && !!a.phone;
+        const ins = await db.prepare("INSERT INTO dial_calls (lead_id, agent, mode, phone, status, started_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(r.id, me, tw ? "twilio" : "phone", r.phone, tw ? "ringing-agent" : "open", t, t);
+        const id = ins.lastInsertRowid;
+        await lock(r.id, me);
+        if (tw) {
+          try {
+            const sid = await twilioStart(id, a.phone, r.phone);
+            await db.prepare("UPDATE dial_calls SET provider_id = ? WHERE id = ?").run(sid, id);
+          } catch (e) {
+            log("dialler", "twilio", e.message);
+            await db.prepare("DELETE FROM dial_calls WHERE id = ?").run(id);
+            return out(502, "Twilio could not place the call: " + e.message);
+          }
+          return wantsJson ? json(res, { call: id }) : redirect(res, backLead(r.id) + "&call=" + id);
+        }
+        return wantsJson ? json(res, { call: id }) : redirect(res, backLead(r.id) + "&call=" + id);
+      }
+      async function save(req, res, me, f) {
+        const r = await lead(f.lead), t = now();
+        if (!r) return redirect(res, "/admin/dialler");
+        const o = OUT[f.outcome], back = backLead(r.id) + (f.call ? "&call=" + encodeURIComponent(f.call) : "");
+        const fail = (msg) => dialPage(res, new URL("http://x" + back), "", msg);
+        if (!o) return fail("Choose how the call went.");
+        const fu = f.follow_up ? ukLocal(f.follow_up) : null;
+        if (f.follow_up && !fu) return fail("That follow-up date is not valid.");
+        if (o.needsDate && !fu) return fail("Add a date and time to call them back.");
+        if (fu && fu < t - 6e4) return fail("The follow-up must be in the future.");
+        if (o.key === "dnc" && fu) return fail("Nobody who asked not to be called gets a follow-up.");
+        const S = require_sales();
+        const firstAt = +r.d["First contact"] || t;
+        const autoFu = !fu && ["interested", "demo"].includes(o.key) ? S.nextCadence(firstAt, t) : null;
+        const typed = secs(f.duration), notes = String(f.notes || "").trim().slice(0, 2e3);
+        let c = /^\d+$/.test(f.call || "") ? await db.prepare("SELECT * FROM dial_calls WHERE id = ? AND lead_id = ?").get(+f.call, r.id) : null;
+        if (c && c.agent !== me) c = null;
+        if (c && c.outcome) return redirect(res, f.go === "stop" ? "/admin/dialler/stats" : "/admin/dialler");
+        await db.prepare("UPDATE dial_calls SET follow_up_done = 1 WHERE lead_id = ? AND follow_up_done = 0").run(r.id);
+        const fuAt = fu || autoFu;
+        if (c) {
+          const dur = c.mode === "twilio" && /^ended/.test(c.status || "") ? +c.duration || 0 : typed != null ? typed : Math.round((t - Number(c.started_at)) / 1e3);
+          await db.prepare("UPDATE dial_calls SET outcome = ?, notes = ?, follow_up_at = ?, follow_up_done = 0, duration = ?, ended_at = COALESCE(ended_at, ?) WHERE id = ?").run(o.key, notes, fuAt, dur, t, c.id);
+        } else {
+          await db.prepare("INSERT INTO dial_calls (lead_id, agent, mode, phone, status, outcome, notes, follow_up_at, duration, started_at, ended_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(r.id, me, "phone", r.phone, "logged", o.key, notes, fuAt, typed || 0, t - (typed || 0) * 1e3, t, t);
+        }
+        r.d["Outreach status"] = o.status;
+        if (notes) r.d.Response = notes;
+        r.d["Date contacted"] = uk(t).day;
+        delete r.d.dial_skip;
+        await S.afterCall(db, r, o.key, me, t);
+        await saveLead(r);
+        await unlock(r.id);
+        return redirect(res, f.go === "stop" ? "/admin/dialler/stats?range=today" : "/admin/dialler");
+      }
+      return async function(req, res, p, m, u) {
+        if (p.startsWith("/webhooks/twilio-voice/") && m === "POST") return webhook(req, res, p, u);
+        if (p.startsWith("/webhooks/")) return false;
+        const me = await email();
+        if (m === "GET") {
+          if (p === "/admin/dialler") return dialPage(res, u);
+          if (p === "/admin/dialler/stats") return statsPage(res, u);
+          if (p === "/admin/dialler/calls.csv") return csv(res, u);
+          if (p === "/admin/dialler/settings") return settingsPage(res);
+          if (p === "/admin/dialler/numbers.csv") {
+            const t = now(), rows = (await leads()).filter((r) => r.phone && r.status !== "Do not contact" && !tpsOk(r.d, t));
+            return send(res, 200, "phone,host\r\n" + rows.map((r) => local(r.phone) + ',"' + String(r.name || "").replace(/"/g, '""').replace(/^([=+\-@])/, "'$1") + '"').join("\r\n") + "\r\n", "text/csv; charset=utf-8", { "content-disposition": 'attachment; filename="numbers-to-screen.csv"', "cache-control": "no-store" });
+          }
+          const cm = p.match(/^\/admin\/dialler\/call\/(\d+)\.json$/);
+          if (cm) {
+            const c = await db.prepare("SELECT * FROM dial_calls WHERE id = ? AND agent = ?").get(+cm[1], me);
+            if (!c) return json(res, { error: "Not found" }, 404);
+            const ended = /^ended/.test(c.status || ""), st = String(c.status || "");
+            const text = ended ? st === "ended:completed" ? "Call ended." : st === "ended:no-answer" || st === "ended:busy" ? "The host did not answer." : "Call ended (" + st.slice(6) + ")." : st === "live" ? "Connected." : st === "connecting" ? "Ringing the host\u2026" : "Ringing your phone\u2026";
+            return json(res, { status: st, text, answered: c.answered_at ? Number(c.answered_at) : null, ended, duration: +c.duration || 0 });
+          }
+          return false;
+        }
+        if (m !== "POST") return false;
+        const wantsJson = /application\/json/.test(String(req.headers.accept || ""));
+        const f = await formBody(req);
+        if (p === "/admin/dialler/start") return start(req, res, me, f, wantsJson);
+        if (p === "/admin/dialler/save") return save(req, res, me, f);
+        if (p === "/admin/dialler/skip") {
+          const r = await lead(f.lead);
+          if (r) {
+            r.d.dial_skip = uk(now()).day;
+            await saveLead(r);
+            await unlock(r.id);
+          }
+          return redirect(res, "/admin/dialler");
+        }
+        if (p === "/admin/dialler/tps") {
+          const r = await lead(f.lead);
+          if (r && ["clear", "listed"].includes(f.state)) {
+            r.d.tps = { state: f.state, at: now(), by: me };
+            await saveLead(r);
+            if (f.state === "listed") await unlock(r.id);
+          }
+          return redirect(res, f.state === "listed" ? "/admin/dialler" : backLead(f.lead));
+        }
+        if (p === "/admin/dialler/tps/bulk") {
+          const want = { clear: /* @__PURE__ */ new Set(), listed: /* @__PURE__ */ new Set() };
+          for (const k of ["clear", "listed"]) String(f[k] || "").split(/[\n,;]+/).map(e164).filter(Boolean).forEach((n2) => want[k].add(n2));
+          let n = 0;
+          const t = now();
+          for (const r of await leads()) {
+            const ph = e164(r.phone);
+            const st = want.listed.has(ph) ? "listed" : want.clear.has(ph) ? "clear" : null;
+            if (st) {
+              r.d.tps = { state: st, at: t, by: me };
+              await saveLead(r);
+              n++;
+            }
+          }
+          return settingsPage(res, "Saved screening results for " + n + " host" + (n === 1 ? "" : "s") + "." + (want.clear.size + want.listed.size > n ? " " + (want.clear.size + want.listed.size - n) + " numbers did not match anyone on the list." : ""));
+        }
+        if (p === "/admin/dialler/settings") {
+          const ph = String(f.phone || "").trim(), n = e164(ph);
+          if (ph && !n) return settingsPage(res, "", "That phone number does not look like a UK number.");
+          await db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)").run("dialler:agent:" + me, JSON.stringify({ name: String(f.name || "").trim().slice(0, 40), phone: n }));
+          return settingsPage(res, "Saved.");
+        }
+        return false;
+      };
+    };
+    Object.assign(module.exports, { inHours, ukLocal, ukInput, uk, e164, secs, OUTCOMES });
+  }
+});
+
+// server/sales.js
+var require_sales = __commonJS({
+  "server/sales.js"(exports, module) {
+    var D = require_dialler();
+    var STAGES = ["New", "Contacted", "Conversation", "Qualified", "Demo booked", "Demo done", "Proposal sent", "Payment link sent", "Won", "Lost"];
+    var ACTIVE = ["Conversation", "Qualified", "Demo booked", "Demo done", "Proposal sent", "Payment link sent"];
+    var FROM_OUTCOME = { no_answer: "Contacted", voicemail: "Contacted", callback: "Conversation", interested: "Qualified", demo: "Demo booked", not_interested: "Lost", wrong_number: "Lost", dnc: "Lost" };
+    var CADENCE = [2, 4, 7, 14, 21];
+    var STALL_DAYS = 5;
+    var PRICE = 197;
+    var DAY = 864e5;
+    var TALLIES = [["message", "Email or DM sent"], ["meeting", "Demo or meeting held"], ["collect", "Payment chased"], ["referral", "Referral asked"], ["partner", "Partner approached"], ["prospect", "Prospect researched"]];
+    var DEFAULT_TARGETS = { prospects: 50, calls: 100, messages: 30, conversations: 15, qualified: 5, meetings: 3, proposals: 2, followups: 30, deals: 1, invoices: 1, collect: 2, referrals: 3, cash: PRICE };
+    var DEFAULT_PLAN = { monthlyCash: 1970, workingDays: 22 };
+    var BENCH = { talk: 0.15, qualify: 1 / 3, close: 0.1 };
+    var ukDay = (ms) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+    var pounds = (p) => "\xA3" + (Math.round(+p || 0) / 100).toLocaleString("en-GB", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    var stageOf = (d) => STAGES.includes(d.Stage) ? d.Stage : null;
+    function forward(cur, next) {
+      if (!next) return cur;
+      if (next === "Lost") return cur === "Won" ? cur : "Lost";
+      if (!cur || cur === "Lost") return next;
+      return STAGES.indexOf(next) > STAGES.indexOf(cur) ? next : cur;
+    }
+    function nextCadence(first, t) {
+      for (const n of CADENCE) {
+        const at = D.ukLocal(ukDay(first + n * DAY) + "T10:00");
+        if (at > t) return at;
+      }
+      return null;
+    }
+    async function logEvent(db, e) {
+      const t = e.at || Date.now();
+      await db.prepare("INSERT OR IGNORE INTO sales_events (at, day, agent, lead_id, kind, stage, amount, ref, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(t, ukDay(t), e.agent || null, e.lead || null, e.kind, e.stage || null, Math.round(+e.amount || 0), e.ref || null, e.note ? String(e.note).slice(0, 300) : null);
+    }
+    async function afterCall(db, r, outcome, me, t) {
+      const cur = stageOf(r.d), nxt = forward(cur, FROM_OUTCOME[outcome]);
+      if (nxt && nxt !== cur) {
+        r.d.Stage = nxt;
+        r.d["Stage changed"] = t;
+        await logEvent(db, { at: t, agent: me, lead: r.id, kind: "stage", stage: nxt, amount: nxt === "Won" ? dealPence(r.d) : 0 });
+      }
+      if (!r.d["First contact"]) r.d["First contact"] = t;
+      r.d["Last contact"] = t;
+      return r;
+    }
+    var dealPence = (d) => Math.round((+d["Deal value"] || PRICE) * 100);
+    async function stripeEvent(db, ev, wsFor) {
+      const o = ev.data && ev.data.object || {}, t = ev.created ? ev.created * 1e3 : Date.now();
+      if (ev.type === "invoice.paid" && o.amount_paid > 0) {
+        const wid = o.customer ? await wsFor(o.customer) : null, first = o.billing_reason === "subscription_create";
+        await logEvent(db, { at: t, kind: "cash", amount: o.amount_paid, ref: "inv:" + o.id, note: (first ? "new customer" : "renewal") + (wid ? " " + wid : "") });
+        if (first && wid) await markWon(db, wid, o.amount_paid, t);
+      }
+      if (ev.type === "invoice.payment_failed") await logEvent(db, { at: t, kind: "failed", amount: o.amount_due || 0, ref: "fail:" + o.id, note: o.customer_email || o.customer || "" });
+      if (ev.type === "charge.refunded") await logEvent(db, { at: t, kind: "refund", amount: o.amount_refunded || 0, ref: "refund:" + o.id + ":" + (o.amount_refunded || 0) });
+      if (ev.type === "charge.dispute.closed" && o.status === "lost") await logEvent(db, { at: t, kind: "refund", amount: o.amount || 0, ref: "dispute:" + o.id, note: "chargeback lost" });
+    }
+    async function markWon(db, wid, amount, t) {
+      const u = await db.prepare("SELECT email FROM users WHERE workspace_id = ? ORDER BY created_at LIMIT 1").get(wid);
+      if (!u || !u.email) return;
+      const l = await db.prepare("SELECT id, data FROM leads WHERE lower(email) = lower(?) ORDER BY id DESC LIMIT 1").get(u.email);
+      if (!l) return;
+      let d = {};
+      try {
+        d = JSON.parse(l.data || "{}") || {};
+      } catch (_) {
+      }
+      if (d.Stage === "Won") return;
+      d.Stage = "Won";
+      d["Stage changed"] = t;
+      d.workspace = wid;
+      d["Last contact"] = d["Last contact"] || t;
+      await db.prepare("UPDATE leads SET data = ? WHERE id = ?").run(JSON.stringify(d), l.id);
+      await logEvent(db, { at: t, lead: l.id, kind: "stage", stage: "Won", amount, ref: "won:" + wid, note: "paid through Stripe" });
+      await db.prepare("UPDATE dial_calls SET follow_up_done = 1 WHERE lead_id = ? AND follow_up_done = 0").run(l.id);
+    }
+    module.exports = function({ db, cfg, E, ui, email, send, redirect, formBody, json, now }) {
+      now = now || (() => Date.now());
+      const page = async (res, o) => send(res, 200, ui.shell(Object.assign({ email: await email(), active: "sales" }, o)), "text/html; charset=utf-8", { "cache-control": "no-store" });
+      const kv = async (k, def) => {
+        const r = await db.prepare("SELECT v FROM kv WHERE k = ?").get(k);
+        try {
+          return Object.assign({}, def, r ? JSON.parse(r.v) : {});
+        } catch (_) {
+          return Object.assign({}, def);
+        }
+      };
+      const kvSet = (k, v) => db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)").run(k, JSON.stringify(v));
+      const month = (t) => ukDay(t).slice(0, 7);
+      const dayStart = (t) => D.ukLocal(ukDay(t) + "T00:00");
+      const monthStart = (t) => D.ukLocal(month(t) + "-01T00:00");
+      const when = (ms) => ms ? (/* @__PURE__ */ new Date(+ms)).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "\u2013";
+      const ago = (ms, t) => {
+        if (!ms) return "never";
+        const d = Math.floor((t - ms) / DAY);
+        return d <= 0 ? "today" : d === 1 ? "yesterday" : d + " days ago";
+      };
+      async function deals() {
+        const rows = await db.prepare(`SELECT id, name, phone, email, data, source, kind, created_at FROM leads WHERE data LIKE '%"Stage"%' ORDER BY id`).all();
+        const fu = await db.prepare("SELECT lead_id, agent, MIN(follow_up_at) AS at FROM dial_calls WHERE follow_up_at IS NOT NULL AND follow_up_done = 0 GROUP BY lead_id, agent").all();
+        const last = await db.prepare("SELECT lead_id, MAX(started_at) AS at FROM dial_calls WHERE mode <> 'note' GROUP BY lead_id").all();
+        const fuBy = /* @__PURE__ */ new Map(), lastBy = new Map(last.map((r) => [Number(r.lead_id), Number(r.at)]));
+        fu.forEach((r) => {
+          const k = Number(r.lead_id), v = fuBy.get(k);
+          if (!v || Number(r.at) < v.at) fuBy.set(k, { at: Number(r.at), agent: r.agent });
+        });
+        return rows.map((r) => {
+          let d = {};
+          try {
+            d = JSON.parse(r.data || "{}") || {};
+          } catch (_) {
+          }
+          const lc = Math.max(+d["Last contact"] || 0, lastBy.get(Number(r.id)) || 0) || null;
+          return Object.assign(r, { id: Number(r.id), d, stage: stageOf(d) || "New", last: lc, next: fuBy.get(Number(r.id)) || null });
+        });
+      }
+      function flags(x, t) {
+        const f = [];
+        if (!ACTIVE.includes(x.stage)) return f;
+        if (!x.next) f.push(["bad", "No next step"]);
+        else if (x.next.at < t) f.push(["bad", "Follow-up overdue"]);
+        if (x.last && t - x.last > STALL_DAYS * DAY) f.push(["bad", "Stalled " + Math.floor((t - x.last) / DAY) + " days"]);
+        if (x.stage === "Payment link sent" && t - (+x.d["Stage changed"] || t) > 2 * DAY) f.push(["bad", "Unpaid " + Math.floor((t - (+x.d["Stage changed"] || t)) / DAY) + " days"]);
+        return f;
+      }
+      async function score(t) {
+        const from = dayStart(t), to = from + DAY + 36e5, day = ukDay(t);
+        const calls = (await db.prepare("SELECT lead_id, outcome, started_at FROM dial_calls WHERE started_at >= ? AND started_at < ? AND outcome IS NOT NULL AND mode <> 'note'").all(from, to)).filter((c) => ukDay(Number(c.started_at)) === day);
+        const earlier = calls.length ? new Set((await db.prepare("SELECT DISTINCT lead_id FROM dial_calls WHERE started_at < ? AND outcome IS NOT NULL").all(from)).map((r) => Number(r.lead_id))) : /* @__PURE__ */ new Set();
+        const ev = await db.prepare("SELECT kind, stage, amount FROM sales_events WHERE day = ?").all(day);
+        const n = (k, s2) => ev.filter((e) => e.kind === k && (!s2 || e.stage === s2)).length, sum = (k) => ev.filter((e) => e.kind === k).reduce((a, e) => a + Number(e.amount), 0);
+        const spoke = calls.filter((c) => (D.OUTCOMES.find((o) => o[0] === c.outcome) || [])[3]).length;
+        const newLeads = Number((await db.prepare("SELECT COUNT(*) AS n FROM leads WHERE created_at >= ? AND created_at < ?").get(from, from + DAY)).n);
+        const s = {
+          prospects: newLeads + n("prospect"),
+          calls: calls.length,
+          messages: n("message"),
+          conversations: spoke,
+          qualified: n("stage", "Qualified"),
+          meetings: n("stage", "Demo done") + n("meeting"),
+          proposals: n("stage", "Proposal sent"),
+          followups: calls.filter((c) => earlier.has(Number(c.lead_id))).length,
+          deals: n("stage", "Won"),
+          invoices: n("stage", "Payment link sent"),
+          collect: n("collect"),
+          referrals: n("referral") + n("partner"),
+          cash: sum("cash") / 100,
+          refunds: sum("refund") / 100,
+          booked: ev.filter((e) => e.kind === "stage" && e.stage === "Won").reduce((a, e) => a + Number(e.amount), 0) / 100
+        };
+        const mev = await db.prepare("SELECT kind, stage, amount, note FROM sales_events WHERE at >= ?").all(monthStart(t));
+        const msum = (k) => mev.filter((e) => e.kind === k).reduce((a, e) => a + Number(e.amount), 0) / 100;
+        const wonN = mev.filter((e) => e.kind === "stage" && e.stage === "Won").length, newPaid = mev.filter((e) => e.kind === "cash" && /^new customer/.test(e.note || "")).length;
+        const pastDue = Number((await db.prepare("SELECT COUNT(*) AS n FROM workspaces WHERE billing_status = 'past_due'").get()).n);
+        const all = await deals(), linkOut = all.filter((x) => x.stage === "Payment link sent");
+        s.month = {
+          cash: msum("cash"),
+          refunds: msum("refund"),
+          failed: msum("failed"),
+          booked: mev.filter((e) => e.kind === "stage" && e.stage === "Won").reduce((a, e) => a + Number(e.amount), 0) / 100,
+          customers: Math.max(wonN, newPaid),
+          outstanding: linkOut.reduce((a, x) => a + (+x.d["Deal value"] || PRICE), 0) + pastDue * PRICE,
+          linkOut: linkOut.length,
+          pastDue
+        };
+        return s;
+      }
+      async function rates(t) {
+        const from = t - 14 * DAY, c = await db.prepare("SELECT outcome FROM dial_calls WHERE started_at >= ? AND outcome IS NOT NULL AND mode <> 'note'").all(from);
+        const ev = await db.prepare("SELECT stage FROM sales_events WHERE at >= ? AND kind = 'stage'").all(from);
+        const spoke = c.filter((x) => (D.OUTCOMES.find((o) => o[0] === x.outcome) || [])[3]).length, qual = ev.filter((e) => ["Qualified", "Demo booked"].includes(e.stage)).length, won = ev.filter((e) => e.stage === "Won").length;
+        const own = c.length >= 200 && spoke >= 20 && qual >= 5;
+        return own ? { talk: spoke / c.length, qualify: qual / spoke, close: Math.max(won, 0.5) / qual, own: true, dials: c.length } : Object.assign({ own: false, dials: c.length }, BENCH);
+      }
+      const BLOCKS = [
+        ["18:00\u201308:00", "Claude (night)", "Prep only: research new hosts, clean the list, order tomorrow's calls, draft follow-ups for approval, post the scoreboard.", "SOP 01"],
+        ["08:00\u201309:00", "Team", "Messages first: reply to DM leads, send approved follow-up emails, chase payment links. No calls before 9am.", "SOP 03, 06"],
+        ["09:00\u201311:00", "Team", "Outbound blitz 1 in the dialler. Follow-ups due come up first, then this week's list.", "SOP 02"],
+        ["11:00\u201312:30", "Team", "Demos and closing. Book the demo on the call; ask for the business at the end of every demo.", "SOP 04, 05"],
+        ["12:30\u201313:00", "Team", "Break.", ""],
+        ["13:00\u201315:00", "Team", "Outbound blitz 2: fresh hosts.", "SOP 02"],
+        ["15:00\u201316:30", "Team", "Demos and deal conversion: proposals, objections, payment links.", "SOP 04, 05"],
+        ["16:30\u201317:30", "Team", "Pipeline recovery: everything flagged below, stalled deals, unpaid links.", "SOP 03, 06"],
+        ["17:30\u201318:00", "Team", "Referrals and partners, then log the tallies so the 6pm scoreboard is right.", "SOP 07"]
+      ];
+      const LINES = [
+        ["prospects", "New prospects added"],
+        ["calls", "Outbound calls made"],
+        ["messages", "Emails and DMs sent"],
+        ["conversations", "Meaningful conversations"],
+        ["qualified", "Qualified opportunities"],
+        ["meetings", "Demos held"],
+        ["proposals", "Proposals sent"],
+        ["followups", "Follow-up calls"],
+        ["deals", "Deals closed"],
+        ["invoices", "Payment links sent"],
+        ["collect", "Unpaid links chased"],
+        ["referrals", "Referrals and partners asked"]
+      ];
+      const CSS = "<style>.x-app .sl-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}.x-app .sl-tabs a{text-decoration:none}.x-app .sl-bar{height:6px;border-radius:3px;background:var(--surface-2,#eef);overflow:hidden;margin-top:4px}.x-app .sl-bar i{display:block;height:100%;background:var(--primary)}.x-app .sl-bar i.ok{background:var(--good)}.x-app .sl-tally{display:flex;gap:8px;flex-wrap:wrap}.x-app .sl-script p{margin:0 0 10px;line-height:1.6}.x-app .sl-script h4{margin:16px 0 6px}.x-app .sl-flags{display:flex;gap:6px;flex-wrap:wrap}</style>";
+      const tabs = (cur) => '<div class="sl-tabs">' + [["today", "/admin/sales", "Today"], ["pipeline", "/admin/sales/pipeline", "Pipeline"], ["scripts", "/admin/sales/scripts", "Scripts"], ["settings", "/admin/sales/settings", "Targets and spend"], ["dialler", "/admin/dialler", "Open the dialler"]].map(([k, h, l]) => '<a class="btn sm' + (k === cur ? " primary" : "") + '" href="' + h + '">' + l + "</a>").join("") + "</div>";
+      async function todayPage(res, note, err) {
+        const t = now(), s = await score(t), tg = await kv("sales:targets", DEFAULT_TARGETS), plan = await kv("sales:plan", DEFAULT_PLAN), r = await rates(t), spend = await kv("sales:spend:" + month(t), { pounds: 0 });
+        const bar = (v, g) => {
+          const pc = g ? Math.min(100, Math.round(100 * v / g)) : 0;
+          return '<div class="sl-bar"><i class="' + (pc >= 100 ? "ok" : "") + '" style="width:' + pc + '%"></i></div>';
+        };
+        const done = LINES.filter(([k]) => s[k] >= (+tg[k] || 0)).length;
+        const rows = LINES.map(([k, l]) => "<tr><td>" + E(l) + bar(s[k], +tg[k]) + '</td><td class="num"><b>' + s[k] + '</b></td><td class="num">' + (+tg[k] || 0) + "</td><td>" + (s[k] >= (+tg[k] || 0) ? ui.pill("good", "Done") : ui.pill("muted", +tg[k] - s[k] + " to go")) + "</td></tr>");
+        const board = ui.card("Daily scoreboard", done + "/" + LINES.length + " targets hit", '</section><section class="a-card a-flush">' + ui.table(["Activity", ">Today", ">Target", ""], rows));
+        const cac = s.month.customers ? (+spend.pounds || 0) / s.month.customers : null;
+        const money = '<div class="adm-kpis">' + ui.kpi("Cash collected today", pounds(s.cash * 100), "", "Stripe and bank, target " + pounds((+tg.cash || 0) * 100), s.cash >= (+tg.cash || 0) && s.cash > 0) + ui.kpi("Cash this month", pounds(s.month.cash * 100), "", "of " + pounds(plan.monthlyCash * 100) + " target" + (s.month.refunds ? " \xB7 " + pounds(s.month.refunds * 100) + " refunded" : "")) + ui.kpi("Revenue booked this month", pounds(s.month.booked * 100), "", "deals won, a month each. Not cash until paid") + ui.kpi("Outstanding", pounds(s.month.outstanding * 100), "", s.month.linkOut + " payment links open \xB7 " + s.month.pastDue + " hosts past due") + ui.kpi("Cost per customer", cac == null ? "\u2013" : pounds(cac * 100), "", cac == null ? "no customers won yet this month" : cac > 50 ? "over the \xA350 cap: cut spend" : cac > 25 ? "under \xA350 cap, above \xA325 target" : "on target (\xA325 or under)") + "</div>";
+        const need = Math.ceil(plan.monthlyCash / PRICE), rest = Math.max(0, need - s.month.customers), perDay = need / plan.workingDays, overall = r.talk * r.qualify * r.close;
+        const dials = Math.ceil(perDay / overall);
+        const mathCard = ui.card("What the cash target needs", r.own ? "Our last 14 days" : "SOP benchmark until we have 200+ dials", '<p class="adm-help" style="margin:0 0 10px">' + pounds(plan.monthlyCash * 100) + " a month at \xA3" + PRICE + " is <b>" + need + " new hosts</b> (" + rest + " still to win this month), about " + perDay.toFixed(2) + ' a working day.</p><p class="adm-help" style="margin:0">At ' + Math.round(r.talk * 100) + "% of dials reaching someone, " + Math.round(r.qualify * 100) + "% of conversations qualifying and " + Math.round(r.close * 100) + "% of qualified hosts buying, that is about <b>" + dials + " dials a day</b> across the team, " + Math.ceil(dials * r.talk) + " conversations and " + Math.ceil(dials * r.talk * r.qualify) + " qualified hosts.</p>");
+        const all = await deals(), flagged = all.filter((x) => flags(x, t).length);
+        const flagCard = ui.card("Needs action today", flagged.length + "", flagged.length ? '<div class="adm-list">' + flagged.slice(0, 25).map((x) => "<div><span><b>" + E(x.name || "Host " + x.id) + "</b><small>" + E(x.stage) + " \xB7 last contact " + E(ago(x.last, t)) + '</small></span><span class="sl-flags">' + flags(x, t).map((f) => ui.pill(f[0], f[1])).join("") + '</span><a class="btn sm" href="/admin/sales/lead/' + x.id + '">Open</a></div>').join("") + "</div>" : '<div class="a-empty"><p>Nothing stalled, overdue or unpaid.</p></div>');
+        const tally = ui.card("Log what the dialler cannot see", "", '<form method="post" action="/admin/sales/tally" class="sl-tally">' + TALLIES.map(([k, l]) => '<button class="btn sm" name="kind" value="' + k + '">+1 ' + E(l) + "</button>").join("") + '</form><form method="post" action="/admin/sales/cash" class="adm-form" style="margin-top:14px"><div class="adm-two">' + ui.field("amount", "", "Cash received outside Stripe (\xA3)", { ph: "197", extra: ' inputmode="decimal"', help: "Only money that has landed in the bank. Stripe payments are added by themselves." }) + ui.field("note", "", "From", { ph: "Host name, bank reference" }) + '</div><button class="btn sm primary">Record cash</button></form>');
+        const sched = ui.card(
+          "Today's blocks (UK time)",
+          ["Sat", "Sun"].includes(new Date(t).toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "short" })) ? "Weekend: calls Sat 10am to 4pm only" : "Customer-facing 8am to 6pm",
+          '</section><section class="a-card a-flush">' + ui.table(["When", "Who", "What", "SOP"], BLOCKS.map((b) => "<tr><td><b>" + E(b[0]) + "</b></td><td>" + E(b[1]) + '</td><td class="wrap">' + E(b[2]) + "</td><td>" + E(b[3]) + "</td></tr>"))
+        );
+        return page(res, {
+          title: "Sales today",
+          heading: "Sales today",
+          sub: "Priority order: new customers, follow-ups, sales conversations, closing, cash collection, referrals, then admin. Unpaid links are never counted as cash.",
+          note,
+          err,
+          body: CSS + tabs("today") + money + '<div class="adm-cols"><div class="adm-stack">' + board + mathCard + '</div><div class="adm-stack">' + flagCard + tally + '</div></div><div style="margin-top:16px">' + sched + "</div>"
+        });
+      }
+      async function pipelinePage(res, u) {
+        const t = now(), q = u.searchParams, st = STAGES.includes(q.get("stage")) ? q.get("stage") : "", all = await deals();
+        const list = all.filter((x) => st ? x.stage === st : ACTIVE.includes(x.stage)).sort((a, b) => flags(b, t).length - flags(a, t).length || STAGES.indexOf(b.stage) - STAGES.indexOf(a.stage) || (a.next ? a.next.at : 9e15) - (b.next ? b.next.at : 9e15));
+        const count = (s) => all.filter((x) => x.stage === s).length;
+        const chips = '<div class="adm-chips" style="margin:0 0 16px"><a class="chip' + (!st ? " on" : "") + '" href="/admin/sales/pipeline">Open deals (' + all.filter((x) => ACTIVE.includes(x.stage)).length + ")</a>" + STAGES.filter((s) => s !== "New").map((s) => '<a class="chip' + (s === st ? " on" : "") + '" href="/admin/sales/pipeline?stage=' + encodeURIComponent(s) + '">' + E(s) + " (" + count(s) + ")</a>").join("") + "</div>";
+        const value = list.filter((x) => ACTIVE.includes(x.stage)).reduce((a, x) => a + (+x.d["Deal value"] || PRICE), 0);
+        const rows = list.slice(0, 300).map((x) => '<tr><td><a href="/admin/sales/lead/' + x.id + '"><b>' + E(x.name || "Host " + x.id) + "</b></a><small>" + E([x.d.Town, x.phone ? String(x.phone).replace(/^\+44/, "0") : ""].filter(Boolean).join(" \xB7 ")) + "</small></td><td>" + E(x.d["Decision maker"] || x.d["Contact name"] || "\u2013") + '</td><td class="wrap">' + E(x.d.Problem || x.d["Pitch angle"] || "\u2013") + '</td><td class="num">\xA3' + (+x.d["Deal value"] || PRICE) + "</td><td>" + ui.pill(x.stage === "Won" ? "good" : x.stage === "Lost" ? "muted" : "info", x.stage) + "</td><td>" + E(ago(x.last, t)) + "</td><td>" + (x.next ? E(when(x.next.at)) : "\u2013") + '</td><td><span class="sl-flags">' + flags(x, t).map((f) => ui.pill(f[0], f[1])).join("") + "</span></td></tr>");
+        return page(res, {
+          title: "Pipeline",
+          heading: "Sales pipeline",
+          sub: "Every deal has a stage and a next step. A follow-up is added by itself on day 2, 4, 7, 14 and 21 after first contact when nobody set one. Deals with no contact for " + STALL_DAYS + " days are flagged as stalled.",
+          body: CSS + tabs("pipeline") + chips + '<div class="adm-kpis">' + ui.kpi("Open deals", all.filter((x) => ACTIVE.includes(x.stage)).length) + ui.kpi("Open deal value", "\xA3" + value.toLocaleString("en-GB"), "", "a month, if all close") + ui.kpi("Need action", all.filter((x) => flags(x, t).length).length, "", "stalled, overdue, no next step or unpaid") + '</div><section class="a-card a-flush">' + ui.table(["Host", "Decision maker", "Problem", ">Deal / month", "Stage", "Last contact", "Next follow-up", "Flags"], rows, "No deals in this stage. Deals appear here once a host has been spoken to in the dialler.") + "</section>"
+        });
+      }
+      async function leadPage(res, id, note, err) {
+        const t = now(), r = await db.prepare("SELECT id, name, phone, email, data, created_at FROM leads WHERE id = ?").get(+id);
+        if (!r) return false;
+        let d = {};
+        try {
+          d = JSON.parse(r.data || "{}") || {};
+        } catch (_) {
+        }
+        const x = (await deals()).find((y) => y.id === Number(r.id)) || { stage: stageOf(d) || "New", next: null, last: null, d };
+        const ev = await db.prepare("SELECT * FROM sales_events WHERE lead_id = ? ORDER BY at DESC LIMIT 30").all(r.id);
+        const calls = await db.prepare("SELECT * FROM dial_calls WHERE lead_id = ? ORDER BY started_at DESC LIMIT 30").all(r.id);
+        const first = +d["First contact"] || (calls.length ? Number(calls[calls.length - 1].started_at) : t), cad = nextCadence(first, t);
+        const def = x.next ? D.ukInput(x.next.at) : cad ? D.ukInput(cad) : "";
+        const form = ui.card("Deal details", ui.pill("info", x.stage), '<form method="post" action="/admin/sales/lead/' + r.id + '" class="adm-form"><div class="adm-two">' + ui.field("stage", x.stage, "Sales stage", { options: STAGES.map((s) => [s, s]) }) + ui.field("value", d["Deal value"] || PRICE, "Deal value (\xA3 a month)", { extra: ' inputmode="decimal"', help: "\xA3197 a month, or \xA31,970 a year paid up front." }) + '</div><div class="adm-two">' + ui.field("dm", d["Decision maker"] || d["Contact name"] || "", "Decision maker", { ph: "Name and role" }) + ui.field("contact", d["Best contact"] || "", "Best way to reach them", { ph: "Mobile, email, Instagram\u2026" }) + "</div>" + ui.field("problem", d.Problem || "", "Problem identified", { area: true, ph: "What it costs them today: OTA fees, empty weeks, no repeat guests, not found on Google or ChatGPT\u2026" }) + '<div class="adm-two">' + ui.field("follow_up", def, "Next follow-up (UK time)", { type: "datetime-local", help: cad ? "Next step on the cadence: " + E(when(cad)) + "." : "Past day 21 of the cadence: decide, or mark Lost." }) + ui.field("note", "", "Note", { ph: "What happened, what was agreed" }) + '</div><div class="adm-inline"><button class="btn primary">Save</button><a class="btn ghost" href="/admin/dialler?lead=' + r.id + '">Call in the dialler</a></div></form>');
+        const hist = ui.card("History", "", '<div class="adm-list">' + ev.map((e) => "<div><span><b>" + E(e.kind === "stage" ? "Stage: " + e.stage : e.kind) + "</b><small>" + E(when(e.at)) + (e.agent ? " \xB7 " + E(e.agent) : "") + (e.note ? " \xB7 " + E(e.note) : "") + "</small></span></div>").join("") + calls.map((c) => "<div><span><b>" + E(c.mode === "note" ? "Note" : (D.OUTCOMES.find((o) => o[0] === c.outcome) || [])[1] || "Call") + "</b><small>" + E(when(c.started_at)) + " \xB7 " + E(c.agent) + (c.notes ? " \xB7 " + E(String(c.notes).slice(0, 160)) : "") + "</small></span></div>").join("") + "</div>");
+        return page(res, {
+          title: r.name || "Deal",
+          heading: r.name || "Host " + r.id,
+          sub: [d.Town, r.phone ? String(r.phone).replace(/^\+44/, "0") : "", r.email].filter(Boolean).join(" \xB7 "),
+          note,
+          err,
+          body: CSS + tabs("pipeline") + '<div class="adm-cols"><div class="adm-stack">' + form + '</div><div class="adm-stack">' + hist + "</div></div>"
+        });
+      }
+      async function saveLead(res, id, me, f) {
+        const t = now(), r = await db.prepare("SELECT id, data FROM leads WHERE id = ?").get(+id);
+        if (!r) return false;
+        let d = {};
+        try {
+          d = JSON.parse(r.data || "{}") || {};
+        } catch (_) {
+        }
+        const stage = STAGES.includes(f.stage) ? f.stage : stageOf(d) || "New", val = parseFloat(String(f.value || "").replace(/[£,\s]/g, ""));
+        const fu = f.follow_up ? D.ukLocal(f.follow_up) : null;
+        if (f.follow_up && !fu) return leadPage(res, id, "", "That follow-up date is not valid.");
+        if (ACTIVE.includes(stage) && !fu) return leadPage(res, id, "", "Every open deal needs a next follow-up date.");
+        if (!isNaN(val) && val > 0) d["Deal value"] = Math.round(val * 100) / 100;
+        d["Decision maker"] = String(f.dm || "").trim().slice(0, 120);
+        d["Best contact"] = String(f.contact || "").trim().slice(0, 120);
+        d.Problem = String(f.problem || "").trim().slice(0, 1e3);
+        const was = stageOf(d) || "New";
+        if (stage !== was) {
+          d.Stage = stage;
+          d["Stage changed"] = t;
+          await logEvent(db, { at: t, agent: me, lead: r.id, kind: "stage", stage, amount: stage === "Won" ? dealPence(d) : 0, note: f.note });
+        } else if (!d.Stage) d.Stage = stage;
+        if (stage === "Lost" || stage === "Won") d["Outreach status"] = stage === "Lost" ? d["Outreach status"] === "Do not contact" ? "Do not contact" : "Spoke, not interested" : d["Outreach status"];
+        await db.prepare("UPDATE leads SET data = ? WHERE id = ?").run(JSON.stringify(d), r.id);
+        const open = await db.prepare("SELECT id, follow_up_at FROM dial_calls WHERE lead_id = ? AND follow_up_done = 0 AND follow_up_at IS NOT NULL").all(r.id);
+        const same = fu && open.length === 1 && Number(open[0].follow_up_at) === fu;
+        if (!same || f.note) {
+          await db.prepare("UPDATE dial_calls SET follow_up_done = 1 WHERE lead_id = ? AND follow_up_done = 0").run(r.id);
+          if (fu && !["Won", "Lost"].includes(stage) || f.note) await db.prepare("INSERT INTO dial_calls (lead_id, agent, mode, status, notes, follow_up_at, follow_up_done, started_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(r.id, me, "note", "note", String(f.note || "").trim().slice(0, 2e3) || null, ["Won", "Lost"].includes(stage) ? null : fu, 0, t, t);
+        }
+        return redirect(res, "/admin/sales/lead/" + r.id + "?saved=1");
+      }
+      async function settingsPage(res, note, err) {
+        const t = now(), tg = await kv("sales:targets", DEFAULT_TARGETS), plan = await kv("sales:plan", DEFAULT_PLAN), spend = await kv("sales:spend:" + month(t), { pounds: 0, note: "" });
+        const lab = Object.fromEntries(LINES.concat([["cash", "Cash collected (\xA3)"]]));
+        const f = ui.card("Daily targets (whole team)", "Adjust after two weeks of real numbers", '<form method="post" action="/admin/sales/settings" class="adm-form"><div class="adm-two">' + Object.keys(DEFAULT_TARGETS).map((k) => ui.field("t_" + k, tg[k], lab[k] || k, { extra: ' inputmode="numeric"' })).join("") + '</div><div class="adm-two">' + ui.field("monthlyCash", plan.monthlyCash, "Monthly cash target (\xA3)", { extra: ' inputmode="numeric"' }) + ui.field("workingDays", plan.workingDays, "Working days a month", { extra: ' inputmode="numeric"' }) + '</div><div class="adm-two">' + ui.field("spend", spend.pounds, "Sales spend this month (\xA3)", { extra: ' inputmode="decimal"', help: "Everything spent to win customers this month: TPS checks, ads, ManyChat, call costs. Used for cost per customer (cap \xA350, target \xA325)." }) + ui.field("spendNote", spend.note, "What the spend was") + '</div><button class="btn primary sm">Save</button></form>');
+        return page(res, { title: "Sales targets", heading: "Targets and spend", note, err, body: CSS + tabs("settings") + f });
+      }
+      function scriptsPage(res) {
+        const S = (h, ps) => "<h4>" + E(h) + "</h4>" + ps.map((p) => "<p>" + p + "</p>").join("");
+        const body = '<div class="sl-script">' + S("Cold call (SOP 02). Lead with their problem, not our features", [
+          "\u201CHi, is that [name]? It's [your name] from Booking Booster. I'll keep this brief.\u201D",
+          "\u201CWe work with UK holiday let owners who want more of their bookings direct, so they stop handing 15 to 20% to Airbnb and Booking.com.\u201D",
+          "\u201CI noticed [observation: no website of your own / your site has no instant booking / you don't show up when I ask ChatGPT for stays in [town]]. Is getting more direct bookings something you're looking at?\u201D",
+          "\u201CIf it is, can I ask you a couple of quick questions and see whether we could help?\u201D Then book a 15-minute demo while you're on the call."
+        ]) + S("Voicemail (20 seconds)", ["\u201CHi [name], it's [your name] from Booking Booster, on [your number]. I was looking at [property] and had an idea for winning more bookings direct without the Airbnb fees. I'll drop you a short note too. Thanks.\u201D Then log <b>Left voicemail</b>; the follow-up comes up by itself."]) + S("Follow-up message (SOP 03). Always give a reason to reply, never \u201Cjust checking in\u201D", [
+          "\u201CHi [name], following up on our chat about [their problem, e.g. the fees on your summer bookings]. I worked out roughly what direct bookings could save you on [property]: [figure]. Worth 15 minutes to show you? Would [day] at [time] work?\u201D",
+          "Cadence: day 2, 4, 7 (send something useful: a free guide or their AI search check), 14, then a last check-in on day 21. Stop straight away if they say no or opt out."
+        ]) + S("Discovery questions (SOP 04). Listen more than you speak", [
+          "How do guests book with you today, and how many come direct?",
+          "What do Airbnb and Booking.com fees cost you a year, roughly?",
+          "What's working well? What isn't: empty weeks, repeat guests, reviews?",
+          "Have you tried your own website before? What happened?",
+          "If nothing changes, what does next year look like?",
+          "What would a good result look like for you in six months?",
+          "How soon do you want that in place?",
+          "Is anyone else involved in the decision (partner, co-owner)?",
+          "Is there anything that would stop you going ahead?"
+        ]) + S("Close (SOP 05). Make the decision clear, no pressure", [
+          "Recap: \u201CSo you're paying about [fees] a year to the platforms, and you'd like [outcome].\u201D",
+          "\u201CBased on that, the right fit is Booking Booster: your own booking site on your own domain, instant booking with card payment straight to you, SEO and AI search setup, guest emails and repeat-guest marketing, all in one.\u201D",
+          "\u201CIt's \xA3197 a month including VAT, no setup fee and no contract. Or \xA31,970 for the year, which is two months free. One extra direct booking a month usually covers it.\u201D",
+          "\u201CWould you like to go ahead?\u201D If yes, send the link while you're still on the call: <b>booking-booster.co.uk/start</b>, then set the deal to <b>Payment link sent</b>."
+        ]) + S("Payment and onboarding (SOP 06)", ["Stay on the line while they sign up if you can. Payment shows up on the scoreboard by itself and the deal moves to Won.", "Not paid within 2 days: the deal is flagged <b>Unpaid</b>. Call first, then a short message with the link again. Log <b>+1 Payment chased</b>.", "Never count a promised payment as cash. Only money in Stripe or the bank counts."]) + S("Referrals and partners (SOP 07)", [
+          "To a happy host: \u201CReally glad it's working for you. Do you know one or two other owners who'd like more direct bookings? An introduction would mean a lot.\u201D Their referral link is in their console under Partners.",
+          "Partners to approach: cleaning and changeover companies, holiday let accountants, interior stagers, local tourism groups. Offer: they earn commission through our partner programme for every host who joins."
+        ]) + S("Rules", ["Calls only to TPS-screened numbers, Monday to Friday 9am to 8pm and Saturday 10am to 4pm. Never withhold your number.", "Sole traders: phone only, no cold email. Anyone who says stop is marked Do not call again, and that is final.", "No ending a call without agreeing the next step, and no promises we can't keep (no guaranteed bookings)."]) + "</div>";
+        return page(res, { title: "Sales scripts", heading: "Sales scripts", sub: "For Booking Booster, written for UK holiday let hosts.", body: CSS + tabs("scripts") + ui.card("Scripts", "", body) });
+      }
+      async function nextSteps(t) {
+        t = t || now();
+        let n = 0;
+        const admins = cfg.admins || [];
+        for (const x of await deals()) {
+          if (!ACTIVE.includes(x.stage) || x.next) continue;
+          const lastCall = await db.prepare("SELECT agent, started_at FROM dial_calls WHERE lead_id = ? ORDER BY started_at DESC LIMIT 1").get(x.id);
+          const first = +x.d["First contact"] || (lastCall ? Number(lastCall.started_at) : x.last || t);
+          const at = nextCadence(first, t) || t + DAY;
+          const agent = lastCall && lastCall.agent || admins[0];
+          if (!agent) continue;
+          await db.prepare("INSERT INTO dial_calls (lead_id, agent, mode, status, notes, follow_up_at, follow_up_done, started_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(x.id, agent, "note", "auto", "Next step on the follow-up cadence", at, 0, t, t);
+          n++;
+        }
+        return n;
+      }
+      async function route(req, res, p, m, u) {
+        const me = await email();
+        if (m === "GET") {
+          if (p === "/admin/sales") return todayPage(res);
+          if (p === "/admin/sales/pipeline") return pipelinePage(res, u);
+          if (p === "/admin/sales/scripts") return scriptsPage(res);
+          if (p === "/admin/sales/settings") return settingsPage(res);
+          if (p === "/admin/sales/today.json") return json(res, Object.assign(await score(now()), { day: ukDay(now()), targets: await kv("sales:targets", DEFAULT_TARGETS) }));
+          const lm2 = p.match(/^\/admin\/sales\/lead\/(\d+)$/);
+          if (lm2) return leadPage(res, lm2[1], u.searchParams.get("saved") ? "Saved." : "");
+          return false;
+        }
+        if (m !== "POST") return false;
+        const f = await formBody(req);
+        if (p === "/admin/sales/tally") {
+          const k = TALLIES.find((x) => x[0] === f.kind);
+          if (k) await logEvent(db, { agent: me, kind: k[0], at: now() });
+          return todayPage(res, k ? "Logged: " + k[1] + "." : "");
+        }
+        if (p === "/admin/sales/cash") {
+          const v = parseFloat(String(f.amount || "").replace(/[£,\s]/g, ""));
+          if (isNaN(v) || v <= 0 || v > 1e5) return todayPage(res, "", "Enter the amount received in pounds.");
+          await logEvent(db, { agent: me, kind: "cash", amount: Math.round(v * 100), note: "manual: " + String(f.note || "").trim(), at: now() });
+          return todayPage(res, "Recorded " + pounds(v * 100) + " cash received.");
+        }
+        if (p === "/admin/sales/settings") {
+          const tg = {};
+          for (const k of Object.keys(DEFAULT_TARGETS)) {
+            const v = parseFloat(f["t_" + k]);
+            tg[k] = isNaN(v) || v < 0 ? DEFAULT_TARGETS[k] : v;
+          }
+          const plan = { monthlyCash: Math.max(PRICE, parseFloat(f.monthlyCash) || DEFAULT_PLAN.monthlyCash), workingDays: Math.min(31, Math.max(1, parseInt(f.workingDays, 10) || DEFAULT_PLAN.workingDays)) };
+          const sp = parseFloat(String(f.spend || "").replace(/[£,\s]/g, ""));
+          await kvSet("sales:targets", tg);
+          await kvSet("sales:plan", plan);
+          await kvSet("sales:spend:" + month(now()), { pounds: isNaN(sp) || sp < 0 ? 0 : sp, note: String(f.spendNote || "").slice(0, 200) });
+          return settingsPage(res, "Saved.");
+        }
+        const lm = p.match(/^\/admin\/sales\/lead\/(\d+)$/);
+        if (lm) return saveLead(res, lm[1], me, f);
+        return false;
+      }
+      return { route, score, nextSteps, deals };
+    };
+    Object.assign(module.exports, { STAGES, ACTIVE, CADENCE, FROM_OUTCOME, forward, nextCadence, logEvent, afterCall, stripeEvent });
+  }
+});
+
 // server/lead-import.js
 var require_lead_import = __commonJS({
   "server/lead-import.js"(exports, module) {
@@ -27578,438 +28424,6 @@ var require_lead_import = __commonJS({
       }
       return out;
     };
-  }
-});
-
-// server/dialler.js
-var require_dialler = __commonJS({
-  "server/dialler.js"(exports, module) {
-    var crypto = __require("node:crypto");
-    var O = require_outreach_admin();
-    var OUTCOMES = [
-      ["no_answer", "No answer", "Called, no answer", false],
-      ["voicemail", "Left voicemail", "Left a message", false],
-      ["callback", "Call back later", "Call back later", true, true],
-      ["interested", "Interested", "Spoke, interested", true],
-      ["demo", "Demo booked", "Demo booked", true],
-      ["not_interested", "Not interested", "Spoke, not interested", true],
-      ["wrong_number", "Wrong number", "Wrong number", false],
-      ["dnc", "Do not call again", "Do not contact", true]
-    ];
-    var OUT = Object.fromEntries(OUTCOMES.map((o) => [o[0], { key: o[0], label: o[1], status: o[2], spoke: o[3], needsDate: !!o[4] }]));
-    var CALLABLE = ["Not contacted", "Called, no answer", "Left a message"];
-    var MAX_TRIES = 4;
-    var RETRY_GAP = 20 * 36e5;
-    var TPS_DAYS = 28;
-    var LOCK_MS = 15 * 6e4;
-    var DAY = 864e5;
-    function uk(ms) {
-      const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-      return { dow: p.weekday, day: p.year + "-" + p.month + "-" + p.day, h: +p.hour % 24, min: +p.minute };
-    }
-    function ukLocal(s) {
-      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(s || ""))) return null;
-      const t = Date.parse(s + ":00Z");
-      if (isNaN(t)) return null;
-      const off = (x) => Date.parse(new Date(x).toLocaleString("sv-SE", { timeZone: "Europe/London" }).replace(" ", "T") + "Z") - x;
-      return t - off(t - off(t));
-    }
-    var ukInput = (ms) => new Date(ms).toLocaleString("sv-SE", { timeZone: "Europe/London" }).replace(" ", "T").slice(0, 16);
-    function inHours(ms) {
-      const t = uk(ms), m = t.h * 60 + t.min;
-      if (t.dow === "Sun") return false;
-      if (t.dow === "Sat") return m >= 600 && m < 960;
-      return m >= 540 && m < 1200;
-    }
-    var HOURS_TEXT = "Monday to Friday 9am to 8pm and Saturday 10am to 4pm, UK time";
-    function e164(v) {
-      let d = String(v || "").replace(/[^\d+]/g, "");
-      if (d.startsWith("+")) return /^\+\d{9,15}$/.test(d) ? d : "";
-      if (d.startsWith("0044")) d = d.slice(4);
-      else if (d.startsWith("44")) d = d.slice(2);
-      else if (d.startsWith("0")) d = d.slice(1);
-      else return "";
-      return /^\d{9,10}$/.test(d) ? "+44" + d : "";
-    }
-    var local = (v) => String(v || "").replace(/^\+44/, "0");
-    var mmss = (s) => {
-      s = Math.max(0, Math.round(+s || 0));
-      const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
-      return (h ? h + "h " + String(m).padStart(2, "0") + "m" : m + "m ") + (h ? "" : String(s % 60).padStart(2, "0") + "s");
-    };
-    var secs = (v) => {
-      const s = String(v || "").trim();
-      let m;
-      if (m = s.match(/^(\d{1,3}):(\d{1,2})$/)) return +m[1] * 60 + +m[2];
-      if (/^\d{1,5}$/.test(s)) return +s;
-      return null;
-    };
-    var tpsOk = (d, now) => !!(d.tps && d.tps.state === "clear" && now - d.tps.at < TPS_DAYS * DAY);
-    module.exports = function({ db, cfg, E, ui, email, send, redirect, formBody, json, log, now, fetch: fx }) {
-      now = now || (() => Date.now());
-      fx = fx || ((...a) => fetch(...a));
-      log = log || (() => {
-      });
-      const dc = cfg.dialler || {};
-      const twilioOn = () => !!(cfg.sms && cfg.sms.sid && cfg.sms.token && dc.callerId);
-      const key = (id) => crypto.createHmac("sha256", cfg.secret).update("dial:" + id).digest("hex").slice(0, 32);
-      const page = async (res, o) => send(res, 200, ui.shell(Object.assign({ email: await email(), active: "dialler" }, o)), "text/html; charset=utf-8", { "cache-control": "no-store" });
-      async function leads() {
-        const rows = await db.prepare("SELECT id, name, phone, email, data, source FROM leads WHERE kind = 'import' OR (source = 'manychat' AND phone IS NOT NULL AND phone <> '') ORDER BY id").all();
-        return rows.map((r) => {
-          let d = {};
-          try {
-            d = JSON.parse(r.data || "{}") || {};
-          } catch (_) {
-          }
-          if (r.source === "manychat") {
-            d.Town = d.Town || d.town || "";
-            d["Pitch angle"] = d["Pitch angle"] || "they messaged us on " + (d.channel === "facebook" || d.channel === "messenger" ? "Facebook" : "Instagram") + (d.topic === "book-call" ? " and asked for a call" : d.guide ? " for the free " + d.guide + " guide" : "");
-          }
-          return Object.assign(r, { d, inbound: r.source === "manychat", status: O.STATUSES.includes(d["Outreach status"]) ? d["Outreach status"] : "Not contacted" });
-        });
-      }
-      async function lead(id) {
-        return (await leads()).find((x) => x.id === +id);
-      }
-      const saveLead = (r) => db.prepare("UPDATE leads SET data = ? WHERE id = ? AND (kind = 'import' OR source = 'manychat')").run(JSON.stringify(r.d), r.id);
-      async function agentInfo(em) {
-        const r = await db.prepare("SELECT v FROM kv WHERE k = ?").get("dialler:agent:" + em);
-        let o = {};
-        try {
-          o = JSON.parse(r ? r.v : "{}") || {};
-        } catch (_) {
-        }
-        return { email: em, name: o.name || nameOf(em), phone: o.phone || "" };
-      }
-      const nameOf = (em) => {
-        const n = String(em || "").split("@")[0].replace(/[._\d-]+/g, " ").trim().split(" ")[0] || em;
-        return n.charAt(0).toUpperCase() + n.slice(1);
-      };
-      async function names() {
-        const rows = await db.prepare("SELECT k, v FROM kv WHERE k LIKE 'dialler:agent:%'").all();
-        const o = {};
-        rows.forEach((r) => {
-          try {
-            o[r.k.slice(14)] = JSON.parse(r.v).name;
-          } catch (_) {
-          }
-        });
-        return (em) => o[em] || nameOf(em);
-      }
-      async function callStats() {
-        const rows = await db.prepare("SELECT lead_id, COUNT(*) AS n, MAX(started_at) AS last FROM dial_calls GROUP BY lead_id").all();
-        return new Map(rows.map((r) => [Number(r.lead_id), { n: Number(r.n), last: Number(r.last) }]));
-      }
-      const openFollowUps = () => db.prepare("SELECT * FROM dial_calls WHERE follow_up_at IS NOT NULL AND follow_up_done = 0 ORDER BY follow_up_at").all();
-      async function locks() {
-        const rows = await db.prepare("SELECT lead_id, agent, until FROM dial_locks WHERE until > ?").all(now());
-        return new Map(rows.map((r) => [Number(r.lead_id), r.agent]));
-      }
-      const lock = (id, me) => db.prepare("INSERT OR REPLACE INTO dial_locks (lead_id, agent, until) VALUES (?, ?, ?)").run(id, me, now() + LOCK_MS);
-      const unlock = (id) => db.prepare("DELETE FROM dial_locks WHERE lead_id = ?").run(id);
-      async function next(me) {
-        const t = now(), all = await leads(), st = await callStats(), lk = await locks(), fu = await openFollowUps(), today = uk(t).day, wk = O.weekOf(t);
-        const pending = new Set(fu.map((f) => Number(f.lead_id)));
-        const free = (r) => !lk.has(r.id) || lk.get(r.id) === me;
-        const mine = fu.filter((f) => f.agent === me && Number(f.follow_up_at) <= t).map((f) => all.find((r) => r.id === Number(f.lead_id))).filter((r) => r && r.status !== "Do not contact" && free(r));
-        if (mine.length) return { lead: mine[0], why: "Follow-up due" };
-        const ok = (r) => r.phone && CALLABLE.includes(r.status) && !pending.has(r.id) && free(r) && r.d.dial_skip !== today && !(r.d.tps && r.d.tps.state === "listed") && (!st.get(r.id) || st.get(r.id).n < MAX_TRIES && t - st.get(r.id).last > RETRY_GAP);
-        const rank = (r) => r.inbound ? -1 : (r.d.week === wk ? 0 : 2) + (tpsOk(r.d, t) ? 0 : 4);
-        const PRI = { A: 0, B: 1, C: 2 };
-        const pool = all.filter(ok).sort((a, b) => rank(a) - rank(b) || (PRI[a.d.Priority] ?? 9) - (PRI[b.d.Priority] ?? 9) || (+a.d.import_row || 0) - (+b.d.import_row || 0) || a.id - b.id);
-        return pool.length ? { lead: pool[0], why: pool[0].inbound ? "Messaged us in a DM" : pool[0].d.week === wk ? "This week's list" : "From the full list" } : null;
-      }
-      const CSS = "<style>.x-app .dl-grid{display:grid;gap:16px;align-items:start}@container xapp (min-width:1000px){.x-app .dl-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}.x-app .dl-num{font:600 26px var(--mono);letter-spacing:.01em;margin:6px 0 2px}.x-app .dl-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 0}.x-app .dl-call{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:16px 0 4px}.x-app .dl-call .btn.big{font-size:16px;padding:12px 22px}.x-app .dl-timer{font:600 20px var(--mono);min-width:80px}.x-app .dl-timer.on{color:var(--good)}.x-app .dl-outs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.x-app .dl-outs label{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;font-weight:600;font-size:14px}.x-app .dl-outs input{accent-color:var(--primary)}.x-app .dl-outs label:has(input:checked){border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}.x-app .dl-hist{display:grid;gap:0}.x-app .dl-hist>div{padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}.x-app .dl-hist>div:last-child{border:0}.x-app .dl-hist small{color:var(--muted);display:block}.x-app .dl-warn{background:var(--warn-soft,#FFF4D6);color:#7a5200;border-radius:12px;padding:11px 14px;font-size:14px;margin:0 0 16px}.x-app .dl-warn b{font-weight:700}.x-app .dl-script{font-size:14px;line-height:1.6;margin:0;padding-left:18px}.x-app .dl-script li{margin:0 0 6px}.x-app .dl-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}.x-app .dl-tabs a{text-decoration:none}</style>";
-      const tabs = (cur) => '<div class="dl-tabs">' + [["call", "/admin/dialler", "Dialler"], ["stats", "/admin/dialler/stats", "Team dashboard"], ["settings", "/admin/dialler/settings", "Settings and TPS"]].map(([k, h, l]) => '<a class="btn sm' + (k === cur ? " primary" : "") + '" href="' + h + '">' + l + "</a>").join("") + "</div>";
-      async function mySummary(me) {
-        const from = startOf("today"), rows = await db.prepare("SELECT outcome, duration FROM dial_calls WHERE agent = ? AND started_at >= ? AND outcome IS NOT NULL").all(me, from);
-        const spoke = rows.filter((r) => OUT[r.outcome] && OUT[r.outcome].spoke).length, wins = rows.filter((r) => ["interested", "demo"].includes(r.outcome)).length;
-        const due = (await openFollowUps()).filter((f) => f.agent === me && Number(f.follow_up_at) <= now()).length;
-        return '<div class="adm-kpis">' + ui.kpi("Dials today", rows.length, "", "calls you logged") + ui.kpi("Spoke to", spoke, "", rows.length ? Math.round(100 * spoke / rows.length) + "% of dials" : "") + ui.kpi("Interested or demo", wins, "", "today", true) + ui.kpi("Talk time", mmss(rows.reduce((a, r) => a + (+r.duration || 0), 0)), "", "today") + ui.kpi("Follow-ups due", due, "", "yours, now or overdue") + "</div>";
-      }
-      async function dialPage(res, u, note, err) {
-        const me = await email(), t = now(), q = u.searchParams, agent = await agentInfo(me), nm = await names();
-        let pick = null;
-        if (q.get("lead")) {
-          const r = await lead(q.get("lead"));
-          if (r) pick = { lead: r, why: "Opened by you" };
-        }
-        if (!pick) pick = await next(me);
-        const tw = twilioOn() && !!agent.phone, hours = dc.anyHour || inHours(t);
-        const warn = (!hours ? '<div class="dl-warn"><b>Outside calling hours.</b> Calls are allowed ' + HOURS_TEXT + ". You can still update notes and follow-ups.</div>" : "") + (dc.record ? '<div class="dl-warn"><b>Calls are recorded.</b> Say so at the start of every call: \u201CJust so you know, this call is recorded for training.\u201D</div>' : "");
-        const mode = tw ? "Twilio rings your phone (" + E(local(agent.phone)) + ") first, then connects the host. They see our number, " + E(local(dc.callerId)) + "." : "Calls go from your own phone or softphone. Never withhold your number: the host must be able to ring it back." + (twilioOn() ? ' <a href="/admin/dialler/settings">Add your phone</a> to call through Twilio.' : "");
-        const lockedBy = pick ? (await locks()).get(pick.lead.id) : null;
-        if (pick && (!lockedBy || lockedBy === me)) await lock(pick.lead.id, me);
-        let body;
-        if (!pick) body = ui.card("Nobody left to call right now", "", '<div class="a-empty"><p>Everyone callable has been rung recently, is waiting for a follow-up, or is marked not to call. Hosts are offered again ' + RETRY_GAP / 36e5 + " hours after the last try, up to " + MAX_TRIES + ' tries. Import more hosts on the <a href="/admin/leads">Leads</a> page.</div>');
-        else {
-          const r = pick.lead, d = r.d, history = await db.prepare("SELECT * FROM dial_calls WHERE lead_id = ? ORDER BY started_at DESC LIMIT 20").all(r.id);
-          const site = /^https?:\/\/[^\s"<>]+$/i.test(d.Website || "") ? d.Website : "", src = /^https?:\/\/[^\s"<>]+$/i.test(d["Source URL"] || "") ? d["Source URL"] : "";
-          const screened = tpsOk(d, t), listed = d.tps && d.tps.state === "listed", dnc = r.status === "Do not contact";
-          const canCall = screened && !dnc && hours && !(lockedBy && lockedBy !== me);
-          const why = dnc ? "Marked do not contact." : listed ? "This number is on TPS or CTPS. Do not call it." : !screened ? "Screen this number against TPS and CTPS before calling." : !hours ? "Outside calling hours." : lockedBy && lockedBy !== me ? nm(lockedBy) + " has this host open." : "";
-          const callId = q.get("call") && /^\d+$/.test(q.get("call")) ? q.get("call") : "";
-          const tpsForm = '<form method="post" action="/admin/dialler/tps" class="adm-inline" style="margin-top:8px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm" name="state" value="clear">Screened: not on TPS or CTPS</button><button class="btn sm ghost" name="state" value="listed">On TPS or CTPS</button></form>';
-          const callBtn = !canCall ? '<button class="btn primary big" disabled>' + ui.icon("phone") + 'Call</button><span class="adm-help">' + E(why) + "</span>" : tw ? '<form method="post" action="/admin/dialler/start" style="display:inline"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn primary big">' + ui.icon("phone") + "Call " + E(local(r.phone)) + "</button></form>" : '<a class="btn primary big" id="dl-call" href="tel:' + E(r.phone) + '" data-lead="' + r.id + '">' + ui.icon("phone") + "Call " + E(local(r.phone)) + "</a>";
-          const hostCard = ui.card(
-            r.name || d["Business / property name"] || "Host",
-            ui.pill("info", pick.why),
-            '<p class="adm-help" style="margin:0">' + E([d["Accommodation type"], d.Town, d.County, d.Region].filter(Boolean).join(" \xB7 ")) + '</p><div class="dl-num">' + E(local(r.phone)) + '</div><div class="dl-meta">' + ui.pill(d.Priority === "A" ? "good" : d.Priority === "B" ? "info" : "muted", "Priority " + (d.Priority || "?")) + ui.pill(r.status === "Not contacted" ? "muted" : "info", r.status) + (listed ? ui.pill("bad", "On TPS/CTPS") : screened ? ui.pill("good", "TPS screened " + uk(d.tps.at).day) : ui.pill("bad", "Not TPS screened")) + (site ? '<a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : '<span class="adm-help">No website</span>') + (src ? '<a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : "") + "</div>" + (d["Pitch angle"] ? '<p style="margin:12px 0 0"><b>Pitch:</b> ' + E(d["Pitch angle"]) + "</p>" : "") + (/sole trader/i.test(d["Entity type (PECR)"] || "") ? '<p class="adm-help" style="margin:4px 0 0">Sole trader: phone only, no cold email.</p>' : "") + (!screened && !listed ? tpsForm : "") + '<div class="dl-call">' + callBtn + '<span class="dl-timer" id="dl-timer" aria-live="polite">' + (callId ? "\u2026" : "0m 00s") + "</span>" + (tw && callId ? '<span class="adm-help" id="dl-status">Ringing your phone\u2026</span>' : "") + '</div><p class="adm-help" style="margin:6px 0 0">' + mode + '</p><form method="post" action="/admin/dialler/skip" style="margin-top:12px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm ghost">Skip for today</button></form>'
-          );
-          const hist = ui.card("Call history", history.length + " call" + (history.length === 1 ? "" : "s"), '<div class="dl-hist">' + (history.length ? history.map((h) => "<div><b>" + E(OUT[h.outcome] ? OUT[h.outcome].label : "Not finished") + "</b> \xB7 " + E(nm(h.agent)) + " \xB7 " + E(when(h.started_at)) + (h.duration ? " \xB7 " + mmss(h.duration) : "") + (h.notes ? "<small>" + E(h.notes) + "</small>" : "") + (h.follow_up_at ? "<small>Follow-up " + E(when(h.follow_up_at)) + (+h.follow_up_done ? " (done)" : "") + "</small>" : "") + "</div>").join("") : "<div><small>No calls yet." + (d.Response ? " Earlier note: " + E(d.Response) : "") + "</small></div>") + "</div>");
-          const fu2 = q.get("fu") || ukInput(t + DAY).slice(0, 11) + "10:00";
-          const outForm = ui.card("How did it go?", "", '<form method="post" action="/admin/dialler/save" class="adm-form" id="dl-form"><input type="hidden" name="lead" value="' + r.id + '"><input type="hidden" name="call" id="dl-callid" value="' + E(callId) + '"><div class="dl-outs" role="radiogroup" aria-label="Call result">' + OUTCOMES.map((o) => '<label><input type="radio" name="outcome" value="' + o[0] + '" required>' + E(o[1]) + "</label>").join("") + "</div>" + ui.field("notes", "", "Notes", { area: true, ph: "What they said, who to ask for, best time\u2026" }) + '<div class="adm-two">' + ui.field("follow_up", "", "Follow-up (UK time)", { type: "datetime-local", extra: ' id="dl-fu" data-default="' + E(fu2) + '"', help: "Needed for \u201CCall back later\u201D. It comes back to you when it is due." }) + ui.field("duration", "", "Talk time (m:ss)", { ph: "Filled in by the timer", extra: ' id="dl-dur" inputmode="numeric"' }) + '</div><div class="adm-inline"><button class="btn primary" name="go" value="next">Save and next host</button><button class="btn ghost" name="go" value="stop">Save and stop</button></div></form>');
-          const script = ui.card("Call guide", "", '<ol class="dl-script"><li>\u201CHi, is that ' + E(d["Contact name"] || "the owner") + "? It's " + E(agent.name) + " from Bookingbooster. Have you got two minutes?\u201D</li>" + (dc.record ? "<li>\u201CJust so you know, this call is recorded for training.\u201D</li>" : "") + "<li>Why we called: " + E(d["Pitch angle"] || "direct bookings without the OTA fees") + ".</li><li>Ask: how many of your bookings come direct today? What do Airbnb and Booking.com fees cost you a year?</li><li>Offer a 15-minute demo. Book it while you are on the call.</li><li>If they ask not to be called again, choose <b>Do not call again</b>. That is final.</li></ol>");
-          body = '<div class="dl-grid"><div class="adm-stack">' + hostCard + hist + '</div><div class="adm-stack">' + outForm + script + "</div></div>" + JS(tw, callId);
-        }
-        const fu = (await openFollowUps()).filter((f) => f.agent === me), all = fu.length ? await leads() : [];
-        const fuCard = fu.length ? '<div style="margin-top:16px">' + ui.card("Your follow-ups", fu.length + " open", '<div class="adm-list">' + fu.slice(0, 30).map((f) => {
-          const l = all.find((x) => x.id === Number(f.lead_id)) || {};
-          const late = Number(f.follow_up_at) <= t;
-          return "<div><span><b>" + E(l.name || "Host " + f.lead_id) + "</b><small>" + E(when(f.follow_up_at)) + (f.notes ? " \xB7 " + E(f.notes.slice(0, 90)) : "") + "</small></span>" + ui.pill(late ? "bad" : "muted", late ? "Due" : "Later") + '<a class="btn sm" href="/admin/dialler?lead=' + f.lead_id + '">Open</a></div>';
-        }).join("") + "</div>") + "</div>" : "";
-        return page(res, {
-          title: "Dialler",
-          heading: "Power dialler",
-          sub: "One host at a time, priority A and this week's list first. Call, record how it went, and the next host comes up. Every call is logged against you.",
-          note,
-          err,
-          body: CSS + tabs("call") + warn + await mySummary(me) + body + fuCard
-        });
-      }
-      const when = (ms) => (/* @__PURE__ */ new Date(+ms)).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-      const JS = (tw, callId) => '<script>(function(){var t0=0,iv=0,el=document.getElementById("dl-timer"),dur=document.getElementById("dl-dur"),cid=document.getElementById("dl-callid"),fu=document.getElementById("dl-fu");function f(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+"m "+String(s%60).padStart(2,"0")+"s"}function go(){t0=Date.now();el.classList.add("on");iv=setInterval(function(){var s=(Date.now()-t0)/1000;el.textContent=f(s);dur.value=Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0")},1000)}document.querySelectorAll("input[name=outcome]").forEach(function(r){r.addEventListener("change",function(){if(iv){clearInterval(iv);iv=0;el.classList.remove("on")}if(r.value==="callback"&&!fu.value)fu.value=fu.dataset.default;fu.required=r.value==="callback"})});var a=document.getElementById("dl-call");if(a)a.addEventListener("click",function(){var b=new URLSearchParams({lead:a.dataset.lead});fetch("/admin/dialler/start",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},body:b}).then(function(r){return r.json()}).then(function(j){if(j.call)cid.value=j.call;if(j.error)alert(j.error)}).catch(function(){});go()});' + (tw && callId ? 'var st=document.getElementById("dl-status");function poll(){fetch("/admin/dialler/call/' + callId + '.json").then(function(r){return r.json()}).then(function(j){st.textContent=j.text;if(j.answered&&!iv){t0=j.answered;go()}if(j.ended){clearInterval(iv);iv=0;el.classList.remove("on");el.textContent=f(j.duration);dur.value=Math.floor(j.duration/60)+":"+String(j.duration%60).padStart(2,"0")}else setTimeout(poll,2000)}).catch(function(){setTimeout(poll,4000)})}poll();' : "") + "})();</script>";
-      function startOf(range) {
-        const t = now(), d = uk(t), mid = ukLocal(d.day + "T00:00");
-        if (range === "today") return mid;
-        if (range === "week") return ukLocal(O.weekOf(t) + "T00:00") > t ? ukLocal(O.weekOf(t) + "T00:00") - 7 * DAY : ukLocal(O.weekOf(t) + "T00:00");
-        if (range === "month") return ukLocal(d.day.slice(0, 8) + "01T00:00");
-        return 0;
-      }
-      async function statsPage(res, u) {
-        const q = u.searchParams, range = ["today", "week", "month", "all"].includes(q.get("range")) ? q.get("range") : "week", from = startOf(range), nm = await names(), t = now();
-        const agentF = String(q.get("agent") || "").toLowerCase();
-        const rows = await db.prepare("SELECT * FROM dial_calls WHERE started_at >= ? ORDER BY started_at DESC").all(from);
-        const done = rows.filter((r) => r.outcome), fu = await openFollowUps();
-        const agents = [...new Set(done.map((r) => r.agent).concat(fu.map((f) => f.agent)))].sort();
-        const costMin = +dc.costPerMin || 0;
-        const line = (label, list, em) => {
-          const spoke = list.filter((r) => OUT[r.outcome].spoke).length, wins = list.filter((r) => ["interested", "demo"].includes(r.outcome)).length, demos = list.filter((r) => r.outcome === "demo").length;
-          const talk = list.reduce((a, r) => a + (+r.duration || 0), 0), tw = list.filter((r) => r.mode === "twilio"), cost = tw.reduce((a, r) => a + Math.ceil((+r.duration || 0) / 60), 0) * costMin * 2;
-          const myFu = em ? fu.filter((f) => f.agent === em) : fu, late = myFu.filter((f) => Number(f.follow_up_at) <= t).length;
-          return "<tr><td><b>" + E(label) + "</b>" + (em ? "<small>" + E(em) + "</small>" : "") + '</td><td class="num">' + list.length + '</td><td class="num">' + spoke + "<small>" + (list.length ? Math.round(100 * spoke / list.length) : 0) + '%</small></td><td class="num">' + wins + '</td><td class="num">' + demos + '</td><td class="num">' + mmss(talk) + '</td><td class="num">' + (spoke ? mmss(list.filter((r) => OUT[r.outcome].spoke).reduce((a, r) => a + (+r.duration || 0), 0) / spoke) : "\u2013") + '</td><td class="num">' + myFu.length + (late ? '<small style="color:var(--bad)">' + late + " overdue</small>" : "") + '</td><td class="num">' + (tw.length ? "\xA3" + cost.toFixed(2) + (demos ? "<small>\xA3" + (cost / demos).toFixed(2) + " a demo</small>" : "") : "\u2013") + "</td></tr>";
-        };
-        const per = agents.map((a) => line(nm(a), done.filter((r) => r.agent === a), a));
-        const table = ui.table(["Agent", ">Dials", ">Spoke to", ">Interested", ">Demos", ">Talk time", ">Avg call", ">Follow-ups", ">Call cost"], per.concat(agents.length > 1 ? [line("Whole team", done)] : []), "No calls logged in this period.");
-        const chips = '<div class="adm-chips" style="margin:0 0 16px">' + [["today", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All time"]].map(([k, l]) => '<a class="chip' + (k === range ? " on" : "") + '" href="/admin/dialler/stats?range=' + k + '">' + l + "</a>").join("") + '<a class="btn sm ghost" style="margin-left:auto" href="/admin/dialler/calls.csv?range=' + range + '">' + ui.icon("down") + "Download calls (CSV)</a></div>";
-        const all = await leads(), byId = new Map(all.map((l) => [l.id, l]));
-        const log2 = done.filter((r) => !agentF || r.agent === agentF).slice(0, 200).map((r) => {
-          const l = byId.get(Number(r.lead_id)) || {};
-          return "<tr><td>" + E(when(r.started_at)) + "</td><td>" + E(nm(r.agent)) + '</td><td><a href="/admin/dialler?lead=' + r.lead_id + '">' + E(l.name || "Host " + r.lead_id) + "</a><small>" + E(local(r.phone || l.phone)) + "</small></td><td>" + ui.pill(["interested", "demo"].includes(r.outcome) ? "good" : ["dnc", "not_interested", "wrong_number"].includes(r.outcome) ? "bad" : "muted", OUT[r.outcome].label) + '</td><td class="num">' + (r.duration ? mmss(r.duration) : "\u2013") + "<small>" + (r.mode === "twilio" ? "Twilio" : "Own phone") + '</small></td><td class="wrap">' + E(r.notes || "") + (r.follow_up_at ? "<small>Follow-up " + E(when(r.follow_up_at)) + "</small>" : "") + (r.recording ? "<small>Recorded</small>" : "") + "</td></tr>";
-        });
-        const agentChips = agents.length > 1 ? '<div class="adm-chips" style="margin:0 0 12px"><a class="chip' + (!agentF ? " on" : "") + '" href="/admin/dialler/stats?range=' + range + '">Everyone</a>' + agents.map((a) => '<a class="chip' + (a === agentF ? " on" : "") + '" href="/admin/dialler/stats?range=' + range + "&agent=" + encodeURIComponent(a) + '">' + E(nm(a)) + "</a>").join("") + "</div>" : "";
-        const overdue = fu.filter((f) => Number(f.follow_up_at) <= t);
-        const fuCard = overdue.length ? ui.card("Follow-ups due across the team", overdue.length + "", '<div class="adm-list">' + overdue.slice(0, 40).map((f) => {
-          const l = byId.get(Number(f.lead_id)) || {};
-          return "<div><span><b>" + E(l.name || "Host " + f.lead_id) + "</b><small>" + E(nm(f.agent)) + " \xB7 due " + E(when(f.follow_up_at)) + '</small></span><a class="btn sm" href="/admin/dialler?lead=' + f.lead_id + '">Open</a></div>';
-        }).join("") + "</div>") : "";
-        return page(res, {
-          title: "Dialler dashboard",
-          heading: "Calls by agent",
-          sub: "Every call logged in the dialler, by agent. \u201CSpoke to\u201D counts calls where someone answered (call back, interested, demo, not interested, do not call). Call cost is only for calls through Twilio, both legs, at \xA3" + costMin.toFixed(2) + " a minute each.",
-          body: CSS + tabs("stats") + chips + '<section class="a-card a-flush">' + table + "</section>" + (fuCard ? '<div style="margin-top:16px">' + fuCard + "</div>" : "") + '<div style="margin-top:16px">' + ui.card("Call log", done.length + " in this period", agentChips + '</section><section class="a-card a-flush">' + ui.table(["When", "Agent", "Host", "Result", ">Talk time", "Notes"], log2, "No calls yet.")) + "</div>"
-        });
-      }
-      async function csv(res, u) {
-        const range = ["today", "week", "month", "all"].includes(u.searchParams.get("range")) ? u.searchParams.get("range") : "all", nm = await names();
-        const rows = await db.prepare("SELECT * FROM dial_calls WHERE started_at >= ? AND outcome IS NOT NULL ORDER BY started_at").all(startOf(range)), byId = new Map((await leads()).map((l) => [l.id, l]));
-        const c = (v) => {
-          v = String(v == null ? "" : v);
-          if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
-          return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-        };
-        const out = [["When (UK)", "Agent", "Agent email", "Host", "Phone", "Result", "Talk time (seconds)", "How", "Notes", "Follow-up (UK)"]].concat(rows.map((r) => [ukInput(+r.started_at).replace("T", " "), nm(r.agent), r.agent, (byId.get(Number(r.lead_id)) || {}).name || "", local(r.phone), OUT[r.outcome].label, r.duration || 0, r.mode, r.notes || "", r.follow_up_at ? ukInput(+r.follow_up_at).replace("T", " ") : ""]));
-        return send(res, 200, out.map((r) => r.map(c).join(",")).join("\r\n") + "\r\n", "text/csv; charset=utf-8", { "content-disposition": 'attachment; filename="calls-' + range + '.csv"', "cache-control": "no-store" });
-      }
-      async function settingsPage(res, note, err) {
-        const me = await email(), a = await agentInfo(me), all = await leads(), t = now();
-        const clear = all.filter((r) => tpsOk(r.d, t)).length, listed = all.filter((r) => r.d.tps && r.d.tps.state === "listed").length, stale = all.filter((r) => r.d.tps && r.d.tps.state === "clear" && !tpsOk(r.d, t)).length;
-        const mine = ui.card("You", "", '<form method="post" action="/admin/dialler/settings" class="adm-form">' + ui.field("name", a.name, "Your first name", { help: "Used in the call guide and on the dashboard." }) + ui.field("phone", a.phone ? local(a.phone) : "", "Your phone for Twilio calls", { ph: "07700 900123", help: twilioOn() ? "Twilio rings this phone first, then connects the host." : "Only used once Twilio is switched on. Until then you call from your own phone." }) + '<button class="btn primary sm">Save</button></form>');
-        const tps = ui.card("TPS and CTPS screening", clear + " clear \xB7 " + listed + " listed", '<p class="adm-help" style="margin:0 0 12px">Screen every number before it is called, and again every ' + TPS_DAYS + " days. Download the list, run it through a TPS/CTPS checker, then paste the results back here. Numbers on TPS or CTPS are never offered in the dialler. " + (stale ? "<b>" + stale + " screenings are older than " + TPS_DAYS + " days</b> and need checking again." : "") + '</p><p style="margin:0 0 12px"><a class="btn sm" href="/admin/dialler/numbers.csv">' + ui.icon("down") + 'Numbers to screen (CSV)</a></p><form method="post" action="/admin/dialler/tps/bulk" class="adm-form">' + ui.field("clear", "", "Numbers that came back clear", { area: true, ph: "One per line, any format" }) + ui.field("listed", "", "Numbers on TPS or CTPS", { area: true, ph: "One per line, any format" }) + '<button class="btn primary sm">Save the screening results</button></form>');
-        const tw = ui.card("Calling through Twilio", twilioOn() ? ui.pill("good", "On") : ui.pill("muted", "Off"), '<p class="adm-help" style="margin:0">' + (twilioOn() ? "Calls show " + E(local(dc.callerId)) + ". " + (dc.record ? "Calls are recorded and agents must say so." : "Calls are not recorded.") : "Off until TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and DIALLER_CALLER_ID (a UK number on the Twilio account) are set in the server settings. Until then agents call from their own phones and log the call here.") + "</p>");
-        return page(res, { title: "Dialler settings", heading: "Dialler settings", sub: "Your details, and the TPS and CTPS screening that every number needs before it is called.", note, err, body: CSS + tabs("settings") + '<div class="adm-cols"><div class="adm-stack">' + mine + tw + '</div><div class="adm-stack">' + tps + "</div></div>" });
-      }
-      async function twilioStart(call, agentPhone, to) {
-        const base = cfg.baseUrl, k = key(call), auth = "Basic " + Buffer.from(cfg.sms.sid + ":" + cfg.sms.token).toString("base64");
-        const body = new URLSearchParams({
-          To: agentPhone,
-          From: dc.callerId,
-          Url: base + "/webhooks/twilio-voice/bridge?call=" + call + "&k=" + k,
-          Timeout: "25",
-          StatusCallback: base + "/webhooks/twilio-voice/agent?call=" + call + "&k=" + k,
-          StatusCallbackEvent: "completed"
-        });
-        const r = await fx((cfg.sms.apiBase || "https://api.twilio.com") + "/2010-04-01/Accounts/" + cfg.sms.sid + "/Calls.json", { method: "POST", headers: { authorization: auth, "content-type": "application/x-www-form-urlencoded" }, body: body.toString() });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.message || "Twilio error " + r.status);
-        return j.sid;
-      }
-      const xml = (s) => String(s).replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]);
-      const twiml = (res, inner) => send(res, 200, '<?xml version="1.0" encoding="UTF-8"?><Response>' + inner + "</Response>", "text/xml; charset=utf-8", { "cache-control": "no-store" });
-      async function webhook(req, res, p, u) {
-        const id = u.searchParams.get("call"), k = String(u.searchParams.get("k") || ""), want = /^\d+$/.test(id || "") ? key(id) : "";
-        if (!want || k.length !== want.length || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(want))) return send(res, 404, "", "text/plain");
-        const f = await formBody(req), c = await db.prepare("SELECT * FROM dial_calls WHERE id = ?").get(+id);
-        if (!c) return twiml(res, "<Hangup/>");
-        const base = cfg.baseUrl + "/webhooks/twilio-voice/", qs = "?call=" + id + "&amp;k=" + k;
-        if (p.endsWith("/bridge")) {
-          await db.prepare("UPDATE dial_calls SET status = ? WHERE id = ?").run("connecting", +id);
-          return twiml(res, '<Say voice="Polly.Amy">Connecting you now.</Say><Dial callerId="' + xml(dc.callerId) + '" timeout="30" answerOnBridge="true" action="' + base + "done" + qs + '"' + (dc.record ? ' record="record-from-answer-dual"' : "") + '><Number statusCallbackEvent="answered" statusCallback="' + base + "answered" + qs + '">' + xml(c.phone) + "</Number></Dial>");
-        }
-        if (p.endsWith("/answered")) {
-          await db.prepare("UPDATE dial_calls SET answered_at = ?, status = ? WHERE id = ? AND answered_at IS NULL").run(now(), "live", +id);
-          return twiml(res, "");
-        }
-        if (p.endsWith("/done")) {
-          const dur = Math.max(0, parseInt(f.DialCallDuration, 10) || 0);
-          await db.prepare("UPDATE dial_calls SET ended_at = ?, duration = ?, status = ?, provider_id = ?, recording = ? WHERE id = ?").run(now(), dur, "ended:" + String(f.DialCallStatus || "").slice(0, 20), String(f.DialCallSid || "").slice(0, 64), f.RecordingUrl ? String(f.RecordingUrl).slice(0, 300) : null, +id);
-          return twiml(res, "<Hangup/>");
-        }
-        if (p.endsWith("/agent")) {
-          if (!/^ended/.test(c.status || "")) await db.prepare("UPDATE dial_calls SET ended_at = ?, status = ? WHERE id = ?").run(now(), "ended:" + String(f.CallStatus || "agent").slice(0, 20), +id);
-          return twiml(res, "");
-        }
-        return send(res, 404, "", "text/plain");
-      }
-      const backLead = (id) => "/admin/dialler?lead=" + (+id || "");
-      async function start(req, res, me, f, wantsJson) {
-        const r = await lead(f.lead), t = now(), out = (code, msg) => wantsJson ? json(res, { error: msg }, code) : dialPage(res, new URL("http://x" + backLead(f.lead)), "", msg);
-        if (!r || !r.phone) return out(404, "That host has no phone number.");
-        if (r.status === "Do not contact") return out(409, "This host asked not to be called.");
-        if (!tpsOk(r.d, t)) return out(409, "Screen this number against TPS and CTPS first.");
-        if (!dc.anyHour && !inHours(t)) return out(409, "Calls are allowed " + HOURS_TEXT + ".");
-        const lk = (await locks()).get(r.id);
-        if (lk && lk !== me) return out(409, "Someone else has this host open.");
-        const a = await agentInfo(me), tw = twilioOn() && !!a.phone;
-        const ins = await db.prepare("INSERT INTO dial_calls (lead_id, agent, mode, phone, status, started_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(r.id, me, tw ? "twilio" : "phone", r.phone, tw ? "ringing-agent" : "open", t, t);
-        const id = ins.lastInsertRowid;
-        await lock(r.id, me);
-        if (tw) {
-          try {
-            const sid = await twilioStart(id, a.phone, r.phone);
-            await db.prepare("UPDATE dial_calls SET provider_id = ? WHERE id = ?").run(sid, id);
-          } catch (e) {
-            log("dialler", "twilio", e.message);
-            await db.prepare("DELETE FROM dial_calls WHERE id = ?").run(id);
-            return out(502, "Twilio could not place the call: " + e.message);
-          }
-          return wantsJson ? json(res, { call: id }) : redirect(res, backLead(r.id) + "&call=" + id);
-        }
-        return wantsJson ? json(res, { call: id }) : redirect(res, backLead(r.id) + "&call=" + id);
-      }
-      async function save(req, res, me, f) {
-        const r = await lead(f.lead), t = now();
-        if (!r) return redirect(res, "/admin/dialler");
-        const o = OUT[f.outcome], back = backLead(r.id) + (f.call ? "&call=" + encodeURIComponent(f.call) : "");
-        const fail = (msg) => dialPage(res, new URL("http://x" + back), "", msg);
-        if (!o) return fail("Choose how the call went.");
-        const fu = f.follow_up ? ukLocal(f.follow_up) : null;
-        if (f.follow_up && !fu) return fail("That follow-up date is not valid.");
-        if (o.needsDate && !fu) return fail("Add a date and time to call them back.");
-        if (fu && fu < t - 6e4) return fail("The follow-up must be in the future.");
-        if (o.key === "dnc" && fu) return fail("Nobody who asked not to be called gets a follow-up.");
-        const typed = secs(f.duration), notes = String(f.notes || "").trim().slice(0, 2e3);
-        let c = /^\d+$/.test(f.call || "") ? await db.prepare("SELECT * FROM dial_calls WHERE id = ? AND lead_id = ?").get(+f.call, r.id) : null;
-        if (c && c.agent !== me) c = null;
-        if (c && c.outcome) return redirect(res, f.go === "stop" ? "/admin/dialler/stats" : "/admin/dialler");
-        await db.prepare("UPDATE dial_calls SET follow_up_done = 1 WHERE lead_id = ? AND follow_up_done = 0").run(r.id);
-        if (c) {
-          const dur = c.mode === "twilio" && /^ended/.test(c.status || "") ? +c.duration || 0 : typed != null ? typed : Math.round((t - Number(c.started_at)) / 1e3);
-          await db.prepare("UPDATE dial_calls SET outcome = ?, notes = ?, follow_up_at = ?, follow_up_done = 0, duration = ?, ended_at = COALESCE(ended_at, ?) WHERE id = ?").run(o.key, notes, fu, dur, t, c.id);
-        } else {
-          await db.prepare("INSERT INTO dial_calls (lead_id, agent, mode, phone, status, outcome, notes, follow_up_at, duration, started_at, ended_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(r.id, me, "phone", r.phone, "logged", o.key, notes, fu, typed || 0, t - (typed || 0) * 1e3, t, t);
-        }
-        r.d["Outreach status"] = o.status;
-        if (notes) r.d.Response = notes;
-        r.d["Date contacted"] = uk(t).day;
-        delete r.d.dial_skip;
-        await saveLead(r);
-        await unlock(r.id);
-        return redirect(res, f.go === "stop" ? "/admin/dialler/stats?range=today" : "/admin/dialler");
-      }
-      return async function(req, res, p, m, u) {
-        if (p.startsWith("/webhooks/twilio-voice/") && m === "POST") return webhook(req, res, p, u);
-        if (p.startsWith("/webhooks/")) return false;
-        const me = await email();
-        if (m === "GET") {
-          if (p === "/admin/dialler") return dialPage(res, u);
-          if (p === "/admin/dialler/stats") return statsPage(res, u);
-          if (p === "/admin/dialler/calls.csv") return csv(res, u);
-          if (p === "/admin/dialler/settings") return settingsPage(res);
-          if (p === "/admin/dialler/numbers.csv") {
-            const t = now(), rows = (await leads()).filter((r) => r.phone && r.status !== "Do not contact" && !tpsOk(r.d, t));
-            return send(res, 200, "phone,host\r\n" + rows.map((r) => local(r.phone) + ',"' + String(r.name || "").replace(/"/g, '""').replace(/^([=+\-@])/, "'$1") + '"').join("\r\n") + "\r\n", "text/csv; charset=utf-8", { "content-disposition": 'attachment; filename="numbers-to-screen.csv"', "cache-control": "no-store" });
-          }
-          const cm = p.match(/^\/admin\/dialler\/call\/(\d+)\.json$/);
-          if (cm) {
-            const c = await db.prepare("SELECT * FROM dial_calls WHERE id = ? AND agent = ?").get(+cm[1], me);
-            if (!c) return json(res, { error: "Not found" }, 404);
-            const ended = /^ended/.test(c.status || ""), st = String(c.status || "");
-            const text = ended ? st === "ended:completed" ? "Call ended." : st === "ended:no-answer" || st === "ended:busy" ? "The host did not answer." : "Call ended (" + st.slice(6) + ")." : st === "live" ? "Connected." : st === "connecting" ? "Ringing the host\u2026" : "Ringing your phone\u2026";
-            return json(res, { status: st, text, answered: c.answered_at ? Number(c.answered_at) : null, ended, duration: +c.duration || 0 });
-          }
-          return false;
-        }
-        if (m !== "POST") return false;
-        const wantsJson = /application\/json/.test(String(req.headers.accept || ""));
-        const f = await formBody(req);
-        if (p === "/admin/dialler/start") return start(req, res, me, f, wantsJson);
-        if (p === "/admin/dialler/save") return save(req, res, me, f);
-        if (p === "/admin/dialler/skip") {
-          const r = await lead(f.lead);
-          if (r) {
-            r.d.dial_skip = uk(now()).day;
-            await saveLead(r);
-            await unlock(r.id);
-          }
-          return redirect(res, "/admin/dialler");
-        }
-        if (p === "/admin/dialler/tps") {
-          const r = await lead(f.lead);
-          if (r && ["clear", "listed"].includes(f.state)) {
-            r.d.tps = { state: f.state, at: now(), by: me };
-            await saveLead(r);
-            if (f.state === "listed") await unlock(r.id);
-          }
-          return redirect(res, f.state === "listed" ? "/admin/dialler" : backLead(f.lead));
-        }
-        if (p === "/admin/dialler/tps/bulk") {
-          const want = { clear: /* @__PURE__ */ new Set(), listed: /* @__PURE__ */ new Set() };
-          for (const k of ["clear", "listed"]) String(f[k] || "").split(/[\n,;]+/).map(e164).filter(Boolean).forEach((n2) => want[k].add(n2));
-          let n = 0;
-          const t = now();
-          for (const r of await leads()) {
-            const ph = e164(r.phone);
-            const st = want.listed.has(ph) ? "listed" : want.clear.has(ph) ? "clear" : null;
-            if (st) {
-              r.d.tps = { state: st, at: t, by: me };
-              await saveLead(r);
-              n++;
-            }
-          }
-          return settingsPage(res, "Saved screening results for " + n + " host" + (n === 1 ? "" : "s") + "." + (want.clear.size + want.listed.size > n ? " " + (want.clear.size + want.listed.size - n) + " numbers did not match anyone on the list." : ""));
-        }
-        if (p === "/admin/dialler/settings") {
-          const ph = String(f.phone || "").trim(), n = e164(ph);
-          if (ph && !n) return settingsPage(res, "", "That phone number does not look like a UK number.");
-          await db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)").run("dialler:agent:" + me, JSON.stringify({ name: String(f.name || "").trim().slice(0, 40), phone: n }));
-          return settingsPage(res, "Saved.");
-        }
-        return false;
-      };
-    };
-    Object.assign(module.exports, { inHours, ukLocal, e164, secs, OUTCOMES });
   }
 });
 
@@ -28846,6 +29260,16 @@ var require_server = __commonJS({
           const r = await db.prepare("SELECT id FROM workspaces WHERE stripe_customer = ?").get(c);
           return r && r.id;
         });
+        if (["invoice.paid", "invoice.payment_failed", "charge.refunded", "charge.dispute.closed"].includes(ev.type)) {
+          try {
+            await require_sales().stripeEvent(db, ev, async (c) => {
+              const r = await db.prepare("SELECT id FROM workspaces WHERE stripe_customer = ?").get(c);
+              return r && r.id;
+            });
+          } catch (e) {
+            log("sales", ev.type, e.message);
+          }
+        }
         if (ev.type === "customer.subscription.deleted") {
           const r = await db.prepare("SELECT id FROM workspaces WHERE stripe_customer = ?").get(o.customer);
           let other = false;
@@ -29434,6 +29858,11 @@ Disallow: /
         if (await outreachAdmin({ db, E, ui: adminUi, email: async () => (await me(req) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res);
         return;
       }
+      if (p === "/admin/sales" || p.startsWith("/admin/sales/")) {
+        if (!await isAdmin(req)) return notFound(res);
+        if (await sales(req).route(req, res, p, m, u) === false) return notFound(res);
+        return;
+      }
       if (p === "/admin/dialler" || p.startsWith("/admin/dialler/")) {
         if (!await isAdmin(req)) return notFound(res);
         if (await dialler(req)(req, res, p, m, u) === false) return notFound(res);
@@ -29874,6 +30303,7 @@ Disallow: /
       const u = await me(req);
       return isAdminEmail(u && u.email);
     };
+    var sales = (req) => require_sales()({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (req && await me(req) || {}).email });
     var dialler = (req) => require_dialler()({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, log, email: async () => (await me(req) || {}).email });
     var sitesAdmin = (req) => require_admin_sites()({ db, ws, urls, ui: adminUi, E, send, redirect, formBody, email: async () => (await me(req) || {}).email });
     var usersAdmin = (req) => adminUsers({
@@ -30224,6 +30654,7 @@ Disallow: /
       bg("host email", hostMail.run(t));
       bg("campaigns", campaigns.run(t));
       bg("flows", flows.run(t));
+      if (last.domains === t) bg("sales", sales(null).nextSteps(t));
       bg("stripe", stripeAuto.ensure(t));
       await emailOps.load();
       bg("email retry", msg.retryDue(t));

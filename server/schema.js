@@ -75,4 +75,9 @@ create table if not exists email_suppress (email text primary key, reason text n
 create index if not exists outbox_pid on outbox(provider_id);
 create index if not exists outbox_status on outbox(status, created_at);
 create index if not exists pay_ws on payments(workspace_id, booking_id);
+-- the daily sales operation (server/sales.js): stage changes, cash, refunds and the team's tallies, one row each
+create table if not exists sales_events (id bigserial primary key, at bigint not null, day text not null, agent text, lead_id bigint, kind text not null,
+  stage text, amount integer not null default 0, ref text unique, note text);
+create index if not exists sales_events_day on sales_events(day, kind);
+create index if not exists sales_events_lead on sales_events(lead_id, at);
 `;
