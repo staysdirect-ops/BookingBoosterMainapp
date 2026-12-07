@@ -83,6 +83,7 @@ const adminContent = require('./admin-content');
 const adminUsers = require('./admin-users');
 const stripeAuto = require('./stripe-auto').auto({ cfg, stripe, db, log });
 const flows = require('./flows')({ db, cfg, msg, auth, ws, leads, hostMail, stripe, log }); // sales automation flows, /admin/flows
+const emailOps = require('./email-ops')({ db, cfg, msg, log: (...a) => log(...a) }); // Resend key, domains, webhook, bounces, /admin/sending
 const effects = require('./effects')({ cfg, ws, msg, stripe, ai, auth, urls, db, log, payUrl, secrets });
 const googleVr = require('./google-vr')({ cfg, ws, urls });
 ws.onEffects((w, fx) => effects(w, fx).catch(e => log('effects', e.message)));
@@ -538,6 +539,7 @@ const GUIDES_A = ['direct-booking-playbook.pdf', 'direct-booking-launch-checklis
 async function route(req, res) {
   await db.ready;
   await stripeAuto.load(); // Stripe prices and webhook secrets kept in the database
+  await emailOps.load(); // a Resend key saved on the team page
   const u = new URL(req.url, 'http://x'); const p = u.pathname; const m = req.method; let mm0;
   const host = String(req.headers.host || '').toLowerCase();
   if (m === 'POST' && !p.startsWith('/webhooks/') && !p.startsWith('/u/') && p !== '/api/leads' && !sameOrigin(req)) return json(res, { error: 'Cross-site request blocked' }, 403);
@@ -597,6 +599,8 @@ async function route(req, res) {
   }
   if (p === '/webhooks/manychat' && m === 'POST') return await manychatLead(req, res);
   if (p.startsWith('/webhooks/twilio-voice/') && m === 'POST') { if (await dialler(req)(req, res, p, m, u) === false) return notFound(res); return; }
+  // Resend: deliveries, bounces and spam complaints (signed); bounces and complaints go on the do-not-email list
+  if (p === '/webhooks/resend' && m === 'POST') { const r = await emailOps.webhook(await body(req, 3e5), req.headers); return json(res, { ok: r.status === 200 }, r.status); }
 
   /* public guest API (any host) */
   let mm;
@@ -835,6 +839,7 @@ async function route(req, res) {
   if (p === '/admin/campaigns/run' && m === 'POST' && cfg.testClock && await isAdmin(req)) { const b = await jsonBody(req, 1e3); return json(res, { sent: await campaigns.run(+b.at || Date.now()) }); } // test servers only
   if (p === '/admin/campaigns' || p.startsWith('/admin/campaigns/')) { if (!await isAdmin(req)) return notFound(res); return await campaignsAdmin({ campaigns, leads, cfg, E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody, me })(req, res, p, m, u); }
   if (p === '/admin/emails' || p.startsWith('/admin/emails/') || p === '/admin/social') { if (!await isAdmin(req)) return notFound(res); return await adminContent({ cfg, msg, leads, campaigns, social, ui: adminUi, E, send, email: async () => ((await me(req)) || {}).email })(req, res, p, m, u); }
+  if (p === '/admin/sending' || p.startsWith('/admin/sending/')) { if (!await isAdmin(req)) return notFound(res); if (await emailOps.admin({ ui: adminUi, E, send, formParams: async r => new URLSearchParams(await body(r, 1e5)), email: async () => ((await me(req)) || {}).email })(req, res, p, m) === false) return notFound(res); return; }
   if (p === '/admin/backup') {
     if (!await isAdmin(req)) return notFound(res);
     const name = 'bookingbooster-' + new Date().toISOString().slice(0, 10) + '.json';
@@ -1202,7 +1207,7 @@ async function launchCard(A) {
   const heldTxt = held.map(x => Number(x.n) + ' ' + (x.channel === 'sms' ? 'text' : x.channel) + (Number(x.n) === 1 ? '' : 's')).join(' and ');
   const list = l => '<div class="adm-list">' + l.map(r => '<div><span><b>' + E(r.area) + '</b><small>' + E(r.need) + '</small></span>' + A.pill(r.must ? 'bad' : 'muted', r.must ? 'Needed' : 'Optional') + '</div>').join('') + '</div>';
   return '<div style="margin-bottom:18px">' + A.card('Not ready for paying hosts yet', miss.length + ' of ' + rows.filter(r => r.must).length + ' required settings missing',
-    (!cfg.email.provider ? '<p class="adm-help" style="margin:0 0 12px"><b>Email is not switched on.</b> Booking confirmations, check-in links, door codes, password resets and host emails are kept in the outbox and never delivered' + (heldN ? ': ' + heldTxt + ' held so far.' : '.') + ' Set RESEND_API_KEY on the server, with the sending domain verified in Resend.</p>'
+    (!cfg.email.provider ? '<p class="adm-help" style="margin:0 0 12px"><b>Email is not switched on.</b> Booking confirmations, check-in links, door codes, password resets and host emails are kept in the outbox and never delivered' + (heldN ? ': ' + heldTxt + ' held so far.' : '.') + ' <a href="/admin/sending">Connect Resend on the Email sending page</a>: paste the key and the app does the rest.</p>'
       : heldN ? '<p class="adm-help" style="margin:0 0 12px">' + heldTxt + ' were kept in the outbox before sending was switched on. They were not delivered.</p>' : '') +
     list(miss) + (opt.length ? '<details class="adm-x" style="margin-top:10px"><summary>' + opt.length + ' optional</summary>' + list(opt) + '</details>' : '')) + '</div>';
 }
@@ -1395,6 +1400,9 @@ async function runTick(t) {
   bg('campaigns', campaigns.run(t));
   bg('flows', flows.run(t));
   bg('stripe', stripeAuto.ensure(t)); // creates the Stripe prices and webhooks once a key is set
+  await emailOps.load();
+  bg('email retry', msg.retryDue(t)); // emails that hit a temporary error
+  bg('email setup', emailOps.ensure(t)); // Resend domains and webhook once a key is set
   const cx = effects.channex;
   if (cx.ready()) { const g = await cx.gate(ical); if (g.live) { bg('channex feed', cx.pull()); if (daily || ical) bg('channex hook', cx.ensureHook()); } }
   for (const id of await ws.liveIds()) {

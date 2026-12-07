@@ -70,5 +70,9 @@ create index if not exists dial_calls_fu on dial_calls(follow_up_done, follow_up
 create table if not exists dial_locks (lead_id bigint primary key, agent text not null, until bigint not null);
 create index if not exists lead_seq_due on lead_seq(status, next_at);
 create index if not exists outbox_ws on outbox(workspace_id, created_at);
+-- email deliverability (server/email-ops.js): addresses that bounced or complained, and webhook lookups by provider id
+create table if not exists email_suppress (email text primary key, reason text not null, detail text, source text, at bigint not null);
+create index if not exists outbox_pid on outbox(provider_id);
+create index if not exists outbox_status on outbox(status, created_at);
 create index if not exists pay_ws on payments(workspace_id, booking_id);
 `;

@@ -15301,6 +15301,10 @@ create index if not exists dial_calls_fu on dial_calls(follow_up_done, follow_up
 create table if not exists dial_locks (lead_id bigint primary key, agent text not null, until bigint not null);
 create index if not exists lead_seq_due on lead_seq(status, next_at);
 create index if not exists outbox_ws on outbox(workspace_id, created_at);
+-- email deliverability (server/email-ops.js): addresses that bounced or complained, and webhook lookups by provider id
+create table if not exists email_suppress (email text primary key, reason text not null, detail text, source text, at bigint not null);
+create index if not exists outbox_pid on outbox(provider_id);
+create index if not exists outbox_status on outbox(status, created_at);
 create index if not exists pay_ws on payments(workspace_id, booking_id);
 `;
   }
@@ -15310,7 +15314,7 @@ create index if not exists pay_ws on payments(workspace_id, booking_id);
 var require_db = __commonJS({
   "server/db.js"(exports, module) {
     var SCHEMA = require_schema();
-    var PK = { payments: ["id"], kv: ["k"], secrets: ["workspace_id", "name"], lead_seq: ["lead_id"], lead_optout: ["email"], domains: ["host"], dial_locks: ["lead_id"] };
+    var PK = { payments: ["id"], kv: ["k"], secrets: ["workspace_id", "name"], lead_seq: ["lead_id"], lead_optout: ["email"], email_suppress: ["email"], domains: ["host"], dial_locks: ["lead_id"] };
     var SERIAL = /* @__PURE__ */ new Set(["outbox", "leads", "ai_ledger", "dial_calls"]);
     function translate(sql) {
       let s = sql.trim();
@@ -16802,44 +16806,127 @@ var require_messaging = __commonJS({
         html = html.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/g, (m, k) => esc(vars[k] == null ? "" : vars[k]));
         return html;
       }
+      const supGet = db.prepare("SELECT reason FROM email_suppress WHERE email = ?");
+      async function suppressed(to, marketing) {
+        try {
+          const r = await supGet.get(String(to).toLowerCase());
+          return r && (r.reason !== "complaint" || marketing) ? r.reason : null;
+        } catch (_) {
+          return null;
+        }
+      }
+      const metaUpd = db.prepare("UPDATE outbox SET status = ?, provider_id = ?, error = ?, meta = ? WHERE id = ?");
+      const RETRY = [5 * 6e4, 30 * 6e4, 2 * 36e5];
+      const transient = (e) => !e.status || e.status === 429 || e.status >= 500;
+      async function deliver(provider, m, att, headers) {
+        let res, j;
+        if (provider === "resend") {
+          res = await fetch((cfg.email.apiBase || "https://api.resend.com") + "/emails", {
+            method: "POST",
+            headers: { authorization: "Bearer " + cfg.email.resendKey, "content-type": "application/json" },
+            body: JSON.stringify({ from: m.from || cfg.email.from, to: [m.to], subject: m.subject, text: m.text, html: m.html || void 0, reply_to: m.replyTo || void 0, headers, attachments: att.length ? att.map((a) => ({ filename: a.filename, content: a.b64, content_type: a.type })) : void 0 })
+          });
+          j = await res.json().catch(() => ({}));
+          if (!res.ok) throw Object.assign(new Error(j.message || "Resend error " + res.status), { status: res.status });
+          return j.id || null;
+        }
+        res = await fetch((cfg.email.apiBase || "https://api.postmarkapp.com") + "/email", {
+          method: "POST",
+          headers: { "X-Postmark-Server-Token": cfg.email.postmarkToken, "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ From: m.from || cfg.email.from, To: m.to, Subject: m.subject, TextBody: m.text, HtmlBody: m.html || void 0, ReplyTo: m.replyTo || void 0, Headers: Object.entries(headers).map(([Name, Value]) => ({ Name, Value })), Attachments: att.length ? att.map((a) => ({ Name: a.filename, Content: a.b64, ContentType: a.type })) : void 0, MessageStream: m.broadcast ? "broadcast" : "outbound" })
+        });
+        j = await res.json().catch(() => ({}));
+        if (!res.ok || j.ErrorCode) throw Object.assign(new Error(j.Message || "Postmark error " + res.status), { status: res.ok ? 422 : res.status });
+        return j.MessageID || null;
+      }
+      const unsubHeaders = (u) => u ? { "List-Unsubscribe": "<" + u + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {};
       async function sendEmail({ workspaceId, to, subject, text, html, from, replyTo, meta, unsubscribeUrl, attachments }) {
         const att = (attachments || []).map((a) => ({ filename: a.filename, type: a.type || "application/octet-stream", b64: Buffer.from(a.content).toString("base64") }));
         if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return { ok: false, error: "No valid email address" };
         const provider = cfg.email.provider;
-        const r = await ins.run(workspaceId || null, "email", to, subject, text || "", html || null, provider ? "sending" : "test", provider || "test-outbox", JSON.stringify(Object.assign({}, meta, att.length ? { attachments: att.map((a) => a.filename) } : {})), Date.now());
+        const marketing = !!(unsubscribeUrl || meta && meta.broadcast);
+        const m = Object.assign({}, meta, att.length ? { attachments: att.map((a) => a.filename) } : {}, { send: { from: from || void 0, replyTo: replyTo || void 0, unsub: unsubscribeUrl || void 0 } });
+        const sup = await suppressed(to, marketing);
+        if (sup) {
+          const r2 = await ins.run(workspaceId || null, "email", to, subject, text || "", html || null, "suppressed", provider || "test-outbox", JSON.stringify(m), Date.now());
+          await upd.run("suppressed", null, sup === "complaint" ? "Not sent: this person marked an earlier email as spam" : "Not sent: this address bounced before", Number(r2.lastInsertRowid));
+          return { ok: true, id: Number(r2.lastInsertRowid), suppressed: sup };
+        }
+        const r = await ins.run(workspaceId || null, "email", to, subject, text || "", html || null, provider ? "sending" : "test", provider || "test-outbox", JSON.stringify(m), Date.now());
         const id = Number(r.lastInsertRowid);
         if (!provider) return { ok: true, id, test: true };
-        const headers = {};
-        if (unsubscribeUrl) {
-          headers["List-Unsubscribe"] = "<" + unsubscribeUrl + ">";
-          headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
-        }
         try {
-          let res, j;
-          if (provider === "resend") {
-            res = await fetch((cfg.email.apiBase || "https://api.resend.com") + "/emails", {
-              method: "POST",
-              headers: { authorization: "Bearer " + cfg.email.resendKey, "content-type": "application/json" },
-              body: JSON.stringify({ from: from || cfg.email.from, to: [to], subject, text, html, reply_to: replyTo || void 0, headers, attachments: att.length ? att.map((a) => ({ filename: a.filename, content: a.b64, content_type: a.type })) : void 0 })
-            });
-            j = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(j.message || "Resend error " + res.status);
-            await upd.run("sent", j.id || null, null, id);
-          } else {
-            res = await fetch((cfg.email.apiBase || "https://api.postmarkapp.com") + "/email", {
-              method: "POST",
-              headers: { "X-Postmark-Server-Token": cfg.email.postmarkToken, "content-type": "application/json", accept: "application/json" },
-              body: JSON.stringify({ From: from || cfg.email.from, To: to, Subject: subject, TextBody: text, HtmlBody: html, ReplyTo: replyTo || void 0, Headers: Object.entries(headers).map(([Name, Value]) => ({ Name, Value })), Attachments: att.length ? att.map((a) => ({ Name: a.filename, Content: a.b64, ContentType: a.type })) : void 0, MessageStream: meta && meta.broadcast ? "broadcast" : "outbound" })
-            });
-            j = await res.json().catch(() => ({}));
-            if (!res.ok || j.ErrorCode) throw new Error(j.Message || "Postmark error " + res.status);
-            await upd.run("sent", j.MessageID || null, null, id);
-          }
+          const pid = await deliver(provider, { to, subject, text, html, from, replyTo, broadcast: meta && meta.broadcast }, att, unsubHeaders(unsubscribeUrl));
+          await upd.run("sent", pid, null, id);
           return { ok: true, id };
         } catch (e) {
+          if (transient(e) && !att.length) {
+            m.tries = 1;
+            m.next = Date.now() + RETRY[0];
+            await metaUpd.run("retry", null, String(e.message).slice(0, 300), JSON.stringify(m), id);
+            return { ok: true, id, queued: true };
+          }
           await upd.run("failed", null, String(e.message).slice(0, 300), id);
           return { ok: false, id, error: e.message };
         }
+      }
+      const rowGet = db.prepare("SELECT * FROM outbox WHERE id = ?");
+      async function resend(id, why) {
+        const row = await rowGet.get(id);
+        if (!row || row.channel !== "email") return { ok: false, error: "Not found" };
+        if (why === "release" ? row.status !== "test" : row.status !== "retry") return { ok: false, error: "Already handled" };
+        const provider = cfg.email.provider;
+        if (!provider) return { ok: false, error: "Email sending is not connected" };
+        let m = {};
+        try {
+          m = JSON.parse(row.meta || "{}") || {};
+        } catch (_) {
+        }
+        if (m.attachments) return { ok: false, error: "Has attachments, which are not kept" };
+        const sd = m.send || {}, marketing = !!(sd.unsub || m.broadcast);
+        const sup = await suppressed(row.recipient, marketing);
+        if (sup) {
+          await upd.run("suppressed", null, "Not sent: on the do-not-email list (" + sup + ")", id);
+          return { ok: false, error: "suppressed" };
+        }
+        if (why === "release") {
+          m.released = Date.now();
+          delete m.tries;
+          delete m.next;
+        }
+        try {
+          const pid = await deliver(provider, { to: row.recipient, subject: row.subject, text: row.body, html: row.html, from: sd.from, replyTo: sd.replyTo, broadcast: m.broadcast }, [], unsubHeaders(sd.unsub));
+          delete m.next;
+          await metaUpd.run("sent", pid, null, JSON.stringify(m), id);
+          return { ok: true, id };
+        } catch (e) {
+          const tries = (m.tries || 0) + 1;
+          if (why !== "release" && transient(e) && tries <= RETRY.length) {
+            m.tries = tries;
+            m.next = Date.now() + RETRY[tries - 1];
+            await metaUpd.run("retry", null, String(e.message).slice(0, 300), JSON.stringify(m), id);
+          } else {
+            m.tries = tries;
+            delete m.next;
+            await metaUpd.run("failed", null, String(e.message).slice(0, 300), JSON.stringify(m), id);
+          }
+          return { ok: false, id, error: e.message };
+        }
+      }
+      const retryRows = db.prepare("SELECT id, meta FROM outbox WHERE status = 'retry' ORDER BY id LIMIT 200");
+      async function retryDue(t) {
+        if (!cfg.email.provider) return 0;
+        let n = 0;
+        for (const r of await retryRows.all()) {
+          let m = {};
+          try {
+            m = JSON.parse(r.meta || "{}") || {};
+          } catch (_) {
+          }
+          if ((m.next || 0) > (t || Date.now())) continue;
+          if ((await resend(r.id)).ok) n++;
+        }
+        return n;
       }
       const e164 = (n) => {
         let x = String(n || "").replace(/[^\d+]/g, "");
@@ -16869,7 +16956,7 @@ var require_messaging = __commonJS({
           return { ok: false, id, error: e.message };
         }
       }
-      return { sendEmail, sendSms, template, outbox: (wid, n) => list.all(wid, n || 50), e164 };
+      return { sendEmail, sendSms, template, outbox: (wid, n) => list.all(wid, n || 50), e164, resend, retryDue, suppressed };
     };
   }
 });
@@ -19287,7 +19374,7 @@ var require_backup = __commonJS({
   "server/backup.js"(exports, module) {
     var fs = require_vfs();
     var path = __require("node:path");
-    var TABLES = ["workspaces", "users", "sessions", "domains", "outbox", "leads", "payments", "secrets", "resets", "lead_seq", "lead_optout", "kv", "affiliates", "referrals", "commissions", "aff_payouts", "aff_clicks"];
+    var TABLES = ["workspaces", "users", "sessions", "domains", "outbox", "leads", "payments", "secrets", "resets", "lead_seq", "lead_optout", "kv", "affiliates", "referrals", "commissions", "aff_payouts", "aff_clicks", "email_suppress"];
     module.exports = function({ db, cfg, log }) {
       const dir = path.join(cfg.dataDir, "backups");
       async function dump() {
@@ -20708,7 +20795,7 @@ var require_admin_shell = __commonJS({
     var NAV = [
       ["Team", [["overview", "/admin", "dash", "Overview"], ["leads", "/admin/leads", "users", "Leads"], ["outreach", "/admin/outreach", "phone", "Outreach"], ["dialler", "/admin/dialler", "phone", "Dialler"], ["hosts", "/admin/hosts", "home", "Users"], ["sites", "/admin/sites", "check", "Sites to finish"], ["partners", "/admin/affiliates", "share", "Partners"]]],
       ["Marketing", [["flows", "/admin/flows", "spark", "Sales flows"], ["campaigns", "/admin/campaigns", "mail", "Email campaigns"], ["emails", "/admin/emails", "doc", "Email templates"], ["social", "/admin/social", "share", "Social posts"]]],
-      ["Settings", [["settings", "/admin/settings", "gear", "Stripe, links and backups"]]]
+      ["Settings", [["sending", "/admin/sending", "mail", "Email sending"], ["settings", "/admin/settings", "gear", "Stripe, links and backups"]]]
     ];
     var CSS = `
 .x-app a.a-nav,.x-app a.a-tab,.x-app a.a-biz,.x-app a.a-side-foot{text-decoration:none}
@@ -22189,6 +22276,393 @@ var require_flows = __commonJS({
         return { subject: m.subject, html: m.html.replace('<li style="margin:0 0 6px">{todo}</li>', s.todo.map((t) => '<li style="margin:0 0 6px">' + esc(t) + "</li>").join("")) };
       }
       return { FLOWS, run, settings, toggle, overview, openCalls, alerts, doneAlert, markCall, seen, cancelling, pause, pauseOk, pauseUrl, pauseFailed, sample };
+    };
+  }
+});
+
+// server/email-ops.js
+var require_email_ops = __commonJS({
+  "server/email-ops.js"(exports, module) {
+    var crypto = __require("crypto");
+    var EVENTS = ["email.sent", "email.delivered", "email.delivery_delayed", "email.bounced", "email.complained", "email.failed", "email.suppressed", "email.opened", "email.clicked"];
+    var DAY = 864e5;
+    module.exports = function({ db, cfg, msg, log, env }) {
+      env = env || process.env;
+      const get = db.prepare("SELECT v FROM kv WHERE k = ?"), set = db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)"), del = db.prepare("DELETE FROM kv WHERE k = ?");
+      const KEY = "config:resend_key", STATE = "config:resend";
+      const envKey = !!cfg.email.resendKey, postmark = !cfg.email.resendKey && !!cfg.email.postmarkToken;
+      const api = () => cfg.email.apiBase || "https://api.resend.com";
+      const box = crypto.createHash("sha256").update("bb-resend-key:" + cfg.secret).digest();
+      const seal = (t) => {
+        const iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", box, iv);
+        const e = Buffer.concat([c.update(t, "utf8"), c.final()]);
+        return Buffer.concat([iv, c.getAuthTag(), e]).toString("base64");
+      };
+      const unseal = (b64) => {
+        const b = Buffer.from(b64, "base64"), d = crypto.createDecipheriv("aes-256-gcm", box, b.subarray(0, 12));
+        d.setAuthTag(b.subarray(12, 28));
+        return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8");
+      };
+      const fp = () => crypto.createHash("sha256").update(String(cfg.email.resendKey || "")).digest("hex").slice(0, 16);
+      const readState = async () => {
+        const r = await get.get(STATE);
+        try {
+          return r ? JSON.parse(r.v) : {};
+        } catch (_) {
+          return {};
+        }
+      };
+      const saveState = (s) => set.run(STATE, JSON.stringify(s));
+      let loaded = null;
+      async function loadKey() {
+        if (envKey || postmark) return;
+        const r = await get.get(KEY);
+        let k = "";
+        try {
+          k = r ? unseal(r.v) : "";
+        } catch (_) {
+          log("email config", "saved Resend key could not be read");
+        }
+        cfg.email.resendKey = k || void 0;
+        cfg.email.provider = k ? "resend" : null;
+      }
+      function load() {
+        if (!loaded) loaded = loadKey().catch((e) => {
+          loaded = null;
+          log("email config", e.message);
+        });
+        return loaded;
+      }
+      async function resend(method, p, body, key) {
+        const res = await fetch(api() + p, { method, headers: { authorization: "Bearer " + (key || cfg.email.resendKey), "content-type": "application/json" }, body: body ? JSON.stringify(body) : void 0 });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw Object.assign(new Error(j.message || "Resend error " + res.status), { status: res.status, name2: j.name });
+        return j;
+      }
+      const restricted = (e) => e && (e.name2 === "restricted_api_key" || /restricted/i.test(e.message || ""));
+      async function saveKey(k) {
+        k = String(k || "").trim();
+        if (envKey) return { error: "This server already has RESEND_API_KEY in its settings, which wins over a saved key." };
+        if (postmark) return { error: "This server sends through Postmark (POSTMARK_TOKEN is set)." };
+        if (!/^re_[A-Za-z0-9_]{10,}$/.test(k)) return { error: "That does not look like a Resend API key. It starts with re_." };
+        let sendOnly = false;
+        try {
+          await resend("GET", "/domains", null, k);
+        } catch (e) {
+          if (restricted(e)) sendOnly = true;
+          else return { error: "Resend did not accept that key: " + e.message };
+        }
+        await set.run(KEY, seal(k));
+        cfg.email.resendKey = k;
+        cfg.email.provider = "resend";
+        loaded = Promise.resolve();
+        const s = { fp: fp(), sendOnly, at: Date.now() };
+        await saveState(s);
+        if (sendOnly) return { ok: true, sendOnly: true };
+        const r = await ensure(Date.now(), true);
+        return { ok: true, setup: r };
+      }
+      async function removeKey() {
+        if (envKey || postmark) return { error: "The key is set in the server settings, so it cannot be removed here." };
+        await del.run(KEY);
+        await del.run(STATE);
+        cfg.email.resendKey = void 0;
+        cfg.email.provider = null;
+        loaded = Promise.resolve();
+        return { ok: true };
+      }
+      const domainOf = (a) => (String(a || "").match(/@([^>\s]+)>?\s*$/) || [])[1] || "";
+      const sendingDomains = () => [...new Set([domainOf(cfg.email.from), domainOf(cfg.leads && cfg.leads.from), cfg.email.guestFromDomain].filter(Boolean).map((x) => x.toLowerCase()))];
+      const hookUrl = () => cfg.baseUrl + "/webhooks/resend";
+      async function ensure(t = Date.now(), force) {
+        await load();
+        if (cfg.email.provider !== "resend") return null;
+        const s = await readState();
+        if (s.fp !== fp()) {
+          for (const k of Object.keys(s)) delete s[k];
+          s.fp = fp();
+        }
+        if (s.sendOnly) return s;
+        const allGood = s.domains && sendingDomains().every((d) => s.domains[d] && s.domains[d].status === "verified") && s.webhookId;
+        if (!force && s.at && t - s.at < (allGood ? 6 * 36e5 : 30 * 6e4)) return s;
+        s.at = t;
+        s.error = "";
+        try {
+          const list = (await resend("GET", "/domains")).data || [];
+          s.domains = s.domains || {};
+          for (const name of sendingDomains()) {
+            let d = list.find((x) => String(x.name).toLowerCase() === name);
+            if (!d) {
+              d = await resend("POST", "/domains", { name, region: "eu-west-1" });
+              log("email", "Added " + name + " to Resend");
+            }
+            const full = d.records ? d : await resend("GET", "/domains/" + d.id);
+            if (full.status !== "verified" && (force || s.domains[name] && s.domains[name].status !== full.status || !s.domains[name])) await resend("POST", "/domains/" + d.id + "/verify").catch(() => {
+            });
+            s.domains[name] = { id: d.id, status: full.status, region: full.region, records: (full.records || []).map((r) => ({ record: r.record, type: r.type, name: r.name, value: r.value, priority: r.priority, ttl: r.ttl, status: r.status })) };
+          }
+          if (!s.webhookId || !s.webhookSecret) {
+            const hooks = (await resend("GET", "/webhooks").catch(() => ({ data: [] }))).data || [];
+            let h = hooks.find((x) => x.endpoint === hookUrl());
+            if (h) h = await resend("GET", "/webhooks/" + h.id);
+            else {
+              h = await resend("POST", "/webhooks", { endpoint: hookUrl(), events: EVENTS });
+              log("email", "Resend webhook created");
+            }
+            if (h && h.signing_secret) {
+              s.webhookId = h.id;
+              s.webhookSecret = seal(h.signing_secret);
+            }
+          }
+        } catch (e) {
+          if (restricted(e)) s.sendOnly = true;
+          else {
+            s.error = e.message;
+            log("email setup", e.message);
+          }
+        }
+        await saveState(s);
+        return s;
+      }
+      async function hookSecret() {
+        if (env.RESEND_WEBHOOK_SECRET) return env.RESEND_WEBHOOK_SECRET;
+        const s = await readState();
+        try {
+          return s.webhookSecret ? unseal(s.webhookSecret) : "";
+        } catch (_) {
+          return "";
+        }
+      }
+      function verify(secret, headers, raw, now) {
+        const id = headers["svix-id"], ts = headers["svix-timestamp"], sig = String(headers["svix-signature"] || "");
+        if (!secret || !id || !ts || !sig) return false;
+        if (Math.abs((now || Date.now()) / 1e3 - Number(ts)) > 300) return false;
+        const key = Buffer.from(String(secret).replace(/^whsec_/, ""), "base64");
+        const want = Buffer.from(crypto.createHmac("sha256", key).update(id + "." + ts + "." + raw).digest("base64"));
+        return sig.split(" ").some((p) => {
+          const v = Buffer.from(p.split(",")[1] || "");
+          return v.length === want.length && crypto.timingSafeEqual(v, want);
+        });
+      }
+      const byPid = db.prepare("SELECT id, status, meta FROM outbox WHERE provider_id = ? ORDER BY id DESC LIMIT 1");
+      const setRow = db.prepare("UPDATE outbox SET status = ?, error = ?, meta = ? WHERE id = ?");
+      const supSet = db.prepare("INSERT OR REPLACE INTO email_suppress (email, reason, detail, source, at) VALUES (?, ?, ?, ?, ?)");
+      const supOne = db.prepare("SELECT reason FROM email_suppress WHERE email = ?");
+      const optOut = db.prepare("INSERT OR IGNORE INTO lead_optout (email, at) VALUES (?, ?)");
+      async function suppress(email, reason, detail, source) {
+        email = String(email || "").trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return false;
+        const was = await supOne.get(email);
+        if (was && was.reason === "bounce" && reason === "complaint") reason = "bounce";
+        await supSet.run(email, reason, String(detail || "").slice(0, 300), source || "resend", Date.now());
+        if (reason !== "bounce") await optOut.run(email, Date.now());
+        return true;
+      }
+      async function webhook(raw, headers) {
+        const secret = await hookSecret();
+        if (!verify(secret, headers, raw)) return { status: 401 };
+        let ev;
+        try {
+          ev = JSON.parse(raw);
+        } catch (_) {
+          return { status: 400 };
+        }
+        const d = ev.data || {}, type = String(ev.type || ""), to = [].concat(d.to || [])[0];
+        const row = d.email_id ? await byPid.get(d.email_id) : null;
+        let m = {};
+        if (row) try {
+          m = JSON.parse(row.meta || "{}") || {};
+        } catch (_) {
+        }
+        const at = Date.parse(ev.created_at || "") || Date.now();
+        const put = (status, error) => row && setRow.run(status, error == null ? null : String(error).slice(0, 300), JSON.stringify(m), row.id);
+        if (type === "email.delivered") {
+          if (row && ["sent", "sending", "retry"].includes(row.status)) {
+            m.delivered = at;
+            await put("delivered");
+          }
+        } else if (type === "email.delivery_delayed") {
+          if (row) {
+            m.delayed = at;
+            await put(row.status);
+          }
+        } else if (type === "email.bounced") {
+          const b = d.bounce || {}, hard = /permanent/i.test(b.type || "") || !b.type;
+          m.bounce = { type: b.type || "", sub: b.subType || "", at };
+          await put("bounced", b.message || "Bounced");
+          if (hard) await suppress(to, "bounce", b.message || b.subType || "Hard bounce");
+        } else if (type === "email.complained") {
+          m.complained = at;
+          await put("complained", "Marked as spam by the recipient");
+          await suppress(to, "complaint", "Marked an email as spam");
+        } else if (type === "email.suppressed") {
+          await put("suppressed", d.suppressed && d.suppressed.message || "On Resend's suppression list");
+          await suppress(to, "bounce", "On Resend's suppression list");
+        } else if (type === "email.failed") {
+          await put("failed", d.failed && d.failed.reason || "Resend could not send it");
+        } else if (type === "email.opened") {
+          if (row) {
+            m.opened = m.opened || at;
+            m.opens = (m.opens || 0) + 1;
+            await put(row.status);
+          }
+        } else if (type === "email.clicked") {
+          if (row) {
+            m.clicked = m.clicked || at;
+            m.clicks = (m.clicks || 0) + 1;
+            await put(row.status);
+          }
+        }
+        return { status: 200 };
+      }
+      const dnsCache = /* @__PURE__ */ new Map();
+      async function txt(name) {
+        const c = dnsCache.get(name);
+        if (c && Date.now() - c.at < 5 * 6e4) return c.v;
+        let v = null;
+        try {
+          const r = await fetch("https://dns.google/resolve?type=TXT&name=" + encodeURIComponent(name), { signal: AbortSignal.timeout(4e3) });
+          const j = await r.json();
+          v = (j.Answer || []).filter((a) => a.type === 16).map((a) => String(a.data).replace(/^"|"$/g, "").replace(/"\s*"/g, ""));
+        } catch (_) {
+          v = null;
+        }
+        dnsCache.set(name, { at: Date.now(), v });
+        return v;
+      }
+      const orgDomain = (d) => {
+        const p = d.split(".");
+        return p.slice(/^(co|org|ac|gov|ltd|plc|me|net)$/.test(p[p.length - 2]) && p.length > 2 ? -3 : -2).join(".");
+      };
+      async function dmarc(domain) {
+        for (const n of [domain, orgDomain(domain)]) {
+          const r = await txt("_dmarc." + n);
+          if (r === null) return { unknown: true };
+          const rec = r.find((x) => /^v=DMARC1/i.test(x));
+          if (rec) return { on: n, record: rec, policy: ((rec.match(/;\s*p=(\w+)/i) || [])[1] || "").toLowerCase() };
+        }
+        return { missing: true };
+      }
+      async function stats(days) {
+        const since = Date.now() - (days || 30) * DAY;
+        const rows = await db.prepare("SELECT status, count(*) AS n FROM outbox WHERE channel = 'email' AND created_at > ? GROUP BY status").all(since);
+        const n = {};
+        for (const r of rows) n[r.status] = Number(r.n);
+        const out = (n.sent || 0) + (n.delivered || 0) + (n.bounced || 0) + (n.complained || 0);
+        return {
+          n,
+          out,
+          delivered: n.delivered || 0,
+          bounced: n.bounced || 0,
+          complained: n.complained || 0,
+          failed: n.failed || 0,
+          retry: n.retry || 0,
+          suppressed: n.suppressed || 0,
+          bounceRate: out ? (n.bounced || 0) / out : 0,
+          complaintRate: out ? (n.complained || 0) / out : 0
+        };
+      }
+      function admin({ ui, E, send, formParams, email }) {
+        const pct = (x) => (Math.round(x * 1e3) / 10).toFixed(1) + "%";
+        const when = (t) => new Date(Number(t)).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+        const PILL = { verified: "good", pending: "warn", not_started: "muted", failed: "bad", temporary_failure: "warn" };
+        const LABEL = { verified: "Verified", pending: "Checking", not_started: "Waiting for DNS", failed: "Failed", temporary_failure: "Retrying" };
+        const btn = (action, label, hidden, cls) => '<form method="post" action="/admin/sending/' + action + '" style="display:inline">' + (hidden || "") + '<button class="btn ' + (cls || "ghost") + ' sm" type="submit">' + E(label) + "</button></form>";
+        async function page(req, res, note, err) {
+          await load();
+          const s = await readState(), st = await stats(30), me = await email();
+          const on = cfg.email.provider, keyFrom = envKey ? "server settings" : postmark ? "Postmark" : "team page";
+          const held = await db.prepare("SELECT id, recipient, subject, meta, created_at FROM outbox WHERE channel = 'email' AND status = 'test' ORDER BY id DESC LIMIT 60").all();
+          const problems = await db.prepare("SELECT id, recipient, subject, status, error, created_at FROM outbox WHERE channel = 'email' AND status IN ('failed', 'bounced', 'complained', 'retry') ORDER BY id DESC LIMIT 25").all();
+          const sup = await db.prepare("SELECT email, reason, detail, source, at FROM email_suppress ORDER BY at DESC LIMIT 200").all().catch(() => null);
+          const kpis = '<div class="adm-kpis">' + ui.kpi("Emails sent, 30 days", st.out + st.failed, "", st.delivered + " confirmed delivered") + ui.kpi("Bounce rate", pct(st.bounceRate), "", st.bounceRate > 0.04 ? "Too high: clean the list now" : st.bounceRate > 0.02 ? "Watch this: keep it under 2%" : "Healthy: under 2%") + ui.kpi("Spam complaints", pct(st.complaintRate), "", st.complaintRate >= 3e-3 ? "Over Gmail's 0.3% limit" : st.complaintRate > 1e-3 ? "Keep it under 0.1%" : "Healthy: under 0.1%") + ui.kpi("Waiting to retry", st.retry, "", st.failed + " failed for good") + ui.kpi("Held, not sent", held.length, "", on ? "made before sending was on" : "sending is off") + "</div>";
+          const conn = ui.card(
+            "Connection",
+            on ? ui.pill("good", "Sending") : ui.pill("bad", "Off"),
+            (on ? '<p class="adm-help" style="margin:0 0 12px">Sending through <b>' + E(on === "resend" ? "Resend" : "Postmark") + "</b>, key from the " + E(keyFrom) + (on === "resend" && cfg.email.resendKey ? " (ending " + E(String(cfg.email.resendKey).slice(-4)) + ")" : "") + ". From address: <code>" + E(cfg.email.from) + "</code>. Guest emails: <code>bookings@" + E(cfg.email.guestFromDomain) + "</code>.</p>" + (s.sendOnly ? '<p class="adm-help" style="margin:0 0 12px"><b>This key can only send.</b> To see domain status and switch on bounce handling automatically, paste a Full access key instead.</p>' : "") + (s.error ? '<p class="adm-help" style="margin:0 0 12px;color:var(--bad)">Last setup check: ' + E(s.error) + "</p>" : "") + '<div class="adm-inline">' + btn("test", "Send a test to " + me, "", "primary") + (on === "resend" && !s.sendOnly ? " " + btn("verify", "Check domains again") : "") + (!envKey && !postmark && on ? " " + btn("forget", "Remove key") : "") + "</div>" : '<p class="adm-help" style="margin:0 0 12px">No email goes out until this is connected. Booking confirmations, door codes, password resets and host emails are kept as held emails instead.</p><ol class="adm-help" style="margin:0 0 12px;padding-left:18px"><li>Sign in at <a href="https://resend.com/api-keys" target="_blank" rel="noopener">resend.com/api-keys</a> (the free plan is enough to start).</li><li>Create an API key with <b>Full access</b>, so the app can add the domains and webhook for you.</li><li>Paste it here. The app adds ' + sendingDomains().map((d) => "<code>" + E(d) + "</code>").join(" and ") + " to Resend and shows the DNS records to add in 20i.</li></ol>") + (!envKey && !postmark ? '<form method="post" action="/admin/sending/key" class="adm-form" style="margin-top:12px">' + ui.field("key", "", on ? "Replace the Resend API key" : "Resend API key", { ph: "re_\u2026", type: "password", req: true, extra: ' autocomplete="off"' }) + '<div class="row"><button class="btn primary" type="submit">Save and set up</button></div></form>' : "")
+          );
+          let doms = "";
+          for (const name of sendingDomains()) {
+            const d = (s.domains || {})[name], dm = await dmarc(name);
+            const recs = d && d.records && d.records.length ? ui.table(["Type", "Name (host) in 20i", "Value", "Priority", "Status"], d.records.map((r) => "<tr><td>" + E(r.type) + "</td><td><code>" + E(r.name) + '</code></td><td style="max-width:360px;word-break:break-all"><code>' + E(r.value) + "</code></td><td>" + E(r.priority == null ? "" : r.priority) + "</td><td>" + ui.pill(PILL[r.status] || "muted", LABEL[r.status] || r.status || "") + "</td></tr>")) : "";
+            const dmTxt = dm.unknown ? "Could not check DMARC just now." : dm.missing ? "<b>No DMARC record.</b> Gmail and Yahoo expect one from anyone sending in bulk. In 20i add a TXT record with the name <code>_dmarc</code> and the value <code>v=DMARC1; p=none; rua=mailto:" + E(cfg.company.support || "hello@" + orgDomain(name)) + "</code>. Move to <code>p=quarantine</code> after a month of clean reports." : "DMARC is set on <code>" + E(dm.on) + "</code> with policy <b>" + E(dm.policy || "none") + "</b>." + (dm.policy === "none" ? " That is fine to start. Tighten it to quarantine once a month of reports look clean." : "");
+            doms += ui.card(
+              name,
+              d ? ui.pill(PILL[d.status] || "muted", LABEL[d.status] || d.status) : ui.pill("muted", on === "resend" && !s.sendOnly ? "Not added yet" : "Not checked"),
+              (recs ? '<p class="adm-help" style="margin:0 0 10px">Add these in 20i: <b>Manage Hosting \u2192 booking-booster.co.uk \u2192 Manage DNS</b>. Type the name exactly as shown (20i adds the domain itself). The SPF record goes on the <code>send</code> name, not the bare domain, so it does not clash with your existing mailbox SPF. DNS can take up to an hour; the app checks every 30 minutes.</p>' + recs : "") + '<p class="adm-help" style="margin:10px 0 0">' + dmTxt + "</p>"
+            );
+          }
+          const heldCard = ui.card(
+            "Held emails",
+            held.length ? held.length + (held.length === 60 ? "+" : "") : "",
+            held.length ? '<form method="post" action="/admin/sending/release"><p class="adm-help" style="margin:0 0 10px">These were made while sending was off and were never delivered. Tick the ones that still make sense to send now (a welcome email, a password reset from minutes ago is probably stale). They go exactly as written.</p>' + ui.table(["", "To", "Subject", "Made"], held.map((h) => '<tr><td><input type="checkbox" name="id" value="' + h.id + '"' + (on ? "" : " disabled") + "></td><td>" + E(h.recipient) + "</td><td>" + E(h.subject || "") + '</td><td class="num">' + when(h.created_at) + "</td></tr>")) + '<div class="row" style="margin-top:12px">' + (on ? '<button class="btn primary sm" type="submit">Send the ticked emails</button>' : '<span class="adm-help">Connect sending first.</span>') + "</div></form>" : '<p class="adm-help" style="margin:0">Nothing held.</p>'
+          );
+          const probCard = ui.card(
+            "Problems",
+            problems.length ? "latest " + problems.length : "",
+            ui.table(["To", "Subject", "What happened", "When"], problems.map((r) => "<tr><td>" + E(r.recipient) + "</td><td>" + E(r.subject || "") + "</td><td>" + ui.pill(r.status === "retry" ? "warn" : "bad", { retry: "Retrying", failed: "Failed", bounced: "Bounced", complained: "Spam complaint" }[r.status] || r.status) + ' <small class="adm-help">' + E(r.error || "") + '</small></td><td class="num">' + when(r.created_at) + "</td></tr>"), "No failed, bounced or complained emails."),
+            "a-flush"
+          );
+          const supCard = ui.card(
+            "Do-not-email list",
+            sup ? sup.length + " address" + (sup.length === 1 ? "" : "es") : "needs a database update",
+            sup === null ? '<p class="adm-help" style="margin:0">Run <code>supabase/email.sql</code> once in Supabase to switch this on.</p>' : '<p class="adm-help" style="margin:0 0 10px">Bounced addresses get nothing. People who marked us as spam, or who you add here, get no marketing or sales emails, but still get booking and security emails.</p>' + ui.table(["Email", "Why", "Since", ""], sup.map((x) => "<tr><td>" + E(x.email) + "</td><td>" + E({ bounce: "Bounced", complaint: "Marked as spam", manual: "Asked us to stop" }[x.reason] || x.reason) + ' <small class="adm-help">' + E(x.detail || "") + '</small></td><td class="num">' + when(x.at) + "</td><td>" + btn("unsuppress", "Remove", '<input type="hidden" name="email" value="' + E(x.email) + '">') + "</td></tr>"), "Nobody yet.") + '<form method="post" action="/admin/sending/suppress" class="adm-form" style="margin-top:12px"><div class="row">' + ui.field("email", "", "Add someone who asked us to stop", { ph: "name@example.com", type: "email", req: true }) + '<button class="btn ghost sm" type="submit" style="align-self:flex-end">Add</button></div></form>'
+          );
+          send(res, 200, ui.shell({
+            title: "Email sending",
+            active: "sending",
+            email: me,
+            note,
+            err,
+            sub: "Whether email is going out, whether it is landing, and who must not be emailed.",
+            body: kpis + '<div class="a-grid adm-top"><div class="a-s8 adm-stack">' + conn + doms + '</div><div class="a-s4 adm-stack">' + heldCard + '</div></div><div class="adm-stack" style="margin-top:16px">' + probCard + supCard + "</div>"
+          }), "text/html; charset=utf-8", { "cache-control": "no-store" });
+        }
+        return async function(req, res, p, m) {
+          if (m === "GET" && p === "/admin/sending") return page(req, res);
+          if (m !== "POST") return false;
+          const fp2 = await formParams(req), f = Object.fromEntries(fp2);
+          if (p === "/admin/sending/key") {
+            const r = await saveKey(f.key);
+            if (r.error) return page(req, res, "", r.error);
+            return page(req, res, r.sendOnly ? "Key saved. Emails will now go out. It is a sending-only key, so add the domains and webhook in Resend yourself, or paste a Full access key." : "Key saved and Resend set up. Add the DNS records below in 20i." + (r.setup && r.setup.error ? " Setup said: " + r.setup.error : ""));
+          }
+          if (p === "/admin/sending/forget") {
+            const r = await removeKey();
+            return r.error ? page(req, res, "", r.error) : page(req, res, "Key removed. Emails are held again until a key is saved.");
+          }
+          if (p === "/admin/sending/verify") {
+            const r = await ensure(Date.now(), true);
+            return page(req, res, r && !r.error ? "Checked with Resend." : "", r && r.error ? r.error : "");
+          }
+          if (p === "/admin/sending/test") {
+            const to = await email();
+            if (!cfg.email.provider) return page(req, res, "", "Sending is not connected yet.");
+            const r = await msg.sendEmail({ to, subject: "Test email from Bookingbooster", text: "This is a test from the team page. If you can read it, sending works.\n\nSent " + (/* @__PURE__ */ new Date()).toUTCString(), html: '<p>This is a test from the team page. If you can read it, sending works.</p><p style="color:#666">Sent ' + E((/* @__PURE__ */ new Date()).toUTCString()) + "</p>", meta: { test: true } });
+            return r.ok ? page(req, res, "Test sent to " + to + (r.queued ? ". Resend was busy, so it will be retried in a few minutes." : ". Check your inbox and spam folder.")) : page(req, res, "", "The test did not send: " + r.error);
+          }
+          if (p === "/admin/sending/release") {
+            const list = [...new Set(fp2.getAll("id").map(Number).filter(Boolean))].slice(0, 100);
+            if (!list.length) return page(req, res, "", "Tick at least one email.");
+            let ok = 0, bad = 0;
+            for (const id of list) {
+              const r = await msg.resend(id, "release");
+              if (r.ok) ok++;
+              else bad++;
+            }
+            return page(req, res, ok + " sent" + (bad ? ", " + bad + " could not be sent (see Problems)" : "") + ".");
+          }
+          if (p === "/admin/sending/unsuppress") {
+            await db.prepare("DELETE FROM email_suppress WHERE email = ?").run(String(f.email || "").toLowerCase());
+            return page(req, res, "Removed " + f.email + " from the do-not-email list. Lead series stay stopped.");
+          }
+          if (p === "/admin/sending/suppress") {
+            return await suppress(f.email, "manual", "Added by the team", "team") ? page(req, res, "Added " + f.email + ".") : page(req, res, "", "That is not an email address.");
+          }
+          return false;
+        };
+      }
+      return { load, ensure, saveKey, webhook, verify, suppress, stats, admin, sendingDomains, EVENTS };
     };
   }
 });
@@ -27860,6 +28334,7 @@ var require_server = __commonJS({
     var adminUsers = require_admin_users();
     var stripeAuto = require_stripe_auto().auto({ cfg, stripe, db, log });
     var flows = require_flows()({ db, cfg, msg, auth, ws, leads, hostMail, stripe, log });
+    var emailOps = require_email_ops()({ db, cfg, msg, log: (...a) => log(...a) });
     var effects = require_effects()({ cfg, ws, msg, stripe, ai, auth, urls, db, log, payUrl, secrets });
     var googleVr = require_google_vr()({ cfg, ws, urls });
     ws.onEffects((w, fx) => effects(w, fx).catch((e) => log("effects", e.message)));
@@ -28536,6 +29011,7 @@ var require_server = __commonJS({
     async function route(req, res) {
       await db.ready;
       await stripeAuto.load();
+      await emailOps.load();
       const u = new URL(req.url, "http://x");
       const p = u.pathname;
       const m = req.method;
@@ -28617,6 +29093,10 @@ Disallow: /
       if (p.startsWith("/webhooks/twilio-voice/") && m === "POST") {
         if (await dialler(req)(req, res, p, m, u) === false) return notFound(res);
         return;
+      }
+      if (p === "/webhooks/resend" && m === "POST") {
+        const r = await emailOps.webhook(await body(req, 3e5), req.headers);
+        return json(res, { ok: r.status === 200 }, r.status);
       }
       let mm;
       if (mm = p.match(/^\/api\/public\/([a-z0-9-]+)\/(.+)$/)) {
@@ -28960,6 +29440,11 @@ Disallow: /
       if (p === "/admin/emails" || p.startsWith("/admin/emails/") || p === "/admin/social") {
         if (!await isAdmin(req)) return notFound(res);
         return await adminContent({ cfg, msg, leads, campaigns, social, ui: adminUi, E, send, email: async () => (await me(req) || {}).email })(req, res, p, m, u);
+      }
+      if (p === "/admin/sending" || p.startsWith("/admin/sending/")) {
+        if (!await isAdmin(req)) return notFound(res);
+        if (await emailOps.admin({ ui: adminUi, E, send, formParams: async (r) => new URLSearchParams(await body(r, 1e5)), email: async () => (await me(req) || {}).email })(req, res, p, m) === false) return notFound(res);
+        return;
       }
       if (p === "/admin/backup") {
         if (!await isAdmin(req)) return notFound(res);
@@ -29499,7 +29984,7 @@ Disallow: /
       return '<div style="margin-bottom:18px">' + A.card(
         "Not ready for paying hosts yet",
         miss.length + " of " + rows.filter((r) => r.must).length + " required settings missing",
-        (!cfg.email.provider ? '<p class="adm-help" style="margin:0 0 12px"><b>Email is not switched on.</b> Booking confirmations, check-in links, door codes, password resets and host emails are kept in the outbox and never delivered' + (heldN ? ": " + heldTxt + " held so far." : ".") + " Set RESEND_API_KEY on the server, with the sending domain verified in Resend.</p>" : heldN ? '<p class="adm-help" style="margin:0 0 12px">' + heldTxt + " were kept in the outbox before sending was switched on. They were not delivered.</p>" : "") + list(miss) + (opt.length ? '<details class="adm-x" style="margin-top:10px"><summary>' + opt.length + " optional</summary>" + list(opt) + "</details>" : "")
+        (!cfg.email.provider ? '<p class="adm-help" style="margin:0 0 12px"><b>Email is not switched on.</b> Booking confirmations, check-in links, door codes, password resets and host emails are kept in the outbox and never delivered' + (heldN ? ": " + heldTxt + " held so far." : ".") + ' <a href="/admin/sending">Connect Resend on the Email sending page</a>: paste the key and the app does the rest.</p>' : heldN ? '<p class="adm-help" style="margin:0 0 12px">' + heldTxt + " were kept in the outbox before sending was switched on. They were not delivered.</p>" : "") + list(miss) + (opt.length ? '<details class="adm-x" style="margin-top:10px"><summary>' + opt.length + " optional</summary>" + list(opt) + "</details>" : "")
       ) + "</div>";
     }
     async function marketingRow(A) {
@@ -29722,6 +30207,9 @@ Disallow: /
       bg("campaigns", campaigns.run(t));
       bg("flows", flows.run(t));
       bg("stripe", stripeAuto.ensure(t));
+      await emailOps.load();
+      bg("email retry", msg.retryDue(t));
+      bg("email setup", emailOps.ensure(t));
       const cx = effects.channex;
       if (cx.ready()) {
         const g = await cx.gate(ical2);

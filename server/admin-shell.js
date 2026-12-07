@@ -29,7 +29,7 @@ const MARK = '<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect w
 const NAV = [
   ['Team', [['overview', '/admin', 'dash', 'Overview'], ['leads', '/admin/leads', 'users', 'Leads'], ['outreach', '/admin/outreach', 'phone', 'Outreach'], ['dialler', '/admin/dialler', 'phone', 'Dialler'], ['hosts', '/admin/hosts', 'home', 'Users'], ['sites', '/admin/sites', 'check', 'Sites to finish'], ['partners', '/admin/affiliates', 'share', 'Partners']]],
   ['Marketing', [['flows', '/admin/flows', 'spark', 'Sales flows'], ['campaigns', '/admin/campaigns', 'mail', 'Email campaigns'], ['emails', '/admin/emails', 'doc', 'Email templates'], ['social', '/admin/social', 'share', 'Social posts']]],
-  ['Settings', [['settings', '/admin/settings', 'gear', 'Stripe, links and backups']]],
+  ['Settings', [['sending', '/admin/sending', 'mail', 'Email sending'], ['settings', '/admin/settings', 'gear', 'Stripe, links and backups']]],
 ];
 
 // Bits the console has no component for: form layouts, notices and small tables inside cards.
