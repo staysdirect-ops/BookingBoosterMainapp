@@ -60,3 +60,20 @@ test('a sales DM without a guide is saved for the team with no email series', as
   await t.until(async () => mails.find(m => /New ManyChat lead \(book-call\): call@example\.co\.uk/.test(m.subject)));
   assert.equal(to('call@example.co.uk').length, 0);
 });
+
+test('a key saved in the kv table also opens the webhook, so it can be set without a redeploy', async () => {
+  const KV = 'kv-saved-secret-abcdef0123456789';
+  assert.equal((await hook({ email: 'kv@example.co.uk', topic: 'book-call' }, KV)).status, 401);
+  await t.sql("INSERT INTO kv (k, v) VALUES ('config:manychat_secret', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", KV);
+  assert.equal((await hook({ email: 'kv@example.co.uk', topic: 'book-call' }, KV)).status, 200);
+  assert.equal((await hook({ email: 'kv2@example.co.uk', topic: 'book-call' })).status, 200, 'the MANYCHAT_SECRET setting still works');
+});
+
+test('a DM lead who gives a phone number goes to the top of the power dialler', async () => {
+  const r = await hook({ email: 'caller@example.co.uk', name: 'Sam Caller', topic: 'book-call', channel: 'instagram', phone: '07700 900123', town: 'Whitby' });
+  assert.equal(r.status, 200);
+  const row = (await t.sql("SELECT phone FROM leads WHERE email = 'caller@example.co.uk'"))[0];
+  assert.equal(row.phone, '07700900123');
+  const html = (await t.call('/admin/dialler')).body;
+  assert.match(html, /Sam Caller/); assert.match(html, /Messaged us in a DM/); assert.match(html, /asked for a call/);
+});

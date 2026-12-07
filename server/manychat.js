@@ -20,12 +20,13 @@ const GUIDES = {
 const CHANNELS = ['instagram', 'facebook', 'messenger', 'whatsapp', 'tiktok'];
 const yes = v => v === true || /^(1|y|yes|true|on|ok|sure)$/i.test(String(v == null ? '' : v).trim());
 
-module.exports = function ({ cfg }) {
+module.exports = function ({ cfg, kv }) {
   // ManyChat sends the shared secret in a header we choose in the request settings: X-BB-Key
-  function allowed(req) {
-    const want = String(cfg.manychat.secret || ''), got = String(req.headers['x-bb-key'] || '');
-    if (want.length < 16 || got.length !== want.length) return false;
-    return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
+  // The key comes from the MANYCHAT_SECRET setting, or from config:manychat_secret in the kv table, so it can be set without a redeploy.
+  const keys = async () => [String(cfg.manychat.secret || ''), kv ? String(((await kv.get('config:manychat_secret')) || {}).v || '') : ''].filter(k => k.length >= 16);
+  async function allowed(req) {
+    const got = String(req.headers['x-bb-key'] || '');
+    return (await keys()).some(want => got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)));
   }
   // Turns ManyChat's body into what /api/leads stores. Returns { error } or { lead, guide }.
   function parse(d) {
@@ -39,6 +40,6 @@ module.exports = function ({ cfg }) {
     ['topic', 'homes', 'town', 'subscriber_id', 'instagram', 'phone'].forEach(k => { if (d[k] != null && String(d[k]).trim()) data[k] = String(d[k]).trim().slice(0, 300); });
     return { lead: { email, name: String(d.name || '').trim().slice(0, 120), kind: guide ? 'manychat-guide' : 'manychat-' + (data.topic ? 'sales' : 'contact'), data }, guide };
   }
-  return { GUIDES, allowed, parse, enabled: () => String(cfg.manychat.secret || '').length >= 16 };
+  return { GUIDES, allowed, parse, enabled: async () => (await keys()).length > 0 };
 };
 module.exports.GUIDES = GUIDES;
