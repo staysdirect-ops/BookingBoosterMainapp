@@ -708,10 +708,10 @@ async function route(req, res) {
     const G = manychat.GUIDES, k = mm[1];
     if (!G[k]) return notFound(res);
     const list = Object.keys(G).filter(x => x !== k).map(x => '<li><a href="/guides/' + x + '">' + E(G[x].title) + '</a></li>').join('');
-    const body = '<h1>' + E(G[k].title) + '</h1><p>' + E(G[k].intro) + '</p><p><a class="btn" href="/guides/' + G[k].file + '">Read the guide (PDF)</a></p>' +
+    const body = '<h1>' + E(G[k].title) + '</h1><p><img src="/media/guide-' + k + '.jpg" alt="' + E(G[k].title) + ' cover" width="1200" height="628" style="width:100%;height:auto;border-radius:12px"></p><p>' + E(G[k].intro) + '</p><p><a class="btn" href="/guides/' + G[k].file + '">Read the guide (PDF)</a></p>' +
         '<div class="card"><b>Want more direct bookings without the work?</b><p>Bookingbooster builds your own booking site, gets it found on Google and in AI answers, takes card payments and brings past guests back. No commission.</p><p><a href="/?utm_source=guide&utm_medium=dm&utm_campaign=' + k + '">See how it works</a></p></div>' +
         '<div class="card"><b>More free guides</b><ul>' + list + '</ul><p><a href="/guides">All free guides</a></p></div>';
-    return send(res, 200, pages.plain({ title: G[k].title + ' · Bookingbooster', body, wide: 'read', index: true, head: '<style>.btn{display:inline-block;background:#0F1630;color:#fff;padding:13px 18px;border-radius:10px;text-decoration:none;font-weight:600}</style>' }), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=3600' });
+    return send(res, 200, pages.plain({ title: G[k].title + ' · Bookingbooster', body, wide: 'read', index: true, head: '<meta property="og:image" content="' + cfg.baseUrl + '/media/guide-' + k + '.jpg"><style>.btn{display:inline-block;background:#0F1630;color:#fff;padding:13px 18px;border-radius:10px;text-decoration:none;font-weight:600}</style>' }), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=3600' });
   }
   if ((mm = p.match(/^\/guides\/([a-z0-9-]+\.pdf)$/))) {
     if (cfg.serverless) { // on Supabase the PDFs ship as static files of two small functions (see supabase/config.toml)

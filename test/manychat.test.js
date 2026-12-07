@@ -122,12 +122,14 @@ test('the guide lookup can answer as a ManyChat Dynamic Block that saves the gui
   const r = await (await fetch(t.base + '/webhooks/manychat/guide?dynamic=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ig_id: 5, last_input_text: 'leak' }) })).json();
   assert.equal(r.version, 'v2');
   assert.equal(r.content.type, 'instagram');
-  assert.match(r.content.messages[0].text, /^The Fee Leak Worksheet.*best email/);
+  assert.equal(r.content.messages[0].type, 'image'); assert.match(r.content.messages[0].url, /\/media\/guide-leak\.jpg$/);
+  assert.match(r.content.messages[1].text, /^The Fee Leak Worksheet.*best email/);
   assert.deepEqual(r.content.actions.map(a => a.field_name + '=' + a.value.split('/').pop()), ['bb_guide=leak', 'bb_guide_url=leak']);
 });
 
 test('each guide has a web page on the site that links the PDF, and unknown guides are 404', async () => {
   const r = await fetch(t.base + '/guides/leak'); assert.equal(r.status, 200);
+  assert.equal((await fetch(t.base + '/media/guide-leak.jpg')).headers.get('content-type'), 'image/jpeg');
   const h = await r.text(); assert.match(h, /Fee Leak Worksheet/); assert.match(h, /href="\/guides\/fee-leak-worksheet\.pdf"/);
   assert.equal((await fetch(t.base + '/guides/nope')).status, 404);
   assert.match(h, /href="\/guides\/swipe"/);
