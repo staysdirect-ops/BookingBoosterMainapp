@@ -67,13 +67,13 @@ module.exports = function ({ cfg, kv }) {
       if (found) { key = found[1]; break; }
     }
     const g = GUIDES[key];
-    return { guide: key, guide_title: g.title, guide_url: cfg.baseUrl + '/guides/' + key, intro: g.intro };
+    return { guide: key, guide_title: g.title, guide_url: cfg.baseUrl + '/guides/' + key, guide_image: cfg.baseUrl + '/media/guide-' + key + '.jpg', intro: g.intro };
   }
   // The same answer as a ManyChat Dynamic Block (v2): sends the intro line and saves bb_guide and bb_guide_url on the contact,
   // so later steps can use {{bb_guide_url}} without response mapping.
   function dynamic(g, d) {
     const type = d && (d.ig_id || d.ig_username) ? 'instagram' : 'messenger';
-    return { version: 'v2', content: { type, messages: [{ type: 'text', text: g.intro + " What's the best email to send it to? Type it below and I'll send it straight over." }], actions: [
+    return { version: 'v2', content: { type, messages: [{ type: 'image', url: g.guide_image }, { type: 'text', text: g.intro + " What's the best email to send it to? Type it below and I'll send it straight over." }], actions: [
       { action: 'set_field_value', field_name: 'bb_guide', value: g.guide },
       { action: 'set_field_value', field_name: 'bb_guide_url', value: g.guide_url },
     ], quick_replies: [] } };
