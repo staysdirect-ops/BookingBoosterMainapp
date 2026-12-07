@@ -84,3 +84,12 @@ test('the key also works as X-ManyChat-Key or a Bearer token, which get past the
   assert.equal((await send({ authorization: 'Bearer ' + KEY })).status, 200);
   assert.equal((await send({ 'x-manychat-key': 'nope-nope-nope-nope-nope-nope-00' })).status, 401);
 });
+
+test('ManyChat "Full Contact Data" bodies are understood, custom fields included', async () => {
+  const r = await hook({ id: '987', name: 'Full Contact', first_name: 'Full', email: 'full@example.co.uk', phone: '', ig_id: 555, ig_username: 'fullhost', custom_fields: { bb_guide: 'leak', bb_consent: 'yes', bb_topic: null, bb_homes: '3' } });
+  assert.equal(r.status, 200);
+  const j = await r.json(); assert.match(j.guide_url, /fee-leak-worksheet\.pdf$/); assert.match(j.signup_url, /utm_source=instagram/);
+  const row = (await t.sql("SELECT kind, name, data FROM leads WHERE email = 'full@example.co.uk'"))[0];
+  assert.equal(row.kind, 'manychat-guide'); assert.equal(row.name, 'Full Contact');
+  const d = JSON.parse(row.data); assert.equal(d.consent, 'yes'); assert.equal(d.homes, '3'); assert.equal(d.instagram, 'fullhost'); assert.equal(d.subscriber_id, '987');
+});

@@ -18071,7 +18071,21 @@ var require_manychat = __commonJS({
         const got = String(req.headers["x-manychat-key"] || String(req.headers.authorization || "").replace(/^Bearer\s+/i, "") || req.headers["x-bb-key"] || "").trim();
         return (await keys()).some((want) => got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)));
       }
+      function flatten(d) {
+        const cf = d && d.custom_fields && typeof d.custom_fields === "object" ? d.custom_fields : null;
+        if (!cf) return d || {};
+        const o = { email: d.email, name: d.name || [d.first_name, d.last_name].filter(Boolean).join(" "), phone: d.phone || d.whatsapp_phone, subscriber_id: d.id, instagram: d.ig_username };
+        ["guide", "consent", "topic", "homes", "town", "channel"].forEach((k) => {
+          if (cf["bb_" + k] != null && String(cf["bb_" + k]).trim()) o[k] = cf["bb_" + k];
+        });
+        if (!o.channel) o.channel = d.ig_id || d.ig_username ? "instagram" : "facebook";
+        Object.keys(o).forEach((k) => {
+          if (o[k] == null || o[k] === "") delete o[k];
+        });
+        return o;
+      }
       function parse(d) {
+        d = flatten(d);
         const email = String(d.email || "").trim().slice(0, 160);
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "Enter a valid email." };
         const key = String(d.guide || "").trim().toLowerCase().replace(/[^a-z]/g, "");
