@@ -18058,15 +18058,15 @@ var require_manychat = __commonJS({
   "server/manychat.js"(exports, module) {
     var crypto = __require("node:crypto");
     var GUIDES = {
-      playbook: { file: "direct-booking-playbook.pdf", title: "The Direct Booking Playbook" },
-      leak: { file: "fee-leak-worksheet.pdf", title: "Fee Leak Worksheet" },
-      templates: { file: "guest-message-template-pack.pdf", title: "Guest Message Template Pack" },
-      audit: { file: "ai-search-self-audit.pdf", title: "AI Search Self-Audit" },
-      aiguide: { file: "get-found-in-ai-search.pdf", title: "Get Recommended by AI" },
-      checklist: { file: "direct-booking-launch-checklist.pdf", title: "7-Day Direct Booking Launch Checklist" },
-      website: { file: "direct-booking-website-must-haves.pdf", title: "Direct Booking Website Scorecard" },
-      repeat: { file: "repeat-guest-engine.pdf", title: "The Repeat Guest Engine" },
-      swipe: { file: "repeat-guest-swipe-file.pdf", title: "Repeat Guest Swipe File" }
+      playbook: { file: "direct-booking-playbook.pdf", title: "The Direct Booking Playbook", intro: "Here is the Direct Booking Playbook: the 4 things that move bookings direct, for UK holiday let hosts." },
+      leak: { file: "fee-leak-worksheet.pdf", title: "Fee Leak Worksheet", intro: "Here is the Fee Leak Worksheet: 5 minutes with last year's payout report and you will see what platform fees really cost you." },
+      templates: { file: "guest-message-template-pack.pdf", title: "Guest Message Template Pack", intro: "Here is the Guest Message Template Pack: 8 messages from booking to come-back offer, each with an email and a text version." },
+      audit: { file: "ai-search-self-audit.pdf", title: "AI Search Self-Audit", intro: "Here is the AI Search Self-Audit: 20 minutes to see if ChatGPT, Gemini and Google's AI know your place exists." },
+      aiguide: { file: "get-found-in-ai-search.pdf", title: "Get Recommended by AI", intro: "Here is Get Recommended by AI: how hosts show up in ChatGPT, Google and AI search, with local pages, reviews and FAQs." },
+      checklist: { file: "direct-booking-launch-checklist.pdf", title: "7-Day Direct Booking Launch Checklist", intro: "Here is the 7-Day Launch Checklist: launch your direct booking site in a week, one day at a time." },
+      website: { file: "direct-booking-website-must-haves.pdf", title: "Direct Booking Website Scorecard", intro: "Here is the Direct Booking Website Scorecard: does your site have the 20 must-haves?" },
+      repeat: { file: "repeat-guest-engine.pdf", title: "The Repeat Guest Engine", intro: "Here is the Repeat Guest Engine: consent-first email and text plays that bring past guests back direct." },
+      swipe: { file: "repeat-guest-swipe-file.pdf", title: "Repeat Guest Swipe File", intro: "Here is the Repeat Guest Swipe File: 12 ready-to-send campaigns that bring guests back direct." }
     };
     var CHANNELS = ["instagram", "facebook", "messenger", "whatsapp", "tiktok"];
     var yes = (v) => v === true || /^(1|y|yes|true|on|ok|sure)$/i.test(String(v == null ? "" : v).trim());
@@ -18106,7 +18106,27 @@ var require_manychat = __commonJS({
         });
         return { lead: { email, name: String(d.name || "").trim().slice(0, 120), kind: guide ? "manychat-guide" : "manychat-" + (data.topic ? "sales" : "contact"), data }, guide };
       }
-      return { GUIDES, allowed, parse, enabled: async () => (await keys()).length > 0 };
+      function lookup(d) {
+        d = d || {};
+        const cf = d.custom_fields && typeof d.custom_fields === "object" ? d.custom_fields : {};
+        const words = [d.text, d.keyword, d.last_input_text, d.guide, cf.bb_guide];
+        (function walk(v, n) {
+          if (n > 3 || v == null) return;
+          if (typeof v === "string") words.push(v);
+          else if (typeof v === "object") Object.values(v).forEach((x) => walk(x, n + 1));
+        })(d, 0);
+        let key = "playbook";
+        for (const w of words) {
+          const found = String(w || "").toLowerCase().match(new RegExp("\\b(" + Object.keys(GUIDES).join("|") + ")\\b"));
+          if (found) {
+            key = found[1];
+            break;
+          }
+        }
+        const g = GUIDES[key];
+        return { guide: key, guide_title: g.title, guide_url: cfg.baseUrl + "/guides/" + g.file, intro: g.intro };
+      }
+      return { GUIDES, allowed, parse, lookup, enabled: async () => (await keys()).length > 0 };
     };
     module.exports.GUIDES = GUIDES;
   }
@@ -29532,6 +29552,10 @@ Disallow: /
         return json(res, { ok: true });
       }
       if (p === "/webhooks/manychat" && m === "POST") return await manychatLead(req, res);
+      if (p === "/webhooks/manychat/guide" && m === "POST") {
+        if (!auth.limit("manychat-guide", 2e3, 36e5)) return json(res, { error: "Too many requests" }, 429);
+        return json(res, manychat.lookup(await jsonBody(req, 2e4)));
+      }
       if (p.startsWith("/webhooks/twilio-voice/") && m === "POST") {
         if (await dialler(req)(req, res, p, m, u) === false) return notFound(res);
         return;
