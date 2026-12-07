@@ -158,3 +158,11 @@ test('the DM checkout link falls back to the sign-up page when card payments are
   assert.equal(r.status, 302); assert.match(r.headers.get('location'), /^\/start\?plan=growth&utm_source=instagram/);
   assert.equal((await fetch(t.base + '/paid?session=cs_nope', { redirect: 'manual' })).headers.get('location'), '/start?plan=growth');
 });
+
+test('the explainer Dynamic Block sends the explainer video', async () => {
+  const r = await (await fetch(t.base + '/webhooks/manychat/explainer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 1 }) })).json();
+  assert.equal(r.version, 'v2');
+  assert.equal(r.content.type, 'messenger');
+  assert.equal(r.content.messages[0].type, 'video');
+  assert.match(r.content.messages[0].url, /\/media\/explainer\.mp4$/);
+});
