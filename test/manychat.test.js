@@ -106,3 +106,14 @@ test('asking twice gives one lead and one welcome email, and a later yes switche
   await new Promise(r => setTimeout(r, 300));
   assert.equal(to(em).filter(m => /audit/i.test(m.subject || '')).length <= 1, true, 'one welcome email');
 });
+
+test('the guide lookup picks the guide from the words sent, with no secret, and falls back to the Playbook', async () => {
+  const look = async b => (await fetch(t.base + '/webhooks/manychat/guide', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).json();
+  const a = await look({ id: '1', last_input_text: 'swipe please', custom_fields: { bb_guide: 'leak' } });
+  assert.equal(a.guide, 'swipe');
+  assert.equal(a.guide_title, 'Repeat Guest Swipe File');
+  assert.match(a.guide_url, /\/guides\/repeat-guest-swipe-file\.pdf$/);
+  assert.match(a.intro, /^Here is the Repeat Guest Swipe File/);
+  assert.equal((await look({ last_input_text: 'AUDIT' })).guide, 'audit');
+  assert.equal((await look({ id: '2', name: 'Sam' })).guide, 'playbook');
+});
