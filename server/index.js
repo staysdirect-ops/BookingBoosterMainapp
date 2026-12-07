@@ -1295,7 +1295,7 @@ async function manychatLead(req, res) {
   }
   const leadId = Number((await mcIns.run(l.kind, l.email, l.name, String(l.data.phone || '').replace(/[^\d+]/g, '').slice(0, 20), JSON.stringify(l.data), now, l.data.consent === 'yes' ? new Date(now).toISOString().slice(0, 10) : null)).lastInsertRowid);
   if (await leads.start(leadId, l.kind, l.email, l.data)) ws.defer(leads.advance(leadId), 'leads');
-  msg.sendEmail({ to: cfg.company.support, subject: 'New ManyChat lead (' + (guide ? guide.title : l.data.topic || 'DM') + '): ' + l.email, text: JSON.stringify(Object.assign({ email: l.email, name: l.name }, l.data), null, 2), meta: { lead: l.kind } });
+  msg.sendEmail({ to: cfg.company.support, subject: (/non/i.test(l.data.techy || '') || l.data.callback ? 'HOT: call back, wants setup done for them. ' : '') + 'New ManyChat lead (' + (guide ? guide.title : l.data.topic || 'DM') + '): ' + l.email, text: JSON.stringify(Object.assign({ email: l.email, name: l.name }, l.data), null, 2), meta: { lead: l.kind } });
   reply(leadId);
 }
 async function lead(req, res) {
