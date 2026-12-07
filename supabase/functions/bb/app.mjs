@@ -18058,15 +18058,15 @@ var require_manychat = __commonJS({
   "server/manychat.js"(exports, module) {
     var crypto = __require("node:crypto");
     var GUIDES = {
-      playbook: { file: "direct-booking-playbook.pdf", title: "The Direct Booking Playbook", intro: "Here is the Direct Booking Playbook: the 4 things that move bookings direct, for UK holiday let hosts." },
-      leak: { file: "fee-leak-worksheet.pdf", title: "Fee Leak Worksheet", intro: "Here is the Fee Leak Worksheet: 5 minutes with last year's payout report and you will see what platform fees really cost you." },
-      templates: { file: "guest-message-template-pack.pdf", title: "Guest Message Template Pack", intro: "Here is the Guest Message Template Pack: 8 messages from booking to come-back offer, each with an email and a text version." },
-      audit: { file: "ai-search-self-audit.pdf", title: "AI Search Self-Audit", intro: "Here is the AI Search Self-Audit: 20 minutes to see if ChatGPT, Gemini and Google's AI know your place exists." },
-      aiguide: { file: "get-found-in-ai-search.pdf", title: "Get Recommended by AI", intro: "Here is Get Recommended by AI: how hosts show up in ChatGPT, Google and AI search, with local pages, reviews and FAQs." },
-      checklist: { file: "direct-booking-launch-checklist.pdf", title: "7-Day Direct Booking Launch Checklist", intro: "Here is the 7-Day Launch Checklist: launch your direct booking site in a week, one day at a time." },
-      website: { file: "direct-booking-website-must-haves.pdf", title: "Direct Booking Website Scorecard", intro: "Here is the Direct Booking Website Scorecard: does your site have the 20 must-haves?" },
-      repeat: { file: "repeat-guest-engine.pdf", title: "The Repeat Guest Engine", intro: "Here is the Repeat Guest Engine: consent-first email and text plays that bring past guests back direct." },
-      swipe: { file: "repeat-guest-swipe-file.pdf", title: "Repeat Guest Swipe File", intro: "Here is the Repeat Guest Swipe File: 12 ready-to-send campaigns that bring guests back direct." }
+      playbook: { file: "direct-booking-playbook.pdf", title: "The Direct Booking Playbook", intro: "The Direct Booking Playbook: the 4 things that move bookings direct, for UK holiday let hosts." },
+      leak: { file: "fee-leak-worksheet.pdf", title: "Fee Leak Worksheet", intro: "The Fee Leak Worksheet: 5 minutes with last year's payout report shows what platform fees really cost you." },
+      templates: { file: "guest-message-template-pack.pdf", title: "Guest Message Template Pack", intro: "The Guest Message Template Pack: 8 messages from booking to come-back offer, each with an email and a text version." },
+      audit: { file: "ai-search-self-audit.pdf", title: "AI Search Self-Audit", intro: "The AI Search Self-Audit: 20 minutes to see if ChatGPT, Gemini and Google's AI know your place exists." },
+      aiguide: { file: "get-found-in-ai-search.pdf", title: "Get Recommended by AI", intro: "Get Recommended by AI: how hosts show up in ChatGPT, Google and AI search, with local pages, reviews and FAQs." },
+      checklist: { file: "direct-booking-launch-checklist.pdf", title: "7-Day Direct Booking Launch Checklist", intro: "The 7-Day Launch Checklist: launch your direct booking site in a week, one day at a time." },
+      website: { file: "direct-booking-website-must-haves.pdf", title: "Direct Booking Website Scorecard", intro: "The Direct Booking Website Scorecard: does your site have the 20 must-haves?" },
+      repeat: { file: "repeat-guest-engine.pdf", title: "The Repeat Guest Engine", intro: "The Repeat Guest Engine: consent-first email and text plays that bring past guests back direct." },
+      swipe: { file: "repeat-guest-swipe-file.pdf", title: "Repeat Guest Swipe File", intro: "The Repeat Guest Swipe File: 12 ready-to-send campaigns that bring guests back direct." }
     };
     var CHANNELS = ["instagram", "facebook", "messenger", "whatsapp", "tiktok"];
     var yes = (v) => v === true || /^(1|y|yes|true|on|ok|sure)$/i.test(String(v == null ? "" : v).trim());
@@ -18094,7 +18094,7 @@ var require_manychat = __commonJS({
         const email = String(d.email || "").trim().slice(0, 160);
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "Enter a valid email." };
         const key = String(d.guide || "").trim().toLowerCase().replace(/[^a-z]/g, "");
-        const guide = GUIDES[key] ? Object.assign({ key, url: cfg.baseUrl + "/guides/" + GUIDES[key].file }, GUIDES[key]) : null;
+        const guide = GUIDES[key] ? Object.assign({ key, url: cfg.baseUrl + "/guides/" + key }, GUIDES[key]) : null;
         const channel = CHANNELS.includes(String(d.channel || "").toLowerCase()) ? String(d.channel).toLowerCase() : "dm";
         const data = { page: "manychat-" + channel, channel, consent: yes(d.consent) ? "yes" : "no" };
         if (guide) {
@@ -18124,11 +18124,11 @@ var require_manychat = __commonJS({
           }
         }
         const g = GUIDES[key];
-        return { guide: key, guide_title: g.title, guide_url: cfg.baseUrl + "/guides/" + g.file, intro: g.intro };
+        return { guide: key, guide_title: g.title, guide_url: cfg.baseUrl + "/guides/" + key, intro: g.intro };
       }
       function dynamic(g, d) {
         const type = d && (d.ig_id || d.ig_username) ? "instagram" : "messenger";
-        return { version: "v2", content: { type, messages: [{ type: "text", text: g.intro + " Share your email below and I will send it straight over." }], actions: [
+        return { version: "v2", content: { type, messages: [{ type: "text", text: g.intro + " What's the best email to send it to? Type it below and I'll send it straight over." }], actions: [
           { action: "set_field_value", field_name: "bb_guide", value: g.guide },
           { action: "set_field_value", field_name: "bb_guide_url", value: g.guide_url }
         ], quick_replies: [] } };
@@ -29717,6 +29717,13 @@ Disallow: /
           return send(res, 200, pages.plain({ title: "Unsubscribed", body: "<h1>You are unsubscribed.</h1><p>We will not email you again about our guides, tips or offers.</p>" }));
         }
         return send(res, 200, pages.plain({ title: "Unsubscribe", body: '<h1>Stop emails from Bookingbooster?</h1><p>No more guides, tips or offers. This takes one click.</p><form method="post"><button type="submit">Unsubscribe</button></form>' }));
+      }
+      if (mm = p.match(/^\/guides\/([a-z]+)\/?$/)) {
+        const G = manychat.GUIDES, k = mm[1];
+        if (!G[k]) return notFound(res);
+        const list = Object.keys(G).filter((x) => x !== k).map((x) => '<li><a href="/guides/' + x + '">' + E(G[x].title) + "</a></li>").join("");
+        const body2 = "<h1>" + E(G[k].title) + "</h1><p>" + E(G[k].intro) + '</p><p><a class="btn" href="/guides/' + G[k].file + '">Read the guide (PDF)</a></p><div class="card"><b>Want more direct bookings without the work?</b><p>Bookingbooster builds your own booking site, gets it found on Google and in AI answers, takes card payments and brings past guests back. No commission.</p><p><a href="/?utm_source=guide&utm_medium=dm&utm_campaign=' + k + '">See how it works</a></p></div><div class="card"><b>More free guides</b><ul>' + list + '</ul><p><a href="/guides">All free guides</a></p></div>';
+        return send(res, 200, pages.plain({ title: G[k].title + " \xB7 Bookingbooster", body: body2, wide: "read", index: true, head: "<style>.btn{display:inline-block;background:#0F1630;color:#fff;padding:13px 18px;border-radius:10px;text-decoration:none;font-weight:600}</style>" }), "text/html; charset=utf-8", { "cache-control": "public, max-age=3600" });
       }
       if (mm = p.match(/^\/guides\/([a-z0-9-]+\.pdf)$/)) {
         if (cfg.serverless) {

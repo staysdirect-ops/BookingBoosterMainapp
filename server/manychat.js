@@ -7,15 +7,15 @@ const crypto = require('node:crypto');
 
 // The free guides. key = what ManyChat sends (also the DM keyword, in capitals), file = web/guides/<file>
 const GUIDES = {
-  playbook: { file: 'direct-booking-playbook.pdf', title: 'The Direct Booking Playbook', intro: 'Here is the Direct Booking Playbook: the 4 things that move bookings direct, for UK holiday let hosts.' },
-  leak: { file: 'fee-leak-worksheet.pdf', title: 'Fee Leak Worksheet', intro: "Here is the Fee Leak Worksheet: 5 minutes with last year's payout report and you will see what platform fees really cost you." },
-  templates: { file: 'guest-message-template-pack.pdf', title: 'Guest Message Template Pack', intro: 'Here is the Guest Message Template Pack: 8 messages from booking to come-back offer, each with an email and a text version.' },
-  audit: { file: 'ai-search-self-audit.pdf', title: 'AI Search Self-Audit', intro: "Here is the AI Search Self-Audit: 20 minutes to see if ChatGPT, Gemini and Google's AI know your place exists." },
-  aiguide: { file: 'get-found-in-ai-search.pdf', title: 'Get Recommended by AI', intro: 'Here is Get Recommended by AI: how hosts show up in ChatGPT, Google and AI search, with local pages, reviews and FAQs.' },
-  checklist: { file: 'direct-booking-launch-checklist.pdf', title: '7-Day Direct Booking Launch Checklist', intro: 'Here is the 7-Day Launch Checklist: launch your direct booking site in a week, one day at a time.' },
-  website: { file: 'direct-booking-website-must-haves.pdf', title: 'Direct Booking Website Scorecard', intro: 'Here is the Direct Booking Website Scorecard: does your site have the 20 must-haves?' },
-  repeat: { file: 'repeat-guest-engine.pdf', title: 'The Repeat Guest Engine', intro: 'Here is the Repeat Guest Engine: consent-first email and text plays that bring past guests back direct.' },
-  swipe: { file: 'repeat-guest-swipe-file.pdf', title: 'Repeat Guest Swipe File', intro: 'Here is the Repeat Guest Swipe File: 12 ready-to-send campaigns that bring guests back direct.' },
+  playbook: { file: 'direct-booking-playbook.pdf', title: 'The Direct Booking Playbook', intro: "The Direct Booking Playbook: the 4 things that move bookings direct, for UK holiday let hosts." },
+  leak: { file: 'fee-leak-worksheet.pdf', title: 'Fee Leak Worksheet', intro: "The Fee Leak Worksheet: 5 minutes with last year's payout report shows what platform fees really cost you." },
+  templates: { file: 'guest-message-template-pack.pdf', title: 'Guest Message Template Pack', intro: "The Guest Message Template Pack: 8 messages from booking to come-back offer, each with an email and a text version." },
+  audit: { file: 'ai-search-self-audit.pdf', title: 'AI Search Self-Audit', intro: "The AI Search Self-Audit: 20 minutes to see if ChatGPT, Gemini and Google's AI know your place exists." },
+  aiguide: { file: 'get-found-in-ai-search.pdf', title: 'Get Recommended by AI', intro: "Get Recommended by AI: how hosts show up in ChatGPT, Google and AI search, with local pages, reviews and FAQs." },
+  checklist: { file: 'direct-booking-launch-checklist.pdf', title: '7-Day Direct Booking Launch Checklist', intro: "The 7-Day Launch Checklist: launch your direct booking site in a week, one day at a time." },
+  website: { file: 'direct-booking-website-must-haves.pdf', title: 'Direct Booking Website Scorecard', intro: "The Direct Booking Website Scorecard: does your site have the 20 must-haves?" },
+  repeat: { file: 'repeat-guest-engine.pdf', title: 'The Repeat Guest Engine', intro: "The Repeat Guest Engine: consent-first email and text plays that bring past guests back direct." },
+  swipe: { file: 'repeat-guest-swipe-file.pdf', title: 'Repeat Guest Swipe File', intro: "The Repeat Guest Swipe File: 12 ready-to-send campaigns that bring guests back direct." },
 };
 const CHANNELS = ['instagram', 'facebook', 'messenger', 'whatsapp', 'tiktok'];
 const yes = v => v === true || /^(1|y|yes|true|on|ok|sure)$/i.test(String(v == null ? '' : v).trim());
@@ -46,7 +46,7 @@ module.exports = function ({ cfg, kv }) {
     const email = String(d.email || '').trim().slice(0, 160);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: 'Enter a valid email.' };
     const key = String(d.guide || '').trim().toLowerCase().replace(/[^a-z]/g, '');
-    const guide = GUIDES[key] ? Object.assign({ key, url: cfg.baseUrl + '/guides/' + GUIDES[key].file }, GUIDES[key]) : null;
+    const guide = GUIDES[key] ? Object.assign({ key, url: cfg.baseUrl + '/guides/' + key }, GUIDES[key]) : null;
     const channel = CHANNELS.includes(String(d.channel || '').toLowerCase()) ? String(d.channel).toLowerCase() : 'dm';
     const data = { page: 'manychat-' + channel, channel, consent: yes(d.consent) ? 'yes' : 'no' };
     if (guide) { data.sequence = 'guide'; data.guide = guide.key; }
@@ -67,13 +67,13 @@ module.exports = function ({ cfg, kv }) {
       if (found) { key = found[1]; break; }
     }
     const g = GUIDES[key];
-    return { guide: key, guide_title: g.title, guide_url: cfg.baseUrl + '/guides/' + g.file, intro: g.intro };
+    return { guide: key, guide_title: g.title, guide_url: cfg.baseUrl + '/guides/' + key, intro: g.intro };
   }
   // The same answer as a ManyChat Dynamic Block (v2): sends the intro line and saves bb_guide and bb_guide_url on the contact,
   // so later steps can use {{bb_guide_url}} without response mapping.
   function dynamic(g, d) {
     const type = d && (d.ig_id || d.ig_username) ? 'instagram' : 'messenger';
-    return { version: 'v2', content: { type, messages: [{ type: 'text', text: g.intro + ' Share your email below and I will send it straight over.' }], actions: [
+    return { version: 'v2', content: { type, messages: [{ type: 'text', text: g.intro + " What's the best email to send it to? Type it below and I'll send it straight over." }], actions: [
       { action: 'set_field_value', field_name: 'bb_guide', value: g.guide },
       { action: 'set_field_value', field_name: 'bb_guide_url', value: g.guide_url },
     ], quick_replies: [] } };
