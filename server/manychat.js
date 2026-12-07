@@ -69,6 +69,15 @@ module.exports = function ({ cfg, kv }) {
     const g = GUIDES[key];
     return { guide: key, guide_title: g.title, guide_url: cfg.baseUrl + '/guides/' + g.file, intro: g.intro };
   }
-  return { GUIDES, allowed, parse, lookup, enabled: async () => (await keys()).length > 0 };
+  // The same answer as a ManyChat Dynamic Block (v2): sends the intro line and saves bb_guide and bb_guide_url on the contact,
+  // so later steps can use {{bb_guide_url}} without response mapping.
+  function dynamic(g, d) {
+    const type = d && (d.ig_id || d.ig_username) ? 'instagram' : 'messenger';
+    return { version: 'v2', content: { type, messages: [{ type: 'text', text: g.intro + ' Share your email below and I will send it straight over.' }], actions: [
+      { action: 'set_field_value', field_name: 'bb_guide', value: g.guide },
+      { action: 'set_field_value', field_name: 'bb_guide_url', value: g.guide_url },
+    ], quick_replies: [] } };
+  }
+  return { GUIDES, allowed, parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
 };
 module.exports.GUIDES = GUIDES;

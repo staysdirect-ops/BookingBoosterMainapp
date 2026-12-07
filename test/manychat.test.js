@@ -117,3 +117,11 @@ test('the guide lookup picks the guide from the words sent, with no secret, and 
   assert.equal((await look({ last_input_text: 'AUDIT' })).guide, 'audit');
   assert.equal((await look({ id: '2', name: 'Sam' })).guide, 'playbook');
 });
+
+test('the guide lookup can answer as a ManyChat Dynamic Block that saves the guide on the contact', async () => {
+  const r = await (await fetch(t.base + '/webhooks/manychat/guide?dynamic=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ig_id: 5, last_input_text: 'leak' }) })).json();
+  assert.equal(r.version, 'v2');
+  assert.equal(r.content.type, 'instagram');
+  assert.match(r.content.messages[0].text, /^Here is the Fee Leak Worksheet/);
+  assert.deepEqual(r.content.actions.map(a => a.field_name + '=' + a.value.split('/').pop()), ['bb_guide=leak', 'bb_guide_url=fee-leak-worksheet.pdf']);
+});
