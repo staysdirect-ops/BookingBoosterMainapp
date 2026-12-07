@@ -600,6 +600,7 @@ async function route(req, res) {
     return json(res, { ok: true });
   }
   if (p === '/webhooks/manychat' && m === 'POST') return await manychatLead(req, res);
+  if (p === '/webhooks/manychat/guide' && m === 'POST') { if (!auth.limit('manychat-guide', 2000, 3600e3)) return json(res, { error: 'Too many requests' }, 429); return json(res, manychat.lookup(await jsonBody(req, 2e4))); }
   if (p.startsWith('/webhooks/twilio-voice/') && m === 'POST') { if (await dialler(req)(req, res, p, m, u) === false) return notFound(res); return; }
   // Resend: deliveries, bounces and spam complaints (signed); bounces and complaints go on the do-not-email list
   if (p === '/webhooks/resend' && m === 'POST') { const r = await emailOps.webhook(await body(req, 3e5), req.headers); return json(res, { ok: r.status === 200 }, r.status); }
