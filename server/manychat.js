@@ -29,6 +29,21 @@ module.exports = function ({ cfg, kv }) {
     const got = String(req.headers['x-manychat-key'] || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.headers['x-bb-key'] || '').trim();
     return (await keys()).some(want => got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)));
   }
+  // Optional ManyChat API key (MANYCHAT_API_KEY, or config:manychat_api_key in the kv table), used to tell ManyChat a DM sale is paid.
+  const apiKey = async () => String(cfg.manychat.apiKey || (kv ? (((await kv.get('config:manychat_api_key')) || {}).v || '') : '')).trim();
+  async function mcApi(path, body) {
+    const k = await apiKey(); if (!k) return { skipped: 'no ManyChat API key' };
+    const r = await fetch((cfg.manychat.apiBase || 'https://api.manychat.com') + path, { method: 'POST', headers: { authorization: 'Bearer ' + k, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({})); if (!r.ok || j.status === 'error') throw new Error('ManyChat ' + r.status + ' ' + (j.message || ''));
+    return j;
+  }
+  // A DM sale is paid: bb_paid = yes and the "customer" tag, so a ManyChat automation can welcome them in the chat.
+  async function markPaid(subscriber) {
+    if (!/^\d{3,20}$/.test(String(subscriber || ''))) return { skipped: 'no subscriber' };
+    const r = await mcApi('/fb/subscriber/setCustomFieldByName', { subscriber_id: Number(subscriber), field_name: 'bb_paid', field_value: 'yes' });
+    if (r.skipped) return r;
+    return mcApi('/fb/subscriber/addTagByName', { subscriber_id: Number(subscriber), tag_name: 'customer' });
+  }
   // Turns ManyChat's body into what /api/leads stores. Returns { error } or { lead, guide }.
   // ManyChat's "Full Contact Data" body: { id, name, email, phone, ig_username, custom_fields: { bb_guide, bb_consent, ... } }.
   // Flattened into the plain shape below, so one External Request with no hand-typed JSON works for every flow.
@@ -78,6 +93,6 @@ module.exports = function ({ cfg, kv }) {
       { action: 'set_field_value', field_name: 'bb_guide_url', value: g.guide_url },
     ], quick_replies: [] } };
   }
-  return { GUIDES, allowed, parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
+  return { GUIDES, allowed, markPaid, hasApiKey: async () => !!(await apiKey()), parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
 };
 module.exports.GUIDES = GUIDES;

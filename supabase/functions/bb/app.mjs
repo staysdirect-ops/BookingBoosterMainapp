@@ -15173,7 +15173,7 @@ var require_config = __commonJS({
       legalReviewed: /^\d{4}-\d{2}-\d{2}$/.test(E.LEGAL_REVIEWED || "") ? E.LEGAL_REVIEWED : "",
       // the date a solicitor signed off /privacy and /terms
       backupKeep: Math.max(1, +(E.BACKUP_KEEP || 14)),
-      manychat: { secret: (E.MANYCHAT_SECRET || "").trim() },
+      manychat: { secret: (E.MANYCHAT_SECRET || "").trim(), apiKey: (E.MANYCHAT_API_KEY || "").trim(), apiBase: E.MANYCHAT_API_BASE || "" },
       // shared secret ManyChat sends as X-BB-Key (docs/manychat/README.md)
       leads: { from: E.LEADS_FROM || "", signoff: E.LEADS_SIGNOFF || "The Bookingbooster team" },
       company: { name: E.COMPANY_NAME || "Bookingbooster Ltd", address: E.COMPANY_ADDRESS || "Registered address to be confirmed", number: E.COMPANY_NUMBER || "", vat: E.VAT_NUMBER || "", support: E.SUPPORT_EMAIL || "help@booking-booster.co.uk" },
@@ -18076,6 +18076,21 @@ var require_manychat = __commonJS({
         const got = String(req.headers["x-manychat-key"] || String(req.headers.authorization || "").replace(/^Bearer\s+/i, "") || req.headers["x-bb-key"] || "").trim();
         return (await keys()).some((want) => got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)));
       }
+      const apiKey = async () => String(cfg.manychat.apiKey || (kv ? (await kv.get("config:manychat_api_key") || {}).v || "" : "")).trim();
+      async function mcApi(path, body) {
+        const k = await apiKey();
+        if (!k) return { skipped: "no ManyChat API key" };
+        const r = await fetch((cfg.manychat.apiBase || "https://api.manychat.com") + path, { method: "POST", headers: { authorization: "Bearer " + k, "content-type": "application/json" }, body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || j.status === "error") throw new Error("ManyChat " + r.status + " " + (j.message || ""));
+        return j;
+      }
+      async function markPaid(subscriber) {
+        if (!/^\d{3,20}$/.test(String(subscriber || ""))) return { skipped: "no subscriber" };
+        const r = await mcApi("/fb/subscriber/setCustomFieldByName", { subscriber_id: Number(subscriber), field_name: "bb_paid", field_value: "yes" });
+        if (r.skipped) return r;
+        return mcApi("/fb/subscriber/addTagByName", { subscriber_id: Number(subscriber), tag_name: "customer" });
+      }
       function flatten(d) {
         const cf = d && d.custom_fields && typeof d.custom_fields === "object" ? d.custom_fields : null;
         if (!cf) return d || {};
@@ -18133,7 +18148,7 @@ var require_manychat = __commonJS({
           { action: "set_field_value", field_name: "bb_guide_url", value: g.guide_url }
         ], quick_replies: [] } };
       }
-      return { GUIDES, allowed, parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
+      return { GUIDES, allowed, markPaid, hasApiKey: async () => !!await apiKey(), parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
     };
     module.exports.GUIDES = GUIDES;
   }
@@ -20841,7 +20856,7 @@ var require_admin_shell = __commonJS({
     var NAV = [
       ["Team", [["overview", "/admin", "dash", "Overview"], ["sales", "/admin/sales", "check", "Sales today"], ["leads", "/admin/leads", "users", "Leads"], ["outreach", "/admin/outreach", "phone", "Outreach"], ["dialler", "/admin/dialler", "phone", "Dialler"], ["hosts", "/admin/hosts", "home", "Users"], ["sites", "/admin/sites", "check", "Sites to finish"], ["partners", "/admin/affiliates", "share", "Partners"]]],
       ["Marketing", [["flows", "/admin/flows", "spark", "Sales flows"], ["campaigns", "/admin/campaigns", "mail", "Email campaigns"], ["emails", "/admin/emails", "doc", "Email templates"], ["social", "/admin/social", "share", "Social posts"]]],
-      ["Settings", [["sending", "/admin/sending", "mail", "Email sending"], ["settings", "/admin/settings", "gear", "Stripe, links and backups"]]]
+      ["Settings", [["manychat", "/admin/manychat", "share", "ManyChat"], ["sending", "/admin/sending", "mail", "Email sending"], ["settings", "/admin/settings", "gear", "Stripe, links and backups"]]]
     ];
     var CSS = `
 .x-app a.a-nav,.x-app a.a-tab,.x-app a.a-biz,.x-app a.a-side-foot{text-decoration:none}
@@ -27902,7 +27917,11 @@ var require_sales = __commonJS({
     async function markWon(db, wid, amount, t) {
       const u = await db.prepare("SELECT email FROM users WHERE workspace_id = ? ORDER BY created_at LIMIT 1").get(wid);
       if (!u || !u.email) return;
-      const l = await db.prepare("SELECT id, data FROM leads WHERE lower(email) = lower(?) ORDER BY id DESC LIMIT 1").get(u.email);
+      return markWonEmail(db, u.email, amount, t, "paid through Stripe", wid);
+    }
+    async function markWonEmail(db, email, amount, t, note, wid) {
+      if (!email) return;
+      const l = await db.prepare("SELECT id, data FROM leads WHERE lower(email) = lower(?) ORDER BY id DESC LIMIT 1").get(email);
       if (!l) return;
       let d = {};
       try {
@@ -27912,10 +27931,10 @@ var require_sales = __commonJS({
       if (d.Stage === "Won") return;
       d.Stage = "Won";
       d["Stage changed"] = t;
-      d.workspace = wid;
+      if (wid) d.workspace = wid;
       d["Last contact"] = d["Last contact"] || t;
       await db.prepare("UPDATE leads SET data = ? WHERE id = ?").run(JSON.stringify(d), l.id);
-      await logEvent(db, { at: t, lead: l.id, kind: "stage", stage: "Won", amount, ref: "won:" + wid, note: "paid through Stripe" });
+      await logEvent(db, { at: t, lead: l.id, kind: "stage", stage: "Won", amount, ref: "won:" + (wid || "lead" + l.id), note });
       await db.prepare("UPDATE dial_calls SET follow_up_done = 1 WHERE lead_id = ? AND follow_up_done = 0").run(l.id);
     }
     module.exports = function({ db, cfg, E, ui, email, send, redirect, formBody, json, now }) {
@@ -28241,7 +28260,7 @@ var require_sales = __commonJS({
       }
       return { route, score, nextSteps, deals };
     };
-    Object.assign(module.exports, { STAGES, ACTIVE, CADENCE, FROM_OUTCOME, forward, nextCadence, logEvent, afterCall, stripeEvent });
+    Object.assign(module.exports, { STAGES, ACTIVE, CADENCE, FROM_OUTCOME, forward, nextCadence, logEvent, afterCall, stripeEvent, markWonEmail });
   }
 });
 
@@ -29250,6 +29269,7 @@ var require_server = __commonJS({
           }
           if (m.kind === "plan") await planPaid(w.id, o.customer, m.plan);
         }
+        if (ev.type === "checkout.session.completed" && m.kind === "dm-sale") await dmSale(o);
         if (ev.type === "checkout.session.expired" && w && m.kind === "booking") {
           await payUpd.run("expired", null, Date.now(), o.id);
           await ws.act(w.id, "expirePending", [m.booking]);
@@ -29355,6 +29375,7 @@ var require_server = __commonJS({
       await aff.attach(wid, ref);
       const token = await auth.startSession(uid), set = { "set-cookie": cookie("bb_s", token, 30 * 86400) };
       if (stripe.enabled) {
+        if (await claimDmSale(req, wid)) return json(res, { ok: true, redirect: "/app/setup?paid=1" }, 200, set);
         let to = "/app/pay";
         try {
           to = (await planCheckout(await ws.open(wid))).url;
@@ -29435,6 +29456,88 @@ var require_server = __commonJS({
         ws.defer(effects.siteLive(wid), "site-live");
       }
       ws.defer(registrar.due(wid), "domain");
+    }
+    var dmIns = db.prepare("INSERT OR IGNORE INTO kv (k, v) VALUES (?, ?)");
+    async function dmSale(cs) {
+      const md = cs.metadata || {}, email = String((cs.customer_details || {}).email || cs.customer_email || "").trim().toLowerCase(), now = Date.now();
+      const rec = { customer: cs.customer || null, subscription: cs.subscription || null, email, subscriber: md.subscriber || "", channel: md.channel || "", path: md.path || "", at: now, workspace: null };
+      const ins = await dmIns.run("dmsale:" + cs.id, JSON.stringify(rec));
+      if (!ins || !ins.changes) return false;
+      try {
+        await require_sales().markWonEmail(db, email, cs.amount_total || 19700, now, "paid in a " + (md.channel || "DM") + " DM");
+      } catch (e) {
+        log("dm sale", "won", e.message);
+      }
+      let told = "not told (no ManyChat API key)";
+      try {
+        const r = await manychat.markPaid(md.subscriber);
+        told = r && r.skipped ? "not told (" + r.skipped + ")" : "told: bb_paid = yes, tag customer";
+      } catch (e) {
+        told = "not told (" + e.message + ")";
+        log("dm sale", "manychat", e.message);
+      }
+      msg.sendEmail({
+        to: cfg.company.support,
+        subject: "PAID in DM: \xA3" + (cs.amount_total || 19700) / 100 + " from " + (email || "a new customer") + (md.path === "setup" ? ". Book their setup call" : ""),
+        text: "A new customer paid for the Growth plan from a " + (md.channel || "DM") + " DM.\n\nEmail: " + email + "\nWants us to set it up: " + (md.path === "setup" ? "yes, call them 8am to 6pm" : "no, self-serve") + "\nStripe customer: " + (cs.customer || "") + "\nManyChat: " + told + "\n\nTheir account opens as paid when they create it from the same browser. If they create it elsewhere, link it from the hosts page.",
+        meta: { lead: "dm-sale" }
+      });
+      return true;
+    }
+    async function claimDmSale(req, wid) {
+      const sid = cookies(req).bb_paid;
+      if (!/^cs_[A-Za-z0-9_]+$/.test(sid || "")) return false;
+      try {
+        let row = await kvGet.get("dmsale:" + sid);
+        if (!row) {
+          const cs = await stripe.api("GET", "/checkout/sessions/" + sid);
+          if (cs.status !== "complete" || (cs.metadata || {}).kind !== "dm-sale") return false;
+          await dmSale(cs);
+          row = await kvGet.get("dmsale:" + sid);
+        }
+        const d = JSON.parse(row.v);
+        if (d.workspace || !d.customer) return false;
+        d.workspace = wid;
+        await kvSet.run("dmsale:" + sid, JSON.stringify(d));
+        await planPaid(wid, d.customer, "Growth");
+        if (d.subscription) try {
+          await stripe.api("POST", "/subscriptions/" + d.subscription, { metadata: { workspace: wid, kind: "plan", plan: "Growth" } });
+        } catch (e) {
+          log("dm sale", "subscription", e.message);
+        }
+        log("dm sale", wid, "opened as paid");
+        return true;
+      } catch (e) {
+        log("dm sale", "claim", e.message);
+        return false;
+      }
+    }
+    async function manychatAdmin(req, res, m, u) {
+      const at = (t) => t ? (/* @__PURE__ */ new Date(+t)).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
+      if (m === "POST") {
+        const cur = (await kvGet.get("config:manychat_secret") || {}).v;
+        if (!cur && !cfg.manychat.secret) await kvSet.run("config:manychat_secret", crypto.randomBytes(24).toString("hex"));
+        return redirect(res, "/admin/manychat?made=1");
+      }
+      const key = cfg.manychat.secret || (await kvGet.get("config:manychat_secret") || {}).v || "";
+      const ok = (await kvGet.get("manychat:last_ok") || {}).v, bad = (await kvGet.get("manychat:last_refused") || {}).v;
+      const working = ok && (!bad || +ok >= +bad);
+      const status = !key ? adminUi.pill("bad", "No key yet") : working ? adminUi.pill("good", "Connected") : bad ? adminUi.pill("bad", "ManyChat is sending the wrong key, or none") : adminUi.pill("warn", "Waiting for the first lead");
+      const steps = '<ol style="margin:12px 0 0;padding-left:20px;line-height:1.7"><li>Press <b>Copy key</b> below.</li><li>In ManyChat, open <b>Settings</b> (bottom left), then <b>Fields</b>, then the <b>Bot Fields</b> tab.</li><li>Find <b>bb_webhook_key</b>, press the three dots next to it, then <b>Edit</b> (or click its value).</li><li>Paste the key into the value box and press <b>Save</b>. That is it: every flow already sends it.</li></ol>';
+      const keyBox = key ? '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><input id="mckey" readonly value="' + E(key) + `" style="flex:1;min-width:260px;font-family:ui-monospace,monospace;padding:10px;border:1px solid var(--line);border-radius:10px" onclick="this.select()"><button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('mckey').value).then(()=>{this.textContent='Copied'})">Copy key</button></div><p class="adm-help" style="margin-top:8px">Keep this private. It lets ManyChat save leads to the site.</p>` : '<form method="post" style="margin-top:14px"><button class="btn">Make a key</button></form>';
+      const conn = adminUi.card("Connect ManyChat to the site", status, '<p style="margin:0">ManyChat sends this key with each lead so the site knows the lead is real. Paste it into ManyChat once.</p>' + steps + keyBox + '<p style="margin:14px 0 0"><small>Last lead saved: ' + at(ok) + ". Last refused: " + at(bad) + ".</small></p>");
+      const rows = await db.prepare("SELECT k, v FROM kv WHERE k LIKE 'dmsale:%'").all();
+      const sales2 = rows.map((r) => {
+        try {
+          return JSON.parse(r.v);
+        } catch (_) {
+          return null;
+        }
+      }).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, 50);
+      const apiOn = await manychat.hasApiKey();
+      const dm = adminUi.card("Sales closed in DMs", sales2.length + " paid", '<p style="margin:0 0 12px">The HELP flow sends a Stripe checkout link (Growth plan, \xA3197 a month inc. VAT). When someone pays, it shows here and on the sales board, and the team gets an email.' + (apiOn ? " ManyChat is told too (field bb_paid, tag customer)." : " To have ManyChat confirm in the chat as well, add a ManyChat API key as MANYCHAT_API_KEY.") + "</p>" + adminUi.table(["Paid", "Email", "From", "Setup", "Account"], sales2.map((x) => "<tr><td>" + at(x.at) + "</td><td>" + E(x.email) + "</td><td>" + E(x.channel || "DM") + "</td><td>" + (x.path === "setup" ? "Done for them" : "Self-serve") + "</td><td>" + (x.workspace ? '<a href="/admin/hosts/' + E(x.workspace) + '">Open</a>' : "Not made yet") + "</td></tr>"), "No DM sales yet."));
+      const me0 = await me(req);
+      return send(res, 200, adminUi.shell({ title: "ManyChat", active: "manychat", email: me0 && me0.email, note: u.searchParams.get("made") ? "Key made. Copy it into ManyChat as below." : "", body: '<div style="display:grid;gap:16px">' + conn + dm + "</div>" }), "text/html; charset=utf-8", { "cache-control": "no-store" });
     }
     var PAY_OPEN = ["/app/pay", "/app/pay/done", "/app/billing", "/app/billing/start", "/app/billing/portal", "/app/account"];
     async function mustPay(req, w) {
@@ -29718,6 +29821,41 @@ Disallow: /
         }
         return send(res, 200, pages.plain({ title: "Unsubscribe", body: '<h1>Stop emails from Bookingbooster?</h1><p>No more guides, tips or offers. This takes one click.</p><form method="post"><button type="submit">Unsubscribe</button></form>' }));
       }
+      if (p === "/pay/dm" && m === "GET") {
+        const ch = ["instagram", "facebook", "messenger", "whatsapp"].includes(u.searchParams.get("c")) ? u.searchParams.get("c") : "dm";
+        const sub = String(u.searchParams.get("s") || "").replace(/\D/g, "").slice(0, 20), path2 = u.searchParams.get("path") === "setup" ? "setup" : "self";
+        if (!stripe.enabled) return redirect(res, "/start?plan=growth&utm_source=" + ch + "&utm_medium=dm&utm_campaign=help");
+        if (!auth.limit("dmpay:" + ip(req), 20, 36e5)) return send(res, 429, pages.plain({ title: "Too many tries", body: "<h1>Too many tries</h1><p>Please try again in an hour, or reply in the chat and we will help.</p>" }));
+        try {
+          const s = await stripe.subscribe({ plan: "Growth", successUrl: cfg.baseUrl + "/paid?session={CHECKOUT_SESSION_ID}", cancelUrl: cfg.baseUrl + "/?utm_source=" + ch + "&utm_medium=dm&utm_campaign=help", meta: { kind: "dm-sale", subscriber: sub, channel: ch, path: path2 } });
+          return redirect(res, s.url);
+        } catch (e) {
+          log("dm pay", e.message);
+          return redirect(res, "/start?plan=growth&utm_source=" + ch + "&utm_medium=dm&utm_campaign=help");
+        }
+      }
+      if (p === "/paid" && m === "GET") {
+        const sid = String(u.searchParams.get("session") || "");
+        let cs = null;
+        if (/^cs_[A-Za-z0-9_]+$/.test(sid) && stripe.enabled) {
+          try {
+            cs = await stripe.api("GET", "/checkout/sessions/" + sid);
+          } catch (e) {
+            log("paid", e.message);
+          }
+        }
+        if (!cs || cs.status !== "complete" || (cs.metadata || {}).kind !== "dm-sale") return redirect(res, "/start?plan=growth");
+        await dmSale(cs);
+        const setup = (cs.metadata || {}).path === "setup";
+        const body2 = "<h1>Thank you. You are in.</h1><p>Your payment for the Growth plan went through, and Stripe has emailed your receipt.</p>" + (setup ? "<p>Our team will call you on the next working day, between 8am and 6pm, to set everything up with you. To get a head start, create your login now:</p>" : "<p>Next, create your login and add your first home. It takes a few minutes.</p>") + '<p><a class="btn" href="/start?plan=growth">Create your account</a></p><p>Questions? Reply in the chat, or email <a href="mailto:' + E(cfg.company.support) + '">' + E(cfg.company.support) + "</a>.</p>";
+        return send(
+          res,
+          200,
+          pages.plain({ title: "Payment received \xB7 Bookingbooster", body: body2, head: "<style>.btn{display:inline-block;background:#0F1630;color:#fff;padding:13px 18px;border-radius:10px;text-decoration:none;font-weight:600}</style>" }),
+          "text/html; charset=utf-8",
+          { "set-cookie": cookie("bb_paid", sid, 30 * 86400), "cache-control": "no-store" }
+        );
+      }
       if (mm = p.match(/^\/guides\/([a-z]+)\/?$/)) {
         const G = manychat.GUIDES, k = mm[1];
         if (!G[k]) return notFound(res);
@@ -29896,6 +30034,10 @@ Disallow: /
         if (!await isAdmin(req)) return notFound(res);
         if (await outreachAdmin({ db, E, ui: adminUi, email: async () => (await me(req) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res);
         return;
+      }
+      if (p === "/admin/manychat") {
+        if (!await isAdmin(req)) return notFound(res);
+        return await manychatAdmin(req, res, m, u);
       }
       if (p === "/admin/sales" || p.startsWith("/admin/sales/")) {
         if (!await isAdmin(req)) return notFound(res);
@@ -30542,7 +30684,11 @@ Disallow: /
     var mcSeq = db.prepare("SELECT vars FROM lead_seq WHERE lead_id = ?");
     var mcSeqUpd = db.prepare("UPDATE lead_seq SET vars = ?, idx = CASE WHEN idx > 1 THEN 1 ELSE idx END, status = CASE WHEN status = 'done' THEN 'active' ELSE status END, next_at = NULL, updated_at = ? WHERE lead_id = ?");
     async function manychatLead(req, res) {
-      if (!await manychat.allowed(req)) return json(res, { error: "Not allowed" }, 401);
+      if (!await manychat.allowed(req)) {
+        await kvSet.run("manychat:last_refused", String(Date.now()));
+        return json(res, { error: "Not allowed" }, 401);
+      }
+      await kvSet.run("manychat:last_ok", String(Date.now()));
       if (!auth.limit("manychat", 600, 36e5)) return json(res, { error: "Too many requests" }, 429);
       const r = manychat.parse(await jsonBody(req, 2e4));
       if (r.error) return json(res, { ok: false, error: r.error }, 400);
