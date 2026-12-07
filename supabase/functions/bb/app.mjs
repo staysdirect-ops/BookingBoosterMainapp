@@ -18065,11 +18065,11 @@ var require_manychat = __commonJS({
     };
     var CHANNELS = ["instagram", "facebook", "messenger", "whatsapp", "tiktok"];
     var yes = (v) => v === true || /^(1|y|yes|true|on|ok|sure)$/i.test(String(v == null ? "" : v).trim());
-    module.exports = function({ cfg }) {
-      function allowed(req) {
-        const want = String(cfg.manychat.secret || ""), got = String(req.headers["x-bb-key"] || "");
-        if (want.length < 16 || got.length !== want.length) return false;
-        return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
+    module.exports = function({ cfg, kv }) {
+      const keys = async () => [String(cfg.manychat.secret || ""), kv ? String((await kv.get("config:manychat_secret") || {}).v || "") : ""].filter((k) => k.length >= 16);
+      async function allowed(req) {
+        const got = String(req.headers["x-bb-key"] || "");
+        return (await keys()).some((want) => got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)));
       }
       function parse(d) {
         const email = String(d.email || "").trim().slice(0, 160);
@@ -18087,7 +18087,7 @@ var require_manychat = __commonJS({
         });
         return { lead: { email, name: String(d.name || "").trim().slice(0, 120), kind: guide ? "manychat-guide" : "manychat-" + (data.topic ? "sales" : "contact"), data }, guide };
       }
-      return { GUIDES, allowed, parse, enabled: () => String(cfg.manychat.secret || "").length >= 16 };
+      return { GUIDES, allowed, parse, enabled: async () => (await keys()).length > 0 };
     };
     module.exports.GUIDES = GUIDES;
   }
@@ -27641,20 +27641,24 @@ var require_dialler = __commonJS({
       const key = (id) => crypto.createHmac("sha256", cfg.secret).update("dial:" + id).digest("hex").slice(0, 32);
       const page = async (res, o) => send(res, 200, ui.shell(Object.assign({ email: await email(), active: "dialler" }, o)), "text/html; charset=utf-8", { "cache-control": "no-store" });
       async function leads() {
-        const rows = await db.prepare("SELECT id, name, phone, email, data FROM leads WHERE kind = 'import' ORDER BY id").all();
+        const rows = await db.prepare("SELECT id, name, phone, email, data, source FROM leads WHERE kind = 'import' OR (source = 'manychat' AND phone IS NOT NULL AND phone <> '') ORDER BY id").all();
         return rows.map((r) => {
           let d = {};
           try {
             d = JSON.parse(r.data || "{}") || {};
           } catch (_) {
           }
-          return Object.assign(r, { d, status: O.STATUSES.includes(d["Outreach status"]) ? d["Outreach status"] : "Not contacted" });
+          if (r.source === "manychat") {
+            d.Town = d.Town || d.town || "";
+            d["Pitch angle"] = d["Pitch angle"] || "they messaged us on " + (d.channel === "facebook" || d.channel === "messenger" ? "Facebook" : "Instagram") + (d.topic === "book-call" ? " and asked for a call" : d.guide ? " for the free " + d.guide + " guide" : "");
+          }
+          return Object.assign(r, { d, inbound: r.source === "manychat", status: O.STATUSES.includes(d["Outreach status"]) ? d["Outreach status"] : "Not contacted" });
         });
       }
       async function lead(id) {
         return (await leads()).find((x) => x.id === +id);
       }
-      const saveLead = (r) => db.prepare("UPDATE leads SET data = ? WHERE id = ? AND kind = 'import'").run(JSON.stringify(r.d), r.id);
+      const saveLead = (r) => db.prepare("UPDATE leads SET data = ? WHERE id = ? AND (kind = 'import' OR source = 'manychat')").run(JSON.stringify(r.d), r.id);
       async function agentInfo(em) {
         const r = await db.prepare("SELECT v FROM kv WHERE k = ?").get("dialler:agent:" + em);
         let o = {};
@@ -27697,10 +27701,10 @@ var require_dialler = __commonJS({
         const mine = fu.filter((f) => f.agent === me && Number(f.follow_up_at) <= t).map((f) => all.find((r) => r.id === Number(f.lead_id))).filter((r) => r && r.status !== "Do not contact" && free(r));
         if (mine.length) return { lead: mine[0], why: "Follow-up due" };
         const ok = (r) => r.phone && CALLABLE.includes(r.status) && !pending.has(r.id) && free(r) && r.d.dial_skip !== today && !(r.d.tps && r.d.tps.state === "listed") && (!st.get(r.id) || st.get(r.id).n < MAX_TRIES && t - st.get(r.id).last > RETRY_GAP);
-        const rank = (r) => (r.d.week === wk ? 0 : 2) + (tpsOk(r.d, t) ? 0 : 4);
+        const rank = (r) => r.inbound ? -1 : (r.d.week === wk ? 0 : 2) + (tpsOk(r.d, t) ? 0 : 4);
         const PRI = { A: 0, B: 1, C: 2 };
         const pool = all.filter(ok).sort((a, b) => rank(a) - rank(b) || (PRI[a.d.Priority] ?? 9) - (PRI[b.d.Priority] ?? 9) || (+a.d.import_row || 0) - (+b.d.import_row || 0) || a.id - b.id);
-        return pool.length ? { lead: pool[0], why: pool[0].d.week === wk ? "This week's list" : "From the full list" } : null;
+        return pool.length ? { lead: pool[0], why: pool[0].inbound ? "Messaged us in a DM" : pool[0].d.week === wk ? "This week's list" : "From the full list" } : null;
       }
       const CSS = "<style>.x-app .dl-grid{display:grid;gap:16px;align-items:start}@container xapp (min-width:1000px){.x-app .dl-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}.x-app .dl-num{font:600 26px var(--mono);letter-spacing:.01em;margin:6px 0 2px}.x-app .dl-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 0}.x-app .dl-call{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:16px 0 4px}.x-app .dl-call .btn.big{font-size:16px;padding:12px 22px}.x-app .dl-timer{font:600 20px var(--mono);min-width:80px}.x-app .dl-timer.on{color:var(--good)}.x-app .dl-outs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.x-app .dl-outs label{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;font-weight:600;font-size:14px}.x-app .dl-outs input{accent-color:var(--primary)}.x-app .dl-outs label:has(input:checked){border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}.x-app .dl-hist{display:grid;gap:0}.x-app .dl-hist>div{padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}.x-app .dl-hist>div:last-child{border:0}.x-app .dl-hist small{color:var(--muted);display:block}.x-app .dl-warn{background:var(--warn-soft,#FFF4D6);color:#7a5200;border-radius:12px;padding:11px 14px;font-size:14px;margin:0 0 16px}.x-app .dl-warn b{font-weight:700}.x-app .dl-script{font-size:14px;line-height:1.6;margin:0;padding-left:18px}.x-app .dl-script li{margin:0 0 6px}.x-app .dl-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}.x-app .dl-tabs a{text-decoration:none}</style>";
       const tabs = (cur) => '<div class="dl-tabs">' + [["call", "/admin/dialler", "Dialler"], ["stats", "/admin/dialler/stats", "Team dashboard"], ["settings", "/admin/dialler/settings", "Settings and TPS"]].map(([k, h, l]) => '<a class="btn sm' + (k === cur ? " primary" : "") + '" href="' + h + '">' + l + "</a>").join("") + "</div>";
@@ -28318,7 +28322,7 @@ var require_server = __commonJS({
     var bing = require_bing_webmaster()(cfg, { get: (k) => kvGet.get(k), set: (k, v) => kvSet.run(k, v) }, (...a) => log(...a));
     var credits = require_credits()({ cfg, db, log });
     var leads = require_leads()({ db, cfg, msg, auth, log });
-    var manychat = require_manychat()({ cfg });
+    var manychat = require_manychat()({ cfg, kv: { get: (k) => db.prepare("SELECT v FROM kv WHERE k = ?").get(k) } });
     var domains = require_domains()({ cfg, auth, log });
     var registrar = require_registrar()({ cfg, db, ws, stripe, domains, log });
     var backup = require_backup()({ db, cfg, log });
@@ -30049,14 +30053,14 @@ Disallow: /
       }
       return notFound(res);
     }
-    var mcIns = db.prepare("INSERT INTO leads (kind, email, name, data, created_at, source, consent_at, has_email) VALUES (?, ?, ?, ?, ?, 'manychat', ?, 1)");
+    var mcIns = db.prepare("INSERT INTO leads (kind, email, name, phone, data, created_at, source, consent_at, has_email) VALUES (?, ?, ?, ?, ?, ?, 'manychat', ?, 1)");
     async function manychatLead(req, res) {
-      if (!manychat.enabled() || !manychat.allowed(req)) return json(res, { error: "Not allowed" }, 401);
+      if (!await manychat.allowed(req)) return json(res, { error: "Not allowed" }, 401);
       if (!auth.limit("manychat", 600, 36e5)) return json(res, { error: "Too many requests" }, 429);
       const r = manychat.parse(await jsonBody(req, 2e4));
       if (r.error) return json(res, { ok: false, error: r.error }, 400);
       const { lead: l, guide } = r, now = Date.now();
-      const leadId = Number((await mcIns.run(l.kind, l.email, l.name, JSON.stringify(l.data), now, l.data.consent === "yes" ? new Date(now).toISOString().slice(0, 10) : null)).lastInsertRowid);
+      const leadId = Number((await mcIns.run(l.kind, l.email, l.name, String(l.data.phone || "").replace(/[^\d+]/g, "").slice(0, 20), JSON.stringify(l.data), now, l.data.consent === "yes" ? new Date(now).toISOString().slice(0, 10) : null)).lastInsertRowid);
       if (await leads.start(leadId, l.kind, l.email, l.data)) ws.defer(leads.advance(leadId), "leads");
       msg.sendEmail({ to: cfg.company.support, subject: "New ManyChat lead (" + (guide ? guide.title : l.data.topic || "DM") + "): " + l.email, text: JSON.stringify(Object.assign({ email: l.email, name: l.name }, l.data), null, 2), meta: { lead: l.kind } });
       json(res, { ok: true, lead_id: leadId, guide_title: guide ? guide.title : "", guide_url: guide ? guide.url : "", signup_url: cfg.baseUrl + "/start?plan=Growth&utm_source=" + l.data.channel + "&utm_medium=dm&utm_campaign=manychat" });

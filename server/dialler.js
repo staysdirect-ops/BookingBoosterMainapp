@@ -75,11 +75,14 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
 
   /* ---------- data ---------- */
   async function leads() {
-    const rows = await db.prepare("SELECT id, name, phone, email, data FROM leads WHERE kind = 'import' ORDER BY id").all();
-    return rows.map(r => { let d = {}; try { d = JSON.parse(r.data || '{}') || {}; } catch (_) {} return Object.assign(r, { d, status: O.STATUSES.includes(d['Outreach status']) ? d['Outreach status'] : 'Not contacted' }); });
+    // Scraped hosts (kind import), plus people who gave us their number in an Instagram or Facebook DM (ManyChat): those asked us, so they go first.
+    const rows = await db.prepare("SELECT id, name, phone, email, data, source FROM leads WHERE kind = 'import' OR (source = 'manychat' AND phone IS NOT NULL AND phone <> '') ORDER BY id").all();
+    return rows.map(r => { let d = {}; try { d = JSON.parse(r.data || '{}') || {}; } catch (_) {}
+      if (r.source === 'manychat') { d.Town = d.Town || d.town || ''; d['Pitch angle'] = d['Pitch angle'] || ('they messaged us on ' + (d.channel === 'facebook' || d.channel === 'messenger' ? 'Facebook' : 'Instagram') + (d.topic === 'book-call' ? ' and asked for a call' : d.guide ? ' for the free ' + d.guide + ' guide' : '')); }
+      return Object.assign(r, { d, inbound: r.source === 'manychat', status: O.STATUSES.includes(d['Outreach status']) ? d['Outreach status'] : 'Not contacted' }); });
   }
   async function lead(id) { return (await leads()).find(x => x.id === +id); }
-  const saveLead = r => db.prepare("UPDATE leads SET data = ? WHERE id = ? AND kind = 'import'").run(JSON.stringify(r.d), r.id);
+  const saveLead = r => db.prepare("UPDATE leads SET data = ? WHERE id = ? AND (kind = 'import' OR source = 'manychat')").run(JSON.stringify(r.d), r.id);
   async function agentInfo(em) { const r = await db.prepare('SELECT v FROM kv WHERE k = ?').get('dialler:agent:' + em); let o = {}; try { o = JSON.parse(r ? r.v : '{}') || {}; } catch (_) {} return { email: em, name: o.name || nameOf(em), phone: o.phone || '' }; }
   const nameOf = em => { const n = String(em || '').split('@')[0].replace(/[._\d-]+/g, ' ').trim().split(' ')[0] || em; return n.charAt(0).toUpperCase() + n.slice(1); };
   async function names() { const rows = await db.prepare("SELECT k, v FROM kv WHERE k LIKE 'dialler:agent:%'").all(); const o = {}; rows.forEach(r => { try { o[r.k.slice(14)] = JSON.parse(r.v).name; } catch (_) {} }); return em => o[em] || nameOf(em); }
@@ -103,10 +106,10 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     if (mine.length) return { lead: mine[0], why: 'Follow-up due' };
     const ok = r => r.phone && CALLABLE.includes(r.status) && !pending.has(r.id) && free(r) && r.d.dial_skip !== today && !(r.d.tps && r.d.tps.state === 'listed') &&
       (!st.get(r.id) || (st.get(r.id).n < MAX_TRIES && t - st.get(r.id).last > RETRY_GAP));
-    const rank = r => (r.d.week === wk ? 0 : 2) + (tpsOk(r.d, t) ? 0 : 4);
+    const rank = r => r.inbound ? -1 : (r.d.week === wk ? 0 : 2) + (tpsOk(r.d, t) ? 0 : 4); // a DM lead asked us, so TPS screening does not hold them back
     const PRI = { A: 0, B: 1, C: 2 };
     const pool = all.filter(ok).sort((a, b) => rank(a) - rank(b) || ((PRI[a.d.Priority] ?? 9) - (PRI[b.d.Priority] ?? 9)) || ((+a.d.import_row || 0) - (+b.d.import_row || 0)) || a.id - b.id);
-    return pool.length ? { lead: pool[0], why: pool[0].d.week === wk ? 'This week\'s list' : 'From the full list' } : null;
+    return pool.length ? { lead: pool[0], why: pool[0].inbound ? 'Messaged us in a DM' : pool[0].d.week === wk ? 'This week\'s list' : 'From the full list' } : null;
   }
 
   /* ---------- pages ---------- */
