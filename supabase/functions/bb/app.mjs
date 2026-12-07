@@ -29663,6 +29663,11 @@ Disallow: /
         return json(res, { ok: true });
       }
       if (p === "/webhooks/manychat" && m === "POST") return await manychatLead(req, res);
+      if (p === "/webhooks/manychat/explainer" && m === "POST") {
+        if (!auth.limit("manychat-explainer", 2e3, 36e5)) return json(res, { error: "Too many requests" }, 429);
+        const body2 = await jsonBody(req, 2e4).catch(() => ({}));
+        return json(res, { version: "v2", content: { type: body2 && (body2.ig_id || body2.ig_username) ? "instagram" : "messenger", messages: [{ type: "video", url: cfg.baseUrl + "/media/explainer.mp4" }], actions: [], quick_replies: [] } });
+      }
       if (p === "/webhooks/manychat/guide" && m === "POST") {
         if (!auth.limit("manychat-guide", 2e3, 36e5)) return json(res, { error: "Too many requests" }, 429);
         const body2 = await jsonBody(req, 2e4), g = manychat.lookup(body2);

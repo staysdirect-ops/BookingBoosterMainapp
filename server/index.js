@@ -666,6 +666,8 @@ async function route(req, res) {
     return json(res, { ok: true });
   }
   if (p === '/webhooks/manychat' && m === 'POST') return await manychatLead(req, res);
+  // ManyChat Dynamic Block that plays the explainer video right in the chat (the flow editor can't take a video by URL).
+  if (p === '/webhooks/manychat/explainer' && m === 'POST') { if (!auth.limit('manychat-explainer', 2000, 3600e3)) return json(res, { error: 'Too many requests' }, 429); const body = await jsonBody(req, 2e4).catch(() => ({})); return json(res, { version: 'v2', content: { type: body && (body.ig_id || body.ig_username) ? 'instagram' : 'messenger', messages: [{ type: 'video', url: cfg.baseUrl + '/media/explainer.mp4' }], actions: [], quick_replies: [] } }); }
   if (p === '/webhooks/manychat/guide' && m === 'POST') { if (!auth.limit('manychat-guide', 2000, 3600e3)) return json(res, { error: 'Too many requests' }, 429); const body = await jsonBody(req, 2e4), g = manychat.lookup(body); return json(res, new URL(req.url, 'http://x').searchParams.get('dynamic') ? manychat.dynamic(g, body) : g); }
   if (p.startsWith('/webhooks/twilio-voice/') && m === 'POST') { if (await dialler(req)(req, res, p, m, u) === false) return notFound(res); return; }
   // Resend: deliveries, bounces and spam complaints (signed); bounces and complaints go on the do-not-email list
