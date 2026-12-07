@@ -74,7 +74,7 @@ Settings > Tags, create: `guide-requested`, `wants-call`, `hot-lead`, `human-nee
 You build this once, inside the flow **"Send to Bookingbooster"** (see flows.md, flow S1), and every other flow jumps to it.
 1. Action > **External Request**. Method **POST**. URL `https://booking-booster.co.uk/webhooks/manychat`.
 2. Headers: `Content-Type: application/json` and `X-ManyChat-Key: <your secret>` (not X-BB-Key: the website forwarder drops x-bb-* headers).
-3. Body (JSON), using ManyChat's insert-field button for each value:
+3. Body: press **+ Add Full Contact Data** (the app reads the bb_ custom fields from it). Or, if you prefer, a hand-made JSON body using the insert-field button:
 ```json
 {
   "email": "{{email}}",
