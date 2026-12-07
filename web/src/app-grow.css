@@ -725,8 +725,19 @@
 .ag .ag-cbtn .ag-logo svg { width: 15px; height: 15px; }
 .ag .ag-secure { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--good); }
 .ag .ag-secure svg { width: 14px; height: 14px; }
-.ag .ag-sitepick { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 12px; }
-.ag .ag-sitepick .field { flex: 1 1 280px; }
+.ag .ag-sitepick { margin-top: 16px; display: grid; gap: 8px; }
+.ag .ag-sitepick-h b { display: block; }
+.ag .ag-sitepick-h small { color: var(--muted, #667); }
+.ag .ag-sitegrp { border: 1px solid var(--line, #e3e6ee); border-radius: 12px; padding: 8px 12px; }
+.ag .ag-sitegrp summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.ag .ag-sitegrp summary small { color: var(--muted, #667); font-weight: 400; margin-left: 4px; }
+.ag .ag-sitegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; padding: 8px 0 4px; }
+.ag .ag-sitetile { display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line, #e3e6ee); border-radius: 10px; background: var(--card, #fff); padding: 8px 10px; cursor: pointer; font: inherit; color: inherit; min-width: 0; }
+.ag .ag-sitetile:hover { border-color: var(--brand, #2747F5); }
+.ag .ag-sitetile span { flex: 1; min-width: 0; display: grid; }
+.ag .ag-sitetile b, .ag .ag-sitetile small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .ag-sitetile small { color: var(--muted, #667); font-size: 11px; }
+.ag .ag-sitetile > svg { width: 14px; height: 14px; opacity: .6; flex: none; }
 /* Site checklist: "Finish your website" (readyCard in app-grow.js, rules in site-ready.js) */
 .ag .ag-rd { border-color: color-mix(in oklab, var(--brand, #2747F5) 35%, transparent); }
 .ag .ag-rd-top { display: flex; align-items: center; gap: 14px; }
@@ -816,3 +827,5 @@
   .ag .ag-cn-steps button { padding: 10px; gap: 8px; }
   .ag .ag-cn-t small { display: none; }
 }
+.ag .ag-sitetile .ag-logo { width: 28px; height: 28px; min-width: 28px; flex: none; border-radius: 7px; font-size: 11px; padding: 0; display: inline-grid; place-items: center; }
+.ag .ag-sitetile .ag-logo svg { width: 16px; height: 16px; }
