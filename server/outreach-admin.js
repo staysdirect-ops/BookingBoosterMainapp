@@ -3,7 +3,7 @@
 // before calling this. Nothing here sends an email or enrols anyone in a series; it only reads and updates the rows.
 'use strict';
 
-const STATUSES = ['Not contacted', 'Called, no answer', 'Left a message', 'Call back later', 'Spoke, interested', 'Spoke, not interested', 'Do not contact'];
+const STATUSES = ['Not contacted', 'Called, no answer', 'Left a message', 'Call back later', 'Spoke, interested', 'Spoke, not interested', 'Demo booked', 'Wrong number', 'Do not contact'];
 const PRI = { A: 0, B: 1, C: 2 };
 const PAGE = 100;
 
@@ -40,7 +40,7 @@ module.exports = function ({ db, E, ui, email, send, redirect, formBody, now }) 
     const d = r.d, site = safeUrl(d.Website), src = safeUrl(d['Source URL']);
     const tel = r.phone ? '<a class="or-tel" href="tel:' + E(r.phone) + '">' + E(r.phone.replace(/^\+44/, '0')) + '</a>' : (r.email ? E(r.email) : '');
     const opts = STATUSES.map(s => '<option' + (s === r.status ? ' selected' : '') + '>' + E(s) + '</option>').join('');
-    const statusPill = r.status === 'Spoke, interested' ? 'good' : r.status === 'Do not contact' || r.status === 'Spoke, not interested' ? 'bad' : r.status === 'Not contacted' ? 'muted' : 'info';
+    const statusPill = r.status === 'Spoke, interested' || r.status === 'Demo booked' ? 'good' : r.status === 'Do not contact' || r.status === 'Spoke, not interested' || r.status === 'Wrong number' ? 'bad' : r.status === 'Not contacted' ? 'muted' : 'info';
     const form = '<form method="post" action="/admin/outreach/status" class="or-st"><input type="hidden" name="id" value="' + r.id + '"><input type="hidden" name="back" value="' + E(back) + '">' +
       '<select name="status" aria-label="Call result">' + opts + '</select><input name="note" placeholder="Note" value="' + E(d.Response || '') + '" aria-label="Note"><button class="btn sm">Save</button></form>' +
       (inWeek ? '<form method="post" action="/admin/outreach/week/remove" style="margin-top:6px"><input type="hidden" name="id" value="' + r.id + '"><input type="hidden" name="back" value="' + E(back) + '"><button class="btn sm ghost">Take off this week</button></form>' : '');

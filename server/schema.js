@@ -60,6 +60,14 @@ alter table leads add column if not exists import_batch text;
 create index if not exists leads_email_lower on leads (lower(email));
 create index if not exists leads_phone on leads (phone);
 update leads set has_email = case when coalesce(email, '') = '' then 0 else 1 end where has_email is null;
+create table if not exists dial_calls (
+  id bigserial primary key, lead_id bigint not null, agent text not null, mode text not null, phone text, status text,
+  outcome text, notes text, follow_up_at bigint, follow_up_done integer not null default 0, duration integer not null default 0,
+  provider_id text, recording text, answered_at bigint, started_at bigint not null, ended_at bigint, created_at bigint not null);
+create index if not exists dial_calls_lead on dial_calls(lead_id, started_at);
+create index if not exists dial_calls_agent on dial_calls(agent, started_at);
+create index if not exists dial_calls_fu on dial_calls(follow_up_done, follow_up_at);
+create table if not exists dial_locks (lead_id bigint primary key, agent text not null, until bigint not null);
 create index if not exists lead_seq_due on lead_seq(status, next_at);
 create index if not exists outbox_ws on outbox(workspace_id, created_at);
 create index if not exists pay_ws on payments(workspace_id, booking_id);
