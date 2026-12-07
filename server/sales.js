@@ -71,12 +71,17 @@ async function stripeEvent(db, ev, wsFor) {
 // A host who started paying: find them on the call list by email and close the deal there.
 async function markWon(db, wid, amount, t) {
   const u = await db.prepare('SELECT email FROM users WHERE workspace_id = ? ORDER BY created_at LIMIT 1').get(wid); if (!u || !u.email) return;
-  const l = await db.prepare('SELECT id, data FROM leads WHERE lower(email) = lower(?) ORDER BY id DESC LIMIT 1').get(u.email); if (!l) return;
+  return markWonEmail(db, u.email, amount, t, 'paid through Stripe', wid);
+}
+// The same by email, for a sale paid before there is an account (a checkout link sent in a DM).
+async function markWonEmail(db, email, amount, t, note, wid) {
+  if (!email) return;
+  const l = await db.prepare('SELECT id, data FROM leads WHERE lower(email) = lower(?) ORDER BY id DESC LIMIT 1').get(email); if (!l) return;
   let d = {}; try { d = JSON.parse(l.data || '{}') || {}; } catch (_) {}
   if (d.Stage === 'Won') return;
-  d.Stage = 'Won'; d['Stage changed'] = t; d.workspace = wid; d['Last contact'] = d['Last contact'] || t;
+  d.Stage = 'Won'; d['Stage changed'] = t; if (wid) d.workspace = wid; d['Last contact'] = d['Last contact'] || t;
   await db.prepare('UPDATE leads SET data = ? WHERE id = ?').run(JSON.stringify(d), l.id);
-  await logEvent(db, { at: t, lead: l.id, kind: 'stage', stage: 'Won', amount, ref: 'won:' + wid, note: 'paid through Stripe' });
+  await logEvent(db, { at: t, lead: l.id, kind: 'stage', stage: 'Won', amount, ref: 'won:' + (wid || 'lead' + l.id), note });
   await db.prepare('UPDATE dial_calls SET follow_up_done = 1 WHERE lead_id = ? AND follow_up_done = 0').run(l.id);
 }
 
@@ -332,4 +337,4 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
   }
   return { route, score, nextSteps, deals };
 };
-Object.assign(module.exports, { STAGES, ACTIVE, CADENCE, FROM_OUTCOME, forward, nextCadence, logEvent, afterCall, stripeEvent });
+Object.assign(module.exports, { STAGES, ACTIVE, CADENCE, FROM_OUTCOME, forward, nextCadence, logEvent, afterCall, stripeEvent, markWonEmail });

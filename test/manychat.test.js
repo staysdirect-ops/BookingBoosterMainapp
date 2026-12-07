@@ -142,3 +142,18 @@ test('a HELP lead who wants setup done for them is flagged hot for the team, wit
   const row = (await t.sql("SELECT kind, phone, data FROM leads WHERE email = 'pat@example.co.uk'"))[0];
   assert.equal(row.kind, 'manychat-sales'); assert.equal(JSON.parse(row.data).techy, 'non-techy'); assert.match(row.phone, /447700900123/);
 });
+
+test('the team ManyChat page shows the key to paste, whether leads are arriving, and DM sales', async () => {
+  await hook({ email: 'x@example.co.uk', guide: 'leak' }, null); // refused: no key
+  let r = await t.call('/admin/manychat'); assert.equal(r.status, 200);
+  assert.match(r.body, /bb_webhook_key/); assert.match(r.body, new RegExp(KEY)); assert.match(r.body, /Copy key/);
+  assert.match(r.body, /wrong key, or none/);
+  await hook({ email: 'ok@example.co.uk', guide: 'leak', channel: 'instagram' });
+  r = await t.call('/admin/manychat'); assert.match(r.body, /Connected/); assert.match(r.body, /No DM sales yet/);
+});
+
+test('the DM checkout link falls back to the sign-up page when card payments are off', async () => {
+  const r = await fetch(t.base + '/pay/dm?c=instagram&s=123&path=setup', { redirect: 'manual' });
+  assert.equal(r.status, 302); assert.match(r.headers.get('location'), /^\/start\?plan=growth&utm_source=instagram/);
+  assert.equal((await fetch(t.base + '/paid?session=cs_nope', { redirect: 'manual' })).headers.get('location'), '/start?plan=growth');
+});
