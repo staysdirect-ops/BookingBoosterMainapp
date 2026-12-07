@@ -87,7 +87,7 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
   const nameOf = em => { const n = String(em || '').split('@')[0].replace(/[._\d-]+/g, ' ').trim().split(' ')[0] || em; return n.charAt(0).toUpperCase() + n.slice(1); };
   async function names() { const rows = await db.prepare("SELECT k, v FROM kv WHERE k LIKE 'dialler:agent:%'").all(); const o = {}; rows.forEach(r => { try { o[r.k.slice(14)] = JSON.parse(r.v).name; } catch (_) {} }); return em => o[em] || nameOf(em); }
   async function callStats() { // per lead: tries, last call
-    const rows = await db.prepare('SELECT lead_id, COUNT(*) AS n, MAX(started_at) AS last FROM dial_calls GROUP BY lead_id').all();
+    const rows = await db.prepare("SELECT lead_id, COUNT(*) AS n, MAX(started_at) AS last FROM dial_calls WHERE mode <> 'note' GROUP BY lead_id").all();
     return new Map(rows.map(r => [Number(r.lead_id), { n: Number(r.n), last: Number(r.last) }]));
   }
   const openFollowUps = () => db.prepare('SELECT * FROM dial_calls WHERE follow_up_at IS NOT NULL AND follow_up_done = 0 ORDER BY follow_up_at').all();
@@ -172,9 +172,10 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
         '<div class="dl-call">' + callBtn + '<span class="dl-timer" id="dl-timer" aria-live="polite">' + (callId ? '…' : '0m 00s') + '</span>' +
         (tw && callId ? '<span class="adm-help" id="dl-status">Ringing your phone…</span>' : '') + '</div>' +
         '<p class="adm-help" style="margin:6px 0 0">' + mode + '</p>' +
+        '<p style="margin:12px 0 0"><a href="/admin/sales/lead/' + r.id + '">Deal details</a>' + (d.Stage ? ' · stage: ' + E(d.Stage) : '') + (d.Problem ? ' · ' + E(String(d.Problem).slice(0, 120)) : '') + '</p>' +
         '<form method="post" action="/admin/dialler/skip" style="margin-top:12px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm ghost">Skip for today</button></form>');
       const hist = ui.card('Call history', history.length + ' call' + (history.length === 1 ? '' : 's'), '<div class="dl-hist">' + (history.length ? history.map(h =>
-        '<div><b>' + E(OUT[h.outcome] ? OUT[h.outcome].label : 'Not finished') + '</b> · ' + E(nm(h.agent)) + ' · ' + E(when(h.started_at)) + (h.duration ? ' · ' + mmss(h.duration) : '') +
+        '<div><b>' + E(OUT[h.outcome] ? OUT[h.outcome].label : h.mode === 'note' ? 'Note' : 'Not finished') + '</b> · ' + E(nm(h.agent)) + ' · ' + E(when(h.started_at)) + (h.duration ? ' · ' + mmss(h.duration) : '') +
         (h.notes ? '<small>' + E(h.notes) + '</small>' : '') + (h.follow_up_at ? '<small>Follow-up ' + E(when(h.follow_up_at)) + (+h.follow_up_done ? ' (done)' : '') + '</small>' : '') + '</div>').join('') : '<div><small>No calls yet.' + (d.Response ? ' Earlier note: ' + E(d.Response) : '') + '</small></div>') + '</div>');
       const fu = q.get('fu') || ukInput(t + DAY).slice(0, 11) + '10:00';
       const outForm = ui.card('How did it go?', '', '<form method="post" action="/admin/dialler/save" class="adm-form" id="dl-form"><input type="hidden" name="lead" value="' + r.id + '"><input type="hidden" name="call" id="dl-callid" value="' + E(callId) + '">' +
@@ -186,7 +187,7 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
       const script = ui.card('Call guide', '', '<ol class="dl-script"><li>“Hi, is that ' + E(d['Contact name'] || 'the owner') + '? It\'s ' + E(agent.name) + ' from Bookingbooster. Have you got two minutes?”</li>' +
         (dc.record ? '<li>“Just so you know, this call is recorded for training.”</li>' : '') +
         '<li>Why we called: ' + E(d['Pitch angle'] || 'direct bookings without the OTA fees') + '.</li><li>Ask: how many of your bookings come direct today? What do Airbnb and Booking.com fees cost you a year?</li>' +
-        '<li>Offer a 15-minute demo. Book it while you are on the call.</li><li>If they ask not to be called again, choose <b>Do not call again</b>. That is final.</li></ol>');
+        '<li>Offer a 15-minute demo. Book it while you are on the call.</li><li>Never end without a next step. “Interested” with no date gets the next cadence follow-up by itself.</li><li>If they ask not to be called again, choose <b>Do not call again</b>. That is final.</li></ol><p class="adm-help" style="margin:8px 0 0"><a href="/admin/sales/scripts">Full scripts: voicemail, discovery, close, payment, referrals</a></p>');
       body = '<div class="dl-grid"><div class="adm-stack">' + hostCard + hist + '</div><div class="adm-stack">' + outForm + script + '</div></div>' + JS(tw, callId);
     }
     const fu = (await openFollowUps()).filter(f => f.agent === me), all = fu.length ? await leads() : [];
@@ -336,19 +337,25 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     if (o.needsDate && !fu) return fail('Add a date and time to call them back.');
     if (fu && fu < t - 60e3) return fail('The follow-up must be in the future.');
     if (o.key === 'dnc' && fu) return fail('Nobody who asked not to be called gets a follow-up.');
+    const S = require('./sales'); // loaded here: sales.js loads this file too
+    // SOP 03: someone interested always has a next step. Without a date, it goes on the follow-up cadence.
+    const firstAt = +r.d['First contact'] || t;
+    const autoFu = !fu && ['interested', 'demo'].includes(o.key) ? S.nextCadence(firstAt, t) : null;
     const typed = secs(f.duration), notes = String(f.notes || '').trim().slice(0, 2000);
     let c = /^\d+$/.test(f.call || '') ? await db.prepare('SELECT * FROM dial_calls WHERE id = ? AND lead_id = ?').get(+f.call, r.id) : null;
     if (c && c.agent !== me) c = null;
     if (c && c.outcome) return redirect(res, f.go === 'stop' ? '/admin/dialler/stats' : '/admin/dialler'); // saved already (double click)
     await db.prepare('UPDATE dial_calls SET follow_up_done = 1 WHERE lead_id = ? AND follow_up_done = 0').run(r.id);
+    const fuAt = fu || autoFu;
     if (c) {
       const dur = c.mode === 'twilio' && /^ended/.test(c.status || '') ? +c.duration || 0 : typed != null ? typed : Math.round((t - Number(c.started_at)) / 1000);
-      await db.prepare('UPDATE dial_calls SET outcome = ?, notes = ?, follow_up_at = ?, follow_up_done = 0, duration = ?, ended_at = COALESCE(ended_at, ?) WHERE id = ?').run(o.key, notes, fu, dur, t, c.id);
+      await db.prepare('UPDATE dial_calls SET outcome = ?, notes = ?, follow_up_at = ?, follow_up_done = 0, duration = ?, ended_at = COALESCE(ended_at, ?) WHERE id = ?').run(o.key, notes, fuAt, dur, t, c.id);
     } else {
       await db.prepare('INSERT INTO dial_calls (lead_id, agent, mode, phone, status, outcome, notes, follow_up_at, duration, started_at, ended_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(r.id, me, 'phone', r.phone, 'logged', o.key, notes, fu, typed || 0, t - (typed || 0) * 1000, t, t);
+        .run(r.id, me, 'phone', r.phone, 'logged', o.key, notes, fuAt, typed || 0, t - (typed || 0) * 1000, t, t);
     }
     r.d['Outreach status'] = o.status; if (notes) r.d.Response = notes; r.d['Date contacted'] = uk(t).day; delete r.d.dial_skip;
+    await S.afterCall(db, r, o.key, me, t);
     await saveLead(r); await unlock(r.id);
     return redirect(res, f.go === 'stop' ? '/admin/dialler/stats?range=today' : '/admin/dialler');
   }
@@ -400,4 +407,4 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     return false;
   };
 };
-Object.assign(module.exports, { inHours, ukLocal, e164, secs, OUTCOMES });
+Object.assign(module.exports, { inHours, ukLocal, ukInput, uk, e164, secs, OUTCOMES });

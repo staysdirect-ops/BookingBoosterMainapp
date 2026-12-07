@@ -6,7 +6,7 @@ const SCHEMA = require('./schema');
 
 // Primary keys for INSERT OR REPLACE (SQLite) -> ON CONFLICT ... DO UPDATE (Postgres)
 const PK = { payments: ['id'], kv: ['k'], secrets: ['workspace_id', 'name'], lead_seq: ['lead_id'], lead_optout: ['email'], email_suppress: ['email'], domains: ['host'], dial_locks: ['lead_id'] };
-const SERIAL = new Set(['outbox', 'leads', 'ai_ledger', 'dial_calls']);
+const SERIAL = new Set(['outbox', 'leads', 'ai_ledger', 'dial_calls', 'sales_events']);
 
 function translate(sql) {
   let s = sql.trim();

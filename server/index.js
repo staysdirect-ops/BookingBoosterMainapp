@@ -384,6 +384,8 @@ async function stripeWebhook(req, res) {
     }
     if (ev.type === 'customer.subscription.updated') { const r = await db.prepare('SELECT id FROM workspaces WHERE stripe_customer = ?').get(o.customer); if (r) await flows.cancelling(r.id, o); } // cancel requested: offer a pause
     if (['invoice.paid', 'charge.refunded', 'charge.dispute.closed'].includes(ev.type)) await aff.stripeEvent(ev, async c => { const r = await db.prepare('SELECT id FROM workspaces WHERE stripe_customer = ?').get(c); return r && r.id; });
+    if (['invoice.paid', 'invoice.payment_failed', 'charge.refunded', 'charge.dispute.closed'].includes(ev.type)) { // cash for the sales scoreboard; never holds up the webhook
+      try { await require('./sales').stripeEvent(db, ev, async c => { const r = await db.prepare('SELECT id FROM workspaces WHERE stripe_customer = ?').get(c); return r && r.id; }); } catch (e) { log('sales', ev.type, e.message); } }
     if (ev.type === 'customer.subscription.deleted') { const r = await db.prepare('SELECT id FROM workspaces WHERE stripe_customer = ?').get(o.customer);
       // An old subscription ending after the host has already restarted on a new one must not switch the site off.
       let other = false; if (r) { try { const l = await stripe.api('GET', '/subscriptions', { customer: o.customer, status: 'all', limit: 20 }); other = (l.data || []).some(x => x.id !== o.id && ['active', 'trialing', 'past_due'].includes(x.status)); } catch (e) { log('webhook', 'subscriptions', e.message); } }
@@ -833,6 +835,7 @@ async function route(req, res) {
   }
   if (p === '/admin/sites' || p.startsWith('/admin/sites/')) { if (!await isAdmin(req)) return notFound(res); if (await sitesAdmin(req).route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/outreach' || p.startsWith('/admin/outreach/')) { if (!await isAdmin(req)) return notFound(res); if (await outreachAdmin({ db, E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res); return; }
+  if (p === '/admin/sales' || p.startsWith('/admin/sales/')) { if (!await isAdmin(req)) return notFound(res); if (await sales(req).route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/dialler' || p.startsWith('/admin/dialler/')) { if (!await isAdmin(req)) return notFound(res); if (await dialler(req)(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/flows/run' && m === 'POST' && cfg.testClock && await isAdmin(req)) { const b = await jsonBody(req, 1e3); return json(res, { sent: await flows.run(+b.at || Date.now(), true) }); } // test servers only
   if (p === '/admin/flows' || p.startsWith('/admin/flows/')) { if (!await isAdmin(req)) return notFound(res); return await flowsAdmin({ flows, E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody })(req, res, p, m); }
@@ -1095,6 +1098,7 @@ async function leadImportPost(req, res) {
 const isAdminEmail = async email => { email = String(email || '').toLowerCase(); if (!email) return false; if (cfg.admins.includes(email)) return true;
   const r = await db.prepare('SELECT v FROM kv WHERE k = ?').get('config:admins'); return !!r && String(r.v).toLowerCase().split(/[\s,]+/).includes(email); };
 const isAdmin = async req => { const u = await me(req); return isAdminEmail(u && u.email); };
+const sales = req => require('./sales')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (((req && await me(req)) || {}).email) });
 const dialler = req => require('./dialler')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, log, email: async () => ((await me(req)) || {}).email });
 const sitesAdmin = req => require('./admin-sites')({ db, ws, urls, ui: adminUi, E, send, redirect, formBody, email: async () => ((await me(req)) || {}).email });
 const usersAdmin = req => adminUsers({ db, ws, cfg, credits, urls, ui: adminUi, E, send, email: async () => ((await me(req)) || {}).email,
@@ -1399,6 +1403,7 @@ async function runTick(t) {
   bg('host email', hostMail.run(t));
   bg('campaigns', campaigns.run(t));
   bg('flows', flows.run(t));
+  if (last.domains === t) bg('sales', sales(null).nextSteps(t)); // every open deal keeps a next step (every 10 minutes)
   bg('stripe', stripeAuto.ensure(t)); // creates the Stripe prices and webhooks once a key is set
   await emailOps.load();
   bg('email retry', msg.retryDue(t)); // emails that hit a temporary error
