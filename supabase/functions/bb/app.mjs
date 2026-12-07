@@ -18126,7 +18126,14 @@ var require_manychat = __commonJS({
         const g = GUIDES[key];
         return { guide: key, guide_title: g.title, guide_url: cfg.baseUrl + "/guides/" + g.file, intro: g.intro };
       }
-      return { GUIDES, allowed, parse, lookup, enabled: async () => (await keys()).length > 0 };
+      function dynamic(g, d) {
+        const type = d && (d.ig_id || d.ig_username) ? "instagram" : "messenger";
+        return { version: "v2", content: { type, messages: [{ type: "text", text: g.intro + " Share your email below and I will send it straight over." }], actions: [
+          { action: "set_field_value", field_name: "bb_guide", value: g.guide },
+          { action: "set_field_value", field_name: "bb_guide_url", value: g.guide_url }
+        ], quick_replies: [] } };
+      }
+      return { GUIDES, allowed, parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
     };
     module.exports.GUIDES = GUIDES;
   }
@@ -29554,7 +29561,8 @@ Disallow: /
       if (p === "/webhooks/manychat" && m === "POST") return await manychatLead(req, res);
       if (p === "/webhooks/manychat/guide" && m === "POST") {
         if (!auth.limit("manychat-guide", 2e3, 36e5)) return json(res, { error: "Too many requests" }, 429);
-        return json(res, manychat.lookup(await jsonBody(req, 2e4)));
+        const body2 = await jsonBody(req, 2e4), g = manychat.lookup(body2);
+        return json(res, new URL(req.url, "http://x").searchParams.get("dynamic") ? manychat.dynamic(g, body2) : g);
       }
       if (p.startsWith("/webhooks/twilio-voice/") && m === "POST") {
         if (await dialler(req)(req, res, p, m, u) === false) return notFound(res);
