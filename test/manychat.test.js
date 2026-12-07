@@ -93,3 +93,16 @@ test('ManyChat "Full Contact Data" bodies are understood, custom fields included
   assert.equal(row.kind, 'manychat-guide'); assert.equal(row.name, 'Full Contact');
   const d = JSON.parse(row.data); assert.equal(d.consent, 'yes'); assert.equal(d.homes, '3'); assert.equal(d.instagram, 'fullhost'); assert.equal(d.subscriber_id, '987');
 });
+
+test('asking twice gives one lead and one welcome email, and a later yes switches the tips on', async () => {
+  const em = 'twice@example.co.uk';
+  assert.equal((await hook({ email: em, guide: 'audit', consent: 'no', channel: 'facebook' })).status, 200);
+  await new Promise(r => setTimeout(r, 500)); // a person taps "yes" seconds later, after the guide email has gone
+  const r2 = await hook({ email: em, guide: 'audit', consent: 'yes', channel: 'facebook' }); assert.equal(r2.status, 200);
+  const rows = await t.sql("SELECT id, consent_at, data FROM leads WHERE email = ?", em);
+  assert.equal(rows.length, 1); assert.ok(rows[0].consent_at); assert.equal(JSON.parse(rows[0].data).consent, 'yes');
+  const seq = (await t.sql('SELECT vars, status FROM lead_seq WHERE lead_id = ?', rows[0].id))[0];
+  assert.equal(JSON.parse(seq.vars).consent, 'yes'); assert.notEqual(seq.status, 'done');
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(to(em).filter(m => /audit/i.test(m.subject || '')).length <= 1, true, 'one welcome email');
+});
