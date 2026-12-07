@@ -31,7 +31,7 @@ test('a DM guide request with consent gets the guide now and three tips, then st
   assert.equal(r.status, 200);
   const j = await r.json();
   assert.equal(j.guide_title, 'Fee Leak Worksheet');
-  assert.match(j.guide_url, /\/guides\/fee-leak-worksheet\.pdf$/);
+  assert.match(j.guide_url, /\/guides\/leak$/);
   assert.match(j.signup_url, /utm_source=instagram/);
   const g1 = await t.until(async () => to('dm@example.co.uk')[0]);
   assert.match(g1.subject, /Your copy: Fee Leak Worksheet/);
@@ -88,7 +88,7 @@ test('the key also works as X-ManyChat-Key or a Bearer token, which get past the
 test('ManyChat "Full Contact Data" bodies are understood, custom fields included', async () => {
   const r = await hook({ id: '987', name: 'Full Contact', first_name: 'Full', email: 'full@example.co.uk', phone: '', ig_id: 555, ig_username: 'fullhost', custom_fields: { bb_guide: 'leak', bb_consent: 'yes', bb_topic: null, bb_homes: '3' } });
   assert.equal(r.status, 200);
-  const j = await r.json(); assert.match(j.guide_url, /fee-leak-worksheet\.pdf$/); assert.match(j.signup_url, /utm_source=instagram/);
+  const j = await r.json(); assert.match(j.guide_url, /\/guides\/leak$/); assert.match(j.signup_url, /utm_source=instagram/);
   const row = (await t.sql("SELECT kind, name, data FROM leads WHERE email = 'full@example.co.uk'"))[0];
   assert.equal(row.kind, 'manychat-guide'); assert.equal(row.name, 'Full Contact');
   const d = JSON.parse(row.data); assert.equal(d.consent, 'yes'); assert.equal(d.homes, '3'); assert.equal(d.instagram, 'fullhost'); assert.equal(d.subscriber_id, '987');
@@ -112,8 +112,8 @@ test('the guide lookup picks the guide from the words sent, with no secret, and 
   const a = await look({ id: '1', last_input_text: 'swipe please', custom_fields: { bb_guide: 'leak' } });
   assert.equal(a.guide, 'swipe');
   assert.equal(a.guide_title, 'Repeat Guest Swipe File');
-  assert.match(a.guide_url, /\/guides\/repeat-guest-swipe-file\.pdf$/);
-  assert.match(a.intro, /^Here is the Repeat Guest Swipe File/);
+  assert.match(a.guide_url, /\/guides\/swipe$/);
+  assert.match(a.intro, /^The Repeat Guest Swipe File/);
   assert.equal((await look({ last_input_text: 'AUDIT' })).guide, 'audit');
   assert.equal((await look({ id: '2', name: 'Sam' })).guide, 'playbook');
 });
@@ -122,6 +122,13 @@ test('the guide lookup can answer as a ManyChat Dynamic Block that saves the gui
   const r = await (await fetch(t.base + '/webhooks/manychat/guide?dynamic=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ig_id: 5, last_input_text: 'leak' }) })).json();
   assert.equal(r.version, 'v2');
   assert.equal(r.content.type, 'instagram');
-  assert.match(r.content.messages[0].text, /^Here is the Fee Leak Worksheet/);
-  assert.deepEqual(r.content.actions.map(a => a.field_name + '=' + a.value.split('/').pop()), ['bb_guide=leak', 'bb_guide_url=fee-leak-worksheet.pdf']);
+  assert.match(r.content.messages[0].text, /^The Fee Leak Worksheet.*best email/);
+  assert.deepEqual(r.content.actions.map(a => a.field_name + '=' + a.value.split('/').pop()), ['bb_guide=leak', 'bb_guide_url=leak']);
+});
+
+test('each guide has a web page on the site that links the PDF, and unknown guides are 404', async () => {
+  const r = await fetch(t.base + '/guides/leak'); assert.equal(r.status, 200);
+  const h = await r.text(); assert.match(h, /Fee Leak Worksheet/); assert.match(h, /href="\/guides\/fee-leak-worksheet\.pdf"/);
+  assert.equal((await fetch(t.base + '/guides/nope')).status, 404);
+  assert.match(h, /href="\/guides\/swipe"/);
 });
