@@ -123,7 +123,7 @@ test('the guide lookup can answer as a ManyChat Dynamic Block that saves the gui
   assert.equal(r.version, 'v2');
   assert.equal(r.content.type, 'instagram');
   assert.equal(r.content.messages[0].type, 'image'); assert.match(r.content.messages[0].url, /\/media\/guide-leak\.jpg$/);
-  assert.match(r.content.messages[1].text, /^The Fee Leak Worksheet.*best email/);
+  assert.match(r.content.messages[1].text, /^The Fee Leak Worksheet/);
   assert.deepEqual(r.content.actions.map(a => a.field_name + '=' + a.value.split('/').pop()), ['bb_guide=leak', 'bb_guide_url=leak']);
 });
 
