@@ -598,6 +598,7 @@
     ['innstyle', 'InnStyle', 'UK', 'Channels, then 2-way iCal feed'],
     ['ownerrez', 'OwnerRez', 'Anywhere', 'Channel management, then Calendar Import / Export'],
   ];
+  BB.ICAL_SECTIONS = [['UK and Ireland', 'sawdays'], ['Europe', 'holidu'], ['Worldwide', 'expedia'], ['Your own calendars', 'gcal'], ['Booking software and website plugins', 'wixhotels']];
   const siteDef = id => BB.ICAL_SITES.find(x => x[0] === id);
   BB.registerSites = function () {
     BB.ICAL_SITES.forEach(([id, name]) => { if (!BB.CHANNEL[id]) BB.CHANNEL[id] = name; if (!BB.ICAL_IDS.includes(id)) { BB.ICAL_IDS.push(id); BB.SYNC_IDS.push(id); } });

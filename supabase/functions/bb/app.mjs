@@ -993,8 +993,19 @@ var require_bb_embedded_files = __commonJS({
 .ag .ag-cbtn .ag-logo svg { width: 15px; height: 15px; }
 .ag .ag-secure { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--good); }
 .ag .ag-secure svg { width: 14px; height: 14px; }
-.ag .ag-sitepick { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 12px; }
-.ag .ag-sitepick .field { flex: 1 1 280px; }
+.ag .ag-sitepick { margin-top: 16px; display: grid; gap: 8px; }
+.ag .ag-sitepick-h b { display: block; }
+.ag .ag-sitepick-h small { color: var(--muted, #667); }
+.ag .ag-sitegrp { border: 1px solid var(--line, #e3e6ee); border-radius: 12px; padding: 8px 12px; }
+.ag .ag-sitegrp summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.ag .ag-sitegrp summary small { color: var(--muted, #667); font-weight: 400; margin-left: 4px; }
+.ag .ag-sitegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; padding: 8px 0 4px; }
+.ag .ag-sitetile { display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line, #e3e6ee); border-radius: 10px; background: var(--card, #fff); padding: 8px 10px; cursor: pointer; font: inherit; color: inherit; min-width: 0; }
+.ag .ag-sitetile:hover { border-color: var(--brand, #2747F5); }
+.ag .ag-sitetile span { flex: 1; min-width: 0; display: grid; }
+.ag .ag-sitetile b, .ag .ag-sitetile small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .ag-sitetile small { color: var(--muted, #667); font-size: 11px; }
+.ag .ag-sitetile > svg { width: 14px; height: 14px; opacity: .6; flex: none; }
 /* Site checklist: "Finish your website" (readyCard in app-grow.js, rules in site-ready.js) */
 .ag .ag-rd { border-color: color-mix(in oklab, var(--brand, #2747F5) 35%, transparent); }
 .ag .ag-rd-top { display: flex; align-items: center; gap: 14px; }
@@ -1084,6 +1095,8 @@ var require_bb_embedded_files = __commonJS({
   .ag .ag-cn-steps button { padding: 10px; gap: 8px; }
   .ag .ag-cn-t small { display: none; }
 }
+.ag .ag-sitetile .ag-logo { width: 28px; height: 28px; min-width: 28px; flex: none; border-radius: 7px; font-size: 11px; padding: 0; display: inline-grid; place-items: center; }
+.ag .ag-sitetile .ag-logo svg { width: 16px; height: 16px; }
 ` }, "/app/web/src/app-grow.js": { "t": `/* Bookingbooster prototype: host console views for Grow (guests, campaigns, automations), Get found (website, AI visibility)
    and Settings (connections). Registers into BB.appViews; app.js owns the frame, routing and event forwarding. */
 (function () {
@@ -1319,6 +1332,7 @@ var require_bb_embedded_files = __commonJS({
       inst.st.cn_conf = null; BB.act.toggleIntegration(v); BB.toast(i.addon ? (i.connected ? 'Calendar sync is on for your ' + i.name + '. We check it every few minutes.' : 'Calendar sync stopped for your ' + i.name) : (i.connected ? i.name + ' connected' : i.name + ' disconnected'), i.connected ? 'good' : '');
     },
     'cn-keep': inst => inst.set({ cn_conf: null }),
+    'cn-site-pick': (inst, v) => { const d = (BB.ICAL_SITES || []).find(x => x[0] === v); if (!d) return; BB.act.addCalendarSite(d[0]); inst.set({ cn_open: d[0] }); BB.toast(d[1] + ' added. Paste its calendar link below.', 'good'); },
     'cn-site-add': (inst, v, el) => {
       const inp = document.getElementById(el.dataset.el); const q = String(inp && inp.value || '').trim().toLowerCase(); if (!q) { BB.toast('Type the name of the site first', 'bad'); return; }
       const d = (BB.ICAL_SITES || []).find(x => x[1].toLowerCase() === q) || (BB.ICAL_SITES || []).find(x => x[1].toLowerCase().includes(q));
@@ -2123,11 +2137,16 @@ var require_bb_embedded_files = __commonJS({
           '</section>';
       };
       // Any other site with a calendar link: pick it by name and it gets its own card, link and feed back.
+      // Every named site with a calendar link, shown as logo tiles by region, so hosts see the full list at a glance.
       const sitePick = inst => {
         const have = new Set(S().integrations.filter(i => i.site && (i.shown || i.connected)).map(i => i.id));
-        const left = (BB.ICAL_SITES || []).filter(x => !have.has(x[0])); if (!left.length) return '';
-        const lid = ID(inst, 'sites');
-        return '<div class="ag-sitepick"><label class="field"><span>Add another site with a calendar link (' + (BB.ICAL_SITES || []).length + ' listed, or use Other calendar for any site)</span><input id="' + lid + '" list="' + lid + '-l" placeholder="Start typing: Hipcamp, Holidu, Plum Guide\u2026" autocomplete="off"></label><datalist id="' + lid + '-l">' + left.map(x => '<option value="' + esc(x[1]) + '">' + esc(x[2] || '') + '</option>').join('') + '</datalist><button class="btn sm" data-ag="cn-site-add" data-el="' + lid + '">' + I('plus') + 'Add site</button></div>';
+        const all = BB.ICAL_SITES || []; const left = all.filter(x => !have.has(x[0])); if (!left.length) return '';
+        const starts = BB.ICAL_SECTIONS || [['More sites', all[0] && all[0][0]]];
+        const secs = []; let cur = null;
+        all.forEach(x => { const sx = starts.find(z => z[1] === x[0]); if (sx || !cur) secs.push(cur = [sx ? sx[0] : 'More sites', []]); if (!have.has(x[0])) cur[1].push(x); });
+        return '<div class="ag-sitepick"><div class="ag-sitepick-h"><b>' + all.length + ' more sites you can sync for free</b><small>Each one gets its own calendar link in and out, all on the same \xA315 add-on. Click a site to add it. Any other site works through Other calendar.</small></div>' +
+          secs.filter(x => x[1].length).map(([t, xs], n) => '<details class="ag-sitegrp"' + (n === 0 ? ' open' : '') + '><summary>' + esc(t) + ' <small>' + xs.length + '</small></summary><div class="ag-sitegrid">' +
+            xs.map(x => '<button type="button" class="ag-sitetile" data-ag="cn-site-pick" data-v="' + esc(x[0]) + '" title="' + esc(x[1] + (x[2] ? ' \xB7 ' + x[2] : '')) + '">' + BB.logo(x[0], x[1]) + '<span><b>' + esc(x[1]) + '</b><small>' + esc(x[2] || '') + '</small></span>' + I('plus') + '</button>').join('') + '</div></details>').join('') + '</div>';
       };
       const icard = i => {
         const info = CN[i.id] || {}; const conf = st.cn_conf === i.id; const r = res && res.id === i.id ? res : null; const ad = i.addon;
@@ -2190,7 +2209,7 @@ var require_bb_embedded_files = __commonJS({
       const pick = (k, ic, t, price, d) => '<button type="button" class="ag-cn-opt" data-ag="cn-path" data-v="' + k + '">' + I(ic) + '<span><b>' + t + '</b><small>' + d + '</small></span><em>' + price + '</em></button>';
       const g0 = (BB.BOOT && BB.BOOT.hub) || null; const hubWaiting = S().live && (!g0 || !g0.live);
       const overview = '<section class="a-card ag-card ag-cn-ask"><div><span class="eyebrow">Your options</span><h3>Three ways to keep other sites in step</h3><p>All optional. You do not need any of them to take direct bookings.</p></div><div class="ag-cn-opts">' +
-        pick('ota', 'cal', 'Calendar links', '\xA3' + BB.ALL_CHANNELS.addon + '/month', 'Paste each site\u2019s calendar link. Dates booked on Airbnb, Booking.com or Vrbo close on your site, and the other way round. Works today.') +
+        pick('ota', 'cal', 'Calendar links', '\xA3' + BB.ALL_CHANNELS.addon + '/month', 'Airbnb, Booking.com, Vrbo and ' + (BB.ICAL_SITES || []).length + ' more sites, from Hipcamp and Sawday\u2019s to Holidu and Plum Guide. Paste each site\u2019s calendar link and dates close both ways. Works today.') +
         pick('cm', 'sync', 'Connect your channel manager', 'Same \xA3' + BB.ALL_CHANNELS.addon + ' add-on', 'Already use Beds24, Smoobu, Hostaway, Guesty or Lodgify? Paste your API key once. Fastest way to close dates.') +
         pick('ota', 'globe', 'All channels', '\xA3' + BB.ALL_CHANNELS.price + '/month', 'Keeps your existing listings in sync: dates, prices and minimum stays, all set from here.' + (hubWaiting ? ' Switches on once enough hosts have joined. Calendar links cover you until then.' : '')) +
         '</div></section>';
@@ -11640,6 +11659,7 @@ body.p-lock { overflow: hidden; }
     ['innstyle', 'InnStyle', 'UK', 'Channels, then 2-way iCal feed'],
     ['ownerrez', 'OwnerRez', 'Anywhere', 'Channel management, then Calendar Import / Export'],
   ];
+  BB.ICAL_SECTIONS = [['UK and Ireland', 'sawdays'], ['Europe', 'holidu'], ['Worldwide', 'expedia'], ['Your own calendars', 'gcal'], ['Booking software and website plugins', 'wixhotels']];
   const siteDef = id => BB.ICAL_SITES.find(x => x[0] === id);
   BB.registerSites = function () {
     BB.ICAL_SITES.forEach(([id, name]) => { if (!BB.CHANNEL[id]) BB.CHANNEL[id] = name; if (!BB.ICAL_IDS.includes(id)) { BB.ICAL_IDS.push(id); BB.SYNC_IDS.push(id); } });
