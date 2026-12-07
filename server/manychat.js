@@ -25,7 +25,8 @@ module.exports = function ({ cfg, kv }) {
   // The key comes from the MANYCHAT_SECRET setting, or from config:manychat_secret in the kv table, so it can be set without a redeploy.
   const keys = async () => [String(cfg.manychat.secret || ''), kv ? String(((await kv.get('config:manychat_secret')) || {}).v || '') : ''].filter(k => k.length >= 16);
   async function allowed(req) {
-    const got = String(req.headers['x-bb-key'] || '');
+    // The website's 20i forwarder drops every x-bb-* header a caller sends, so ManyChat sends X-ManyChat-Key (or Authorization: Bearer). X-BB-Key still works on direct calls.
+    const got = String(req.headers['x-manychat-key'] || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.headers['x-bb-key'] || '').trim();
     return (await keys()).some(want => got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)));
   }
   // Turns ManyChat's body into what /api/leads stores. Returns { error } or { lead, guide }.

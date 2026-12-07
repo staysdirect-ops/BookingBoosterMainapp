@@ -18068,7 +18068,7 @@ var require_manychat = __commonJS({
     module.exports = function({ cfg, kv }) {
       const keys = async () => [String(cfg.manychat.secret || ""), kv ? String((await kv.get("config:manychat_secret") || {}).v || "") : ""].filter((k) => k.length >= 16);
       async function allowed(req) {
-        const got = String(req.headers["x-bb-key"] || "");
+        const got = String(req.headers["x-manychat-key"] || String(req.headers.authorization || "").replace(/^Bearer\s+/i, "") || req.headers["x-bb-key"] || "").trim();
         return (await keys()).some((want) => got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)));
       }
       function parse(d) {
