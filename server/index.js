@@ -596,6 +596,7 @@ async function route(req, res) {
     return json(res, { ok: true });
   }
   if (p === '/webhooks/manychat' && m === 'POST') return await manychatLead(req, res);
+  if (p.startsWith('/webhooks/twilio-voice/') && m === 'POST') { if (await dialler(req)(req, res, p, m, u) === false) return notFound(res); return; }
 
   /* public guest API (any host) */
   let mm;
@@ -828,6 +829,7 @@ async function route(req, res) {
   }
   if (p === '/admin/sites' || p.startsWith('/admin/sites/')) { if (!await isAdmin(req)) return notFound(res); if (await sitesAdmin(req).route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/outreach' || p.startsWith('/admin/outreach/')) { if (!await isAdmin(req)) return notFound(res); if (await outreachAdmin({ db, E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res); return; }
+  if (p === '/admin/dialler' || p.startsWith('/admin/dialler/')) { if (!await isAdmin(req)) return notFound(res); if (await dialler(req)(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/flows/run' && m === 'POST' && cfg.testClock && await isAdmin(req)) { const b = await jsonBody(req, 1e3); return json(res, { sent: await flows.run(+b.at || Date.now(), true) }); } // test servers only
   if (p === '/admin/flows' || p.startsWith('/admin/flows/')) { if (!await isAdmin(req)) return notFound(res); return await flowsAdmin({ flows, E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody })(req, res, p, m); }
   if (p === '/admin/campaigns/run' && m === 'POST' && cfg.testClock && await isAdmin(req)) { const b = await jsonBody(req, 1e3); return json(res, { sent: await campaigns.run(+b.at || Date.now()) }); } // test servers only
@@ -1088,6 +1090,7 @@ async function leadImportPost(req, res) {
 const isAdminEmail = async email => { email = String(email || '').toLowerCase(); if (!email) return false; if (cfg.admins.includes(email)) return true;
   const r = await db.prepare('SELECT v FROM kv WHERE k = ?').get('config:admins'); return !!r && String(r.v).toLowerCase().split(/[\s,]+/).includes(email); };
 const isAdmin = async req => { const u = await me(req); return isAdminEmail(u && u.email); };
+const dialler = req => require('./dialler')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, log, email: async () => ((await me(req)) || {}).email });
 const sitesAdmin = req => require('./admin-sites')({ db, ws, urls, ui: adminUi, E, send, redirect, formBody, email: async () => ((await me(req)) || {}).email });
 const usersAdmin = req => adminUsers({ db, ws, cfg, credits, urls, ui: adminUi, E, send, email: async () => ((await me(req)) || {}).email,
   admins: async () => { const r = await db.prepare('SELECT v FROM kv WHERE k = ?').get('config:admins'); return [...new Set(cfg.admins.concat(r ? String(r.v).toLowerCase().split(/[\s,]+/).filter(Boolean) : []))]; } });
