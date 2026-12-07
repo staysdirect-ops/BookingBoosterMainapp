@@ -18143,10 +18143,8 @@ var require_manychat = __commonJS({
       }
       function dynamic(g, d) {
         const type = d && (d.ig_id || d.ig_username) ? "instagram" : "messenger";
-        const first = String(d && d.first_name || "").trim().split(/\s+/)[0];
-        const hi = (first ? "Hi " + first + "! " : "Hi there! ") + "Thanks so much for getting in touch \u{1F60A}";
         const G = GUIDES[g.guide] || {};
-        return { version: "v2", content: { type, messages: [{ type: "text", text: hi }, { type: "image", url: g.guide_image }, { type: "text", text: g.guide_title + " \u{1F446} " + (G.chat || g.intro) }], actions: [
+        return { version: "v2", content: { type, messages: [{ type: "image", url: g.guide_image }, { type: "text", text: g.guide_title + " \u{1F446} " + (G.chat || g.intro) }], actions: [
           { action: "set_field_value", field_name: "bb_guide", value: g.guide },
           { action: "set_field_value", field_name: "bb_guide_url", value: g.guide_url }
         ], quick_replies: [] } };
