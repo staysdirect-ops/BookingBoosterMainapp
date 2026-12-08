@@ -46,3 +46,14 @@ test('without a key nothing is checked; with one, numbers are screened in priori
   const html = (await t.call('/admin/dialler')).body;
   assert.match(html, /Tern House/); assert.match(html, /href="tel:\+441947600022"/);
 });
+
+test('the owner can switch the screening requirement off; TPS-listed numbers and do-not-call still hold', async () => {
+  const id = Number((await t.sql("SELECT id FROM leads WHERE name = 'Odd One'"))[0].id), listed = Number((await t.sql("SELECT id FROM leads WHERE name = 'Wren Hut'"))[0].id);
+  let r = await form('/admin/dialler/start', { lead: id }); assert.equal(r.status, 200); assert.match(await r.text(), /Screen this number/);
+  assert.match(await (await form('/admin/dialler/tps/required', { off: '1' })).text(), /Screening is off/);
+  assert.match((await t.call('/admin/dialler/settings')).body, /Switched off by host@example.co.uk/);
+  assert.equal((await form('/admin/dialler/start', { lead: id })).status, 302, 'unscreened number can be called');
+  r = await form('/admin/dialler/start', { lead: listed }); assert.equal(r.status, 200); assert.match(await r.text(), /on TPS or CTPS/);
+  await form('/admin/dialler/tps/required', { off: '0' });
+  r = await form('/admin/dialler/start', { lead: id }); assert.match(await r.text(), /Screen this number/);
+});

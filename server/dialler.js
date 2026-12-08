@@ -71,6 +71,9 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
   const dc = cfg.dialler || {};
   const twilioOn = () => !!(cfg.sms && cfg.sms.sid && cfg.sms.token && dc.callerId);
   const key = id => crypto.createHmac('sha256', cfg.secret).update('dial:' + id).digest('hex').slice(0, 32);
+  // The owner can switch the TPS/CTPS screening requirement off for this business (kv config:tps_off, with who and when).
+  // A number known to be on TPS/CTPS is still never offered, and "Do not call again" still always holds.
+  async function tpsOff() { const r = await db.prepare('SELECT v FROM kv WHERE k = ?').get('config:tps_off'); try { const o = r ? JSON.parse(r.v) : null; return o && o.off ? o : null; } catch (_) { return null; } }
   const page = async (res, o) => send(res, 200, ui.shell(Object.assign({ email: await email(), active: 'dialler' }, o)), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
 
   /* ---------- data ---------- */
@@ -98,7 +101,7 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
   // The next host for this agent: their follow-ups that are due, then this week's batch, then the rest of the list,
   // screened numbers before unscreened ones, priority A first.
   async function next(me) {
-    const t = now(), all = await leads(), st = await callStats(), lk = await locks(), fu = await openFollowUps(), today = uk(t).day, wk = O.weekOf(t);
+    const t = now(), all = await leads(), st = await callStats(), lk = await locks(), fu = await openFollowUps(), today = uk(t).day, wk = O.weekOf(t), off = await tpsOff();
     const pending = new Set(fu.map(f => Number(f.lead_id)));
     const free = r => !lk.has(r.id) || lk.get(r.id) === me;
     const mine = fu.filter(f => f.agent === me && Number(f.follow_up_at) <= t).map(f => all.find(r => r.id === Number(f.lead_id)))
@@ -106,7 +109,7 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     if (mine.length) return { lead: mine[0], why: 'Follow-up due' };
     const ok = r => r.phone && CALLABLE.includes(r.status) && !pending.has(r.id) && free(r) && r.d.dial_skip !== today && !(r.d.tps && r.d.tps.state === 'listed') &&
       (!st.get(r.id) || (st.get(r.id).n < MAX_TRIES && t - st.get(r.id).last > RETRY_GAP));
-    const rank = r => r.inbound ? -1 : (r.d.week === wk ? 0 : 2) + (tpsOk(r.d, t) ? 0 : 4); // a DM lead asked us, so TPS screening does not hold them back
+    const rank = r => r.inbound ? -1 : (r.d.week === wk ? 0 : 2) + (off || tpsOk(r.d, t) ? 0 : 4); // a DM lead asked us, so TPS screening does not hold them back
     const PRI = { A: 0, B: 1, C: 2 };
     const pool = all.filter(ok).sort((a, b) => rank(a) - rank(b) || ((PRI[a.d.Priority] ?? 9) - (PRI[b.d.Priority] ?? 9)) || ((+a.d.import_row || 0) - (+b.d.import_row || 0)) || a.id - b.id);
     return pool.length ? { lead: pool[0], why: pool[0].inbound ? 'Messaged us in a DM' : pool[0].d.week === wk ? 'This week\'s list' : 'From the full list' } : null;
@@ -151,9 +154,9 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     else {
       const r = pick.lead, d = r.d, history = await db.prepare('SELECT * FROM dial_calls WHERE lead_id = ? ORDER BY started_at DESC LIMIT 20').all(r.id);
       const site = /^https?:\/\/[^\s"<>]+$/i.test(d.Website || '') ? d.Website : '', src = /^https?:\/\/[^\s"<>]+$/i.test(d['Source URL'] || '') ? d['Source URL'] : '';
-      const screened = tpsOk(d, t), listed = d.tps && d.tps.state === 'listed', dnc = r.status === 'Do not contact';
-      const canCall = screened && !dnc && hours && !(lockedBy && lockedBy !== me);
-      const why = dnc ? 'Marked do not contact.' : listed ? 'This number is on TPS or CTPS. Do not call it.' : !screened ? 'Screen this number against TPS and CTPS before calling.' : !hours ? 'Outside calling hours.' : lockedBy && lockedBy !== me ? nm(lockedBy) + ' has this host open.' : '';
+      const off = await tpsOff(), screened = tpsOk(d, t), listed = d.tps && d.tps.state === 'listed', dnc = r.status === 'Do not contact';
+      const canCall = (screened || (off && !listed)) && !dnc && hours && !(lockedBy && lockedBy !== me);
+      const why = dnc ? 'Marked do not contact.' : listed ? 'This number is on TPS or CTPS. Do not call it.' : !screened && !off ? 'Screen this number against TPS and CTPS before calling.' : !hours ? 'Outside calling hours.' : lockedBy && lockedBy !== me ? nm(lockedBy) + ' has this host open.' : '';
       const callId = q.get('call') && /^\d+$/.test(q.get('call')) ? q.get('call') : '';
       const tpsForm = '<form method="post" action="/admin/dialler/tps" class="adm-inline" style="margin-top:8px"><input type="hidden" name="lead" value="' + r.id + '">' +
         '<button class="btn sm" name="state" value="clear">Screened: not on TPS or CTPS</button><button class="btn sm ghost" name="state" value="listed">On TPS or CTPS</button></form>';
@@ -164,11 +167,11 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
         '<p class="adm-help" style="margin:0">' + E([d['Accommodation type'], d.Town, d.County, d.Region].filter(Boolean).join(' · ')) + '</p>' +
         '<div class="dl-num">' + E(local(r.phone)) + '</div>' +
         '<div class="dl-meta">' + ui.pill(d.Priority === 'A' ? 'good' : d.Priority === 'B' ? 'info' : 'muted', 'Priority ' + (d.Priority || '?')) + ui.pill(r.status === 'Not contacted' ? 'muted' : 'info', r.status) +
-        (listed ? ui.pill('bad', 'On TPS/CTPS') : screened ? ui.pill('good', 'TPS screened ' + uk(d.tps.at).day) : ui.pill('bad', 'Not TPS screened')) +
+        (listed ? ui.pill('bad', 'On TPS/CTPS') : screened ? ui.pill('good', 'TPS screened ' + uk(d.tps.at).day) : off ? ui.pill('muted', 'Not screened (screening off)') : ui.pill('bad', 'Not TPS screened')) +
         (site ? '<a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : '<span class="adm-help">No website</span>') + (src ? '<a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : '') + '</div>' +
         (d['Pitch angle'] ? '<p style="margin:12px 0 0"><b>Pitch:</b> ' + E(d['Pitch angle']) + '</p>' : '') +
         (/sole trader/i.test(d['Entity type (PECR)'] || '') ? '<p class="adm-help" style="margin:4px 0 0">Sole trader: phone only, no cold email.</p>' : '') +
-        (!screened && !listed ? tpsForm : '') +
+        (!screened && !listed && !off ? tpsForm : '') +
         '<div class="dl-call">' + callBtn + '<span class="dl-timer" id="dl-timer" aria-live="polite">' + (callId ? '…' : '0m 00s') + '</span>' +
         (tw && callId ? '<span class="adm-help" id="dl-status">Ringing your phone…</span>' : '') + '</div>' +
         '<p class="adm-help" style="margin:6px 0 0">' + mode + '</p>' +
@@ -266,6 +269,10 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
       '<p style="margin:0 0 12px"><a class="btn sm" href="/admin/dialler/numbers.csv">' + ui.icon('down') + 'Numbers to screen (CSV)</a></p>' +
       '<form method="post" action="/admin/dialler/tps/bulk" class="adm-form">' + ui.field('clear', '', 'Numbers that came back clear', { area: true, ph: 'One per line, any format' }) + ui.field('listed', '', 'Numbers on TPS or CTPS', { area: true, ph: 'One per line, any format' }) +
       '<button class="btn primary sm">Save the screening results</button></form>');
+    const offInfo = await tpsOff(), offCard = ui.card('Screening requirement', offInfo ? ui.pill('bad', 'Off') : ui.pill('good', 'On'), '<p class="adm-help" style="margin:0 0 12px">' + (offInfo
+      ? '<b>Switched off by ' + E(offInfo.by || 'the owner') + ' on ' + E(uk(+offInfo.at || 0).day) + '.</b> Unscreened numbers can be called. Under PECR, sales calls to numbers registered on TPS or CTPS are unlawful and the ICO can fine for them; that risk is the business\'s. Numbers known to be on TPS/CTPS and anyone marked “Do not call again” are still never offered.'
+      : 'On: a number can only be called once it has been screened against TPS and CTPS in the last ' + TPS_DAYS + ' days.') + '</p>' +
+      '<form method="post" action="/admin/dialler/tps/required" class="adm-inline">' + (offInfo ? '<button class="btn sm primary" name="off" value="0">Turn screening back on</button>' : '<button class="btn sm ghost" name="off" value="1">Switch screening off (owner decision)</button>') + '</form>');
     const c = await tpsConf(), auto = ui.card('Automatic screening', c.key ? ui.pill('good', 'On') : ui.pill('muted', 'Off'), '<p class="adm-help" style="margin:0 0 12px">' + (c.key
       ? 'Numbers are screened against TPS and CTPS by themselves, priority A first, up to 25 every 10 minutes, and again after ' + TPS_DAYS + ' days. <b>' + c.used + ' of ' + c.cap + '</b> checks used in ' + E(c.mon) + '. It stops at the cap, so it never uses more checks than were paid for.' + (c.err ? ' <b>Last problem: ' + E(c.err) + '</b>' : '')
       : 'Off. Add a TPSCheck API key (tpscheck.uk: free account, 50 checks a month, then about £4 per 1,000) and every number is screened before it is offered.') + '</p>' +
@@ -274,7 +281,7 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     const tw = ui.card('Calling through Twilio', twilioOn() ? ui.pill('good', 'On') : ui.pill('muted', 'Off'), '<p class="adm-help" style="margin:0">' + (twilioOn()
       ? 'Calls show ' + E(local(dc.callerId)) + '. ' + (dc.record ? 'Calls are recorded and agents must say so.' : 'Calls are not recorded.')
       : 'Off until TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and DIALLER_CALLER_ID (a UK number on the Twilio account) are set in the server settings. Until then agents call from their own phones and log the call here.') + '</p>');
-    return page(res, { title: 'Dialler settings', heading: 'Dialler settings', sub: 'Your details, and the TPS and CTPS screening that every number needs before it is called.', note, err, body: CSS + tabs('settings') + '<div class="adm-cols"><div class="adm-stack">' + mine + tw + '</div><div class="adm-stack">' + auto + tps + '</div></div>' });
+    return page(res, { title: 'Dialler settings', heading: 'Dialler settings', sub: 'Your details, and the TPS and CTPS screening that every number needs before it is called.', note, err, body: CSS + tabs('settings') + '<div class="adm-cols"><div class="adm-stack">' + mine + tw + '</div><div class="adm-stack">' + offCard + auto + tps + '</div></div>' });
   }
 
   /* ---------- Twilio ---------- */
@@ -337,7 +344,7 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     return null;
   }
   async function screen(limit) {
-    const c = await tpsConf(); if (!c.key) return { done: 0, why: 'no key' };
+    const c = await tpsConf(); if (!c.key) return { done: 0, why: 'no key' }; if (await tpsOff()) return { done: 0, why: 'screening switched off by the owner' };
     let room = Math.min(limit || 25, c.cap - c.used); if (room <= 0) return { done: 0, why: 'monthly cap reached' };
     const t = now(), PRI = { A: 0, B: 1, C: 2 }, wk = O.weekOf(t);
     const due = (await leads()).filter(r => r.phone && e164(r.phone) && r.status !== 'Do not contact' && CALLABLE.includes(r.status) && !(r.d.tps && r.d.tps.state === 'listed') && !tpsOk(r.d, t))
@@ -363,7 +370,8 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     const r = await lead(f.lead), t = now(), out = (code, msg) => wantsJson ? json(res, { error: msg }, code) : dialPage(res, new URL('http://x' + backLead(f.lead)), '', msg);
     if (!r || !r.phone) return out(404, 'That host has no phone number.');
     if (r.status === 'Do not contact') return out(409, 'This host asked not to be called.');
-    if (!tpsOk(r.d, t)) return out(409, 'Screen this number against TPS and CTPS first.');
+    if (r.d.tps && r.d.tps.state === 'listed') return out(409, 'This number is on TPS or CTPS. Do not call it.');
+    if (!tpsOk(r.d, t) && !await tpsOff()) return out(409, 'Screen this number against TPS and CTPS first.');
     if (!dc.anyHour && !inHours(t)) return out(409, 'Calls are allowed ' + HOURS_TEXT + '.');
     const lk = (await locks()).get(r.id); if (lk && lk !== me) return out(409, 'Someone else has this host open.');
     const a = await agentInfo(me), tw = twilioOn() && !!a.phone;
@@ -440,6 +448,12 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     if (p === '/admin/dialler/tps') {
       const r = await lead(f.lead); if (r && ['clear', 'listed'].includes(f.state)) { r.d.tps = { state: f.state, at: now(), by: me }; await saveLead(r); if (f.state === 'listed') await unlock(r.id); }
       return redirect(res, f.state === 'listed' ? '/admin/dialler' : backLead(f.lead));
+    }
+    if (p === '/admin/dialler/tps/required') {
+      const off = f.off === '1';
+      await db.prepare('INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)').run('config:tps_off', JSON.stringify({ off, by: me, at: now() }));
+      log('dialler', 'TPS screening requirement', off ? 'switched off' : 'switched on', 'by', me);
+      return settingsPage(res, off ? 'Screening is off. Unscreened numbers can now be called.' : 'Screening is back on.');
     }
     if (p === '/admin/dialler/tps/auto') {
       const key = String(f.key || '').trim(), cap = parseInt(f.cap, 10);

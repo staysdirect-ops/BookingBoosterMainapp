@@ -27492,6 +27492,15 @@ var require_dialler = __commonJS({
       const dc = cfg.dialler || {};
       const twilioOn = () => !!(cfg.sms && cfg.sms.sid && cfg.sms.token && dc.callerId);
       const key = (id) => crypto.createHmac("sha256", cfg.secret).update("dial:" + id).digest("hex").slice(0, 32);
+      async function tpsOff() {
+        const r = await db.prepare("SELECT v FROM kv WHERE k = ?").get("config:tps_off");
+        try {
+          const o = r ? JSON.parse(r.v) : null;
+          return o && o.off ? o : null;
+        } catch (_) {
+          return null;
+        }
+      }
       const page = async (res, o) => send(res, 200, ui.shell(Object.assign({ email: await email(), active: "dialler" }, o)), "text/html; charset=utf-8", { "cache-control": "no-store" });
       async function leads() {
         const rows = await db.prepare("SELECT id, name, phone, email, data, source FROM leads WHERE kind = 'import' OR (source = 'manychat' AND phone IS NOT NULL AND phone <> '') ORDER BY id").all();
@@ -27548,13 +27557,13 @@ var require_dialler = __commonJS({
       const lock = (id, me) => db.prepare("INSERT OR REPLACE INTO dial_locks (lead_id, agent, until) VALUES (?, ?, ?)").run(id, me, now() + LOCK_MS);
       const unlock = (id) => db.prepare("DELETE FROM dial_locks WHERE lead_id = ?").run(id);
       async function next(me) {
-        const t = now(), all = await leads(), st = await callStats(), lk = await locks(), fu = await openFollowUps(), today = uk(t).day, wk = O.weekOf(t);
+        const t = now(), all = await leads(), st = await callStats(), lk = await locks(), fu = await openFollowUps(), today = uk(t).day, wk = O.weekOf(t), off = await tpsOff();
         const pending = new Set(fu.map((f) => Number(f.lead_id)));
         const free = (r) => !lk.has(r.id) || lk.get(r.id) === me;
         const mine = fu.filter((f) => f.agent === me && Number(f.follow_up_at) <= t).map((f) => all.find((r) => r.id === Number(f.lead_id))).filter((r) => r && r.status !== "Do not contact" && free(r));
         if (mine.length) return { lead: mine[0], why: "Follow-up due" };
         const ok = (r) => r.phone && CALLABLE.includes(r.status) && !pending.has(r.id) && free(r) && r.d.dial_skip !== today && !(r.d.tps && r.d.tps.state === "listed") && (!st.get(r.id) || st.get(r.id).n < MAX_TRIES && t - st.get(r.id).last > RETRY_GAP);
-        const rank = (r) => r.inbound ? -1 : (r.d.week === wk ? 0 : 2) + (tpsOk(r.d, t) ? 0 : 4);
+        const rank = (r) => r.inbound ? -1 : (r.d.week === wk ? 0 : 2) + (off || tpsOk(r.d, t) ? 0 : 4);
         const PRI = { A: 0, B: 1, C: 2 };
         const pool = all.filter(ok).sort((a, b) => rank(a) - rank(b) || (PRI[a.d.Priority] ?? 9) - (PRI[b.d.Priority] ?? 9) || (+a.d.import_row || 0) - (+b.d.import_row || 0) || a.id - b.id);
         return pool.length ? { lead: pool[0], why: pool[0].inbound ? "Messaged us in a DM" : pool[0].d.week === wk ? "This week's list" : "From the full list" } : null;
@@ -27585,16 +27594,16 @@ var require_dialler = __commonJS({
         else {
           const r = pick.lead, d = r.d, history = await db.prepare("SELECT * FROM dial_calls WHERE lead_id = ? ORDER BY started_at DESC LIMIT 20").all(r.id);
           const site = /^https?:\/\/[^\s"<>]+$/i.test(d.Website || "") ? d.Website : "", src = /^https?:\/\/[^\s"<>]+$/i.test(d["Source URL"] || "") ? d["Source URL"] : "";
-          const screened = tpsOk(d, t), listed = d.tps && d.tps.state === "listed", dnc = r.status === "Do not contact";
-          const canCall = screened && !dnc && hours && !(lockedBy && lockedBy !== me);
-          const why = dnc ? "Marked do not contact." : listed ? "This number is on TPS or CTPS. Do not call it." : !screened ? "Screen this number against TPS and CTPS before calling." : !hours ? "Outside calling hours." : lockedBy && lockedBy !== me ? nm(lockedBy) + " has this host open." : "";
+          const off = await tpsOff(), screened = tpsOk(d, t), listed = d.tps && d.tps.state === "listed", dnc = r.status === "Do not contact";
+          const canCall = (screened || off && !listed) && !dnc && hours && !(lockedBy && lockedBy !== me);
+          const why = dnc ? "Marked do not contact." : listed ? "This number is on TPS or CTPS. Do not call it." : !screened && !off ? "Screen this number against TPS and CTPS before calling." : !hours ? "Outside calling hours." : lockedBy && lockedBy !== me ? nm(lockedBy) + " has this host open." : "";
           const callId = q.get("call") && /^\d+$/.test(q.get("call")) ? q.get("call") : "";
           const tpsForm = '<form method="post" action="/admin/dialler/tps" class="adm-inline" style="margin-top:8px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm" name="state" value="clear">Screened: not on TPS or CTPS</button><button class="btn sm ghost" name="state" value="listed">On TPS or CTPS</button></form>';
           const callBtn = !canCall ? '<button class="btn primary big" disabled>' + ui.icon("phone") + 'Call</button><span class="adm-help">' + E(why) + "</span>" : tw ? '<form method="post" action="/admin/dialler/start" style="display:inline"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn primary big">' + ui.icon("phone") + "Call " + E(local(r.phone)) + "</button></form>" : '<a class="btn primary big" id="dl-call" href="tel:' + E(r.phone) + '" data-lead="' + r.id + '">' + ui.icon("phone") + "Call " + E(local(r.phone)) + "</a>";
           const hostCard = ui.card(
             r.name || d["Business / property name"] || "Host",
             ui.pill("info", pick.why),
-            '<p class="adm-help" style="margin:0">' + E([d["Accommodation type"], d.Town, d.County, d.Region].filter(Boolean).join(" \xB7 ")) + '</p><div class="dl-num">' + E(local(r.phone)) + '</div><div class="dl-meta">' + ui.pill(d.Priority === "A" ? "good" : d.Priority === "B" ? "info" : "muted", "Priority " + (d.Priority || "?")) + ui.pill(r.status === "Not contacted" ? "muted" : "info", r.status) + (listed ? ui.pill("bad", "On TPS/CTPS") : screened ? ui.pill("good", "TPS screened " + uk(d.tps.at).day) : ui.pill("bad", "Not TPS screened")) + (site ? '<a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : '<span class="adm-help">No website</span>') + (src ? '<a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : "") + "</div>" + (d["Pitch angle"] ? '<p style="margin:12px 0 0"><b>Pitch:</b> ' + E(d["Pitch angle"]) + "</p>" : "") + (/sole trader/i.test(d["Entity type (PECR)"] || "") ? '<p class="adm-help" style="margin:4px 0 0">Sole trader: phone only, no cold email.</p>' : "") + (!screened && !listed ? tpsForm : "") + '<div class="dl-call">' + callBtn + '<span class="dl-timer" id="dl-timer" aria-live="polite">' + (callId ? "\u2026" : "0m 00s") + "</span>" + (tw && callId ? '<span class="adm-help" id="dl-status">Ringing your phone\u2026</span>' : "") + '</div><p class="adm-help" style="margin:6px 0 0">' + mode + '</p><p style="margin:12px 0 0"><a href="/admin/sales/lead/' + r.id + '">Deal details</a>' + (d.Stage ? " \xB7 stage: " + E(d.Stage) : "") + (d.Problem ? " \xB7 " + E(String(d.Problem).slice(0, 120)) : "") + '</p><form method="post" action="/admin/dialler/skip" style="margin-top:12px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm ghost">Skip for today</button></form>'
+            '<p class="adm-help" style="margin:0">' + E([d["Accommodation type"], d.Town, d.County, d.Region].filter(Boolean).join(" \xB7 ")) + '</p><div class="dl-num">' + E(local(r.phone)) + '</div><div class="dl-meta">' + ui.pill(d.Priority === "A" ? "good" : d.Priority === "B" ? "info" : "muted", "Priority " + (d.Priority || "?")) + ui.pill(r.status === "Not contacted" ? "muted" : "info", r.status) + (listed ? ui.pill("bad", "On TPS/CTPS") : screened ? ui.pill("good", "TPS screened " + uk(d.tps.at).day) : off ? ui.pill("muted", "Not screened (screening off)") : ui.pill("bad", "Not TPS screened")) + (site ? '<a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : '<span class="adm-help">No website</span>') + (src ? '<a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : "") + "</div>" + (d["Pitch angle"] ? '<p style="margin:12px 0 0"><b>Pitch:</b> ' + E(d["Pitch angle"]) + "</p>" : "") + (/sole trader/i.test(d["Entity type (PECR)"] || "") ? '<p class="adm-help" style="margin:4px 0 0">Sole trader: phone only, no cold email.</p>' : "") + (!screened && !listed && !off ? tpsForm : "") + '<div class="dl-call">' + callBtn + '<span class="dl-timer" id="dl-timer" aria-live="polite">' + (callId ? "\u2026" : "0m 00s") + "</span>" + (tw && callId ? '<span class="adm-help" id="dl-status">Ringing your phone\u2026</span>' : "") + '</div><p class="adm-help" style="margin:6px 0 0">' + mode + '</p><p style="margin:12px 0 0"><a href="/admin/sales/lead/' + r.id + '">Deal details</a>' + (d.Stage ? " \xB7 stage: " + E(d.Stage) : "") + (d.Problem ? " \xB7 " + E(String(d.Problem).slice(0, 120)) : "") + '</p><form method="post" action="/admin/dialler/skip" style="margin-top:12px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm ghost">Skip for today</button></form>'
           );
           const hist = ui.card("Call history", history.length + " call" + (history.length === 1 ? "" : "s"), '<div class="dl-hist">' + (history.length ? history.map((h) => "<div><b>" + E(OUT[h.outcome] ? OUT[h.outcome].label : h.mode === "note" ? "Note" : "Not finished") + "</b> \xB7 " + E(nm(h.agent)) + " \xB7 " + E(when(h.started_at)) + (h.duration ? " \xB7 " + mmss(h.duration) : "") + (h.notes ? "<small>" + E(h.notes) + "</small>" : "") + (h.follow_up_at ? "<small>Follow-up " + E(when(h.follow_up_at)) + (+h.follow_up_done ? " (done)" : "") + "</small>" : "") + "</div>").join("") : "<div><small>No calls yet." + (d.Response ? " Earlier note: " + E(d.Response) : "") + "</small></div>") + "</div>");
           const fu2 = q.get("fu") || ukInput(t + DAY).slice(0, 11) + "10:00";
@@ -27676,9 +27685,10 @@ var require_dialler = __commonJS({
         const clear = all.filter((r) => tpsOk(r.d, t)).length, listed = all.filter((r) => r.d.tps && r.d.tps.state === "listed").length, stale = all.filter((r) => r.d.tps && r.d.tps.state === "clear" && !tpsOk(r.d, t)).length;
         const mine = ui.card("You", "", '<form method="post" action="/admin/dialler/settings" class="adm-form">' + ui.field("name", a.name, "Your first name", { help: "Used in the call guide and on the dashboard." }) + ui.field("phone", a.phone ? local(a.phone) : "", "Your phone for Twilio calls", { ph: "07700 900123", help: twilioOn() ? "Twilio rings this phone first, then connects the host." : "Only used once Twilio is switched on. Until then you call from your own phone." }) + '<button class="btn primary sm">Save</button></form>');
         const tps = ui.card("TPS and CTPS screening", clear + " clear \xB7 " + listed + " listed", '<p class="adm-help" style="margin:0 0 12px">Screen every number before it is called, and again every ' + TPS_DAYS + " days. Download the list, run it through a TPS/CTPS checker, then paste the results back here. Numbers on TPS or CTPS are never offered in the dialler. " + (stale ? "<b>" + stale + " screenings are older than " + TPS_DAYS + " days</b> and need checking again." : "") + '</p><p style="margin:0 0 12px"><a class="btn sm" href="/admin/dialler/numbers.csv">' + ui.icon("down") + 'Numbers to screen (CSV)</a></p><form method="post" action="/admin/dialler/tps/bulk" class="adm-form">' + ui.field("clear", "", "Numbers that came back clear", { area: true, ph: "One per line, any format" }) + ui.field("listed", "", "Numbers on TPS or CTPS", { area: true, ph: "One per line, any format" }) + '<button class="btn primary sm">Save the screening results</button></form>');
+        const offInfo = await tpsOff(), offCard = ui.card("Screening requirement", offInfo ? ui.pill("bad", "Off") : ui.pill("good", "On"), '<p class="adm-help" style="margin:0 0 12px">' + (offInfo ? "<b>Switched off by " + E(offInfo.by || "the owner") + " on " + E(uk(+offInfo.at || 0).day) + ".</b> Unscreened numbers can be called. Under PECR, sales calls to numbers registered on TPS or CTPS are unlawful and the ICO can fine for them; that risk is the business's. Numbers known to be on TPS/CTPS and anyone marked \u201CDo not call again\u201D are still never offered." : "On: a number can only be called once it has been screened against TPS and CTPS in the last " + TPS_DAYS + " days.") + '</p><form method="post" action="/admin/dialler/tps/required" class="adm-inline">' + (offInfo ? '<button class="btn sm primary" name="off" value="0">Turn screening back on</button>' : '<button class="btn sm ghost" name="off" value="1">Switch screening off (owner decision)</button>') + "</form>");
         const c = await tpsConf(), auto = ui.card("Automatic screening", c.key ? ui.pill("good", "On") : ui.pill("muted", "Off"), '<p class="adm-help" style="margin:0 0 12px">' + (c.key ? "Numbers are screened against TPS and CTPS by themselves, priority A first, up to 25 every 10 minutes, and again after " + TPS_DAYS + " days. <b>" + c.used + " of " + c.cap + "</b> checks used in " + E(c.mon) + ". It stops at the cap, so it never uses more checks than were paid for." + (c.err ? " <b>Last problem: " + E(c.err) + "</b>" : "") : "Off. Add a TPSCheck API key (tpscheck.uk: free account, 50 checks a month, then about \xA34 per 1,000) and every number is screened before it is offered.") + '</p><form method="post" action="/admin/dialler/tps/auto" class="adm-form"><div class="adm-two">' + (c.fromEnv ? '<p class="adm-help">The key is set in the server settings.</p>' : ui.field("key", "", c.key ? "API key (saved: \u2022\u2022\u2022\u2022" + E(c.key.slice(-4)) + ")" : "TPSCheck API key", { ph: c.key ? "Leave blank to keep it" : "Paste the key", extra: ' autocomplete="off"' })) + ui.field("cap", c.cap, "Most checks a month", { extra: ' inputmode="numeric"', help: "50 is the free plan. Raise it only after buying more checks." }) + '</div><div class="adm-inline"><button class="btn primary sm" name="go" value="save">Save</button>' + (c.key ? '<button class="btn sm" name="go" value="now">Screen 25 now</button>' : "") + "</div></form>");
         const tw = ui.card("Calling through Twilio", twilioOn() ? ui.pill("good", "On") : ui.pill("muted", "Off"), '<p class="adm-help" style="margin:0">' + (twilioOn() ? "Calls show " + E(local(dc.callerId)) + ". " + (dc.record ? "Calls are recorded and agents must say so." : "Calls are not recorded.") : "Off until TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and DIALLER_CALLER_ID (a UK number on the Twilio account) are set in the server settings. Until then agents call from their own phones and log the call here.") + "</p>");
-        return page(res, { title: "Dialler settings", heading: "Dialler settings", sub: "Your details, and the TPS and CTPS screening that every number needs before it is called.", note, err, body: CSS + tabs("settings") + '<div class="adm-cols"><div class="adm-stack">' + mine + tw + '</div><div class="adm-stack">' + auto + tps + "</div></div>" });
+        return page(res, { title: "Dialler settings", heading: "Dialler settings", sub: "Your details, and the TPS and CTPS screening that every number needs before it is called.", note, err, body: CSS + tabs("settings") + '<div class="adm-cols"><div class="adm-stack">' + mine + tw + '</div><div class="adm-stack">' + offCard + auto + tps + "</div></div>" });
       }
       async function twilioStart(call, agentPhone, to) {
         const base = cfg.baseUrl, k = key(call), auth = "Basic " + Buffer.from(cfg.sms.sid + ":" + cfg.sms.token).toString("base64");
@@ -27747,6 +27757,7 @@ var require_dialler = __commonJS({
       async function screen(limit) {
         const c = await tpsConf();
         if (!c.key) return { done: 0, why: "no key" };
+        if (await tpsOff()) return { done: 0, why: "screening switched off by the owner" };
         let room = Math.min(limit || 25, c.cap - c.used);
         if (room <= 0) return { done: 0, why: "monthly cap reached" };
         const t = now(), PRI = { A: 0, B: 1, C: 2 }, wk = O.weekOf(t);
@@ -27792,7 +27803,8 @@ var require_dialler = __commonJS({
         const r = await lead(f.lead), t = now(), out = (code, msg) => wantsJson ? json(res, { error: msg }, code) : dialPage(res, new URL("http://x" + backLead(f.lead)), "", msg);
         if (!r || !r.phone) return out(404, "That host has no phone number.");
         if (r.status === "Do not contact") return out(409, "This host asked not to be called.");
-        if (!tpsOk(r.d, t)) return out(409, "Screen this number against TPS and CTPS first.");
+        if (r.d.tps && r.d.tps.state === "listed") return out(409, "This number is on TPS or CTPS. Do not call it.");
+        if (!tpsOk(r.d, t) && !await tpsOff()) return out(409, "Screen this number against TPS and CTPS first.");
         if (!dc.anyHour && !inHours(t)) return out(409, "Calls are allowed " + HOURS_TEXT + ".");
         const lk = (await locks()).get(r.id);
         if (lk && lk !== me) return out(409, "Someone else has this host open.");
@@ -27893,6 +27905,12 @@ var require_dialler = __commonJS({
             if (f.state === "listed") await unlock(r.id);
           }
           return redirect(res, f.state === "listed" ? "/admin/dialler" : backLead(f.lead));
+        }
+        if (p === "/admin/dialler/tps/required") {
+          const off = f.off === "1";
+          await db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)").run("config:tps_off", JSON.stringify({ off, by: me, at: now() }));
+          log("dialler", "TPS screening requirement", off ? "switched off" : "switched on", "by", me);
+          return settingsPage(res, off ? "Screening is off. Unscreened numbers can now be called." : "Screening is back on.");
         }
         if (p === "/admin/dialler/tps/auto") {
           const key2 = String(f.key || "").trim(), cap = parseInt(f.cap, 10);
