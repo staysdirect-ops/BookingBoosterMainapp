@@ -73,7 +73,7 @@ module.exports = {
   email: { apiBase: E.EMAIL_API_BASE, provider: E.RESEND_API_KEY ? 'resend' : E.POSTMARK_TOKEN ? 'postmark' : null, resendKey: E.RESEND_API_KEY, postmarkToken: E.POSTMARK_TOKEN, from: E.EMAIL_FROM || 'Bookingbooster <hello@booking-booster.co.uk>', guestFromDomain: E.GUEST_EMAIL_DOMAIN || 'mail.booking-booster.co.uk' },
   // The team's power dialler (/admin/dialler). Calls go through Twilio only when DIALLER_CALLER_ID (a UK number on the
   // Twilio account) is set too; otherwise agents call from their own phones and log the calls.
-  dialler: { callerId: (E.DIALLER_CALLER_ID || '').trim(), record: E.DIALLER_RECORD === '1', anyHour: E.DIALLER_ANY_HOUR === '1', costPerMin: +(E.DIALLER_COST_PER_MIN || 0.03) },
+  dialler: { callerId: (E.DIALLER_CALLER_ID || '').trim(), record: E.DIALLER_RECORD === '1', anyHour: E.DIALLER_ANY_HOUR === '1', costPerMin: +(E.DIALLER_COST_PER_MIN || 0.03), tpsKey: (E.TPS_API_KEY || '').trim(), tpsApiBase: (E.TPS_API_BASE || '').trim() },
   sms: { apiBase: E.SMS_API_BASE, sid: E.TWILIO_ACCOUNT_SID, token: E.TWILIO_AUTH_TOKEN, from: E.TWILIO_FROM },
   stripe: { apiBase: E.STRIPE_API_BASE, key: stripeKeyName ? String(E[stripeKeyName]).trim() : undefined, keyName: stripeKeyName, webhookSecret: E.STRIPE_WEBHOOK_SECRET, connectWebhookSecret: E.STRIPE_CONNECT_WEBHOOK_SECRET, prices: { Growth: E.STRIPE_PRICE_GROWTH, addon: E.STRIPE_PRICE_CALENDAR_SYNC, allChannels: E.STRIPE_PRICE_ALL_CHANNELS, allChannelsAnnual: E.STRIPE_PRICE_ALL_CHANNELS_ANNUAL,
     GrowthAnnual: E.STRIPE_PRICE_GROWTH_ANNUAL, addonAnnual: E.STRIPE_PRICE_CALENDAR_SYNC_ANNUAL }, feePct: +(E.STRIPE_APPLICATION_FEE_PCT || 0),
