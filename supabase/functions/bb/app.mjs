@@ -15180,7 +15180,7 @@ var require_config = __commonJS({
       email: { apiBase: E.EMAIL_API_BASE, provider: E.RESEND_API_KEY ? "resend" : E.POSTMARK_TOKEN ? "postmark" : null, resendKey: E.RESEND_API_KEY, postmarkToken: E.POSTMARK_TOKEN, from: E.EMAIL_FROM || "Bookingbooster <hello@booking-booster.co.uk>", guestFromDomain: E.GUEST_EMAIL_DOMAIN || "mail.booking-booster.co.uk" },
       // The team's power dialler (/admin/dialler). Calls go through Twilio only when DIALLER_CALLER_ID (a UK number on the
       // Twilio account) is set too; otherwise agents call from their own phones and log the calls.
-      dialler: { callerId: (E.DIALLER_CALLER_ID || "").trim(), record: E.DIALLER_RECORD === "1", anyHour: E.DIALLER_ANY_HOUR === "1", costPerMin: +(E.DIALLER_COST_PER_MIN || 0.03) },
+      dialler: { callerId: (E.DIALLER_CALLER_ID || "").trim(), record: E.DIALLER_RECORD === "1", anyHour: E.DIALLER_ANY_HOUR === "1", costPerMin: +(E.DIALLER_COST_PER_MIN || 0.03), tpsKey: (E.TPS_API_KEY || "").trim(), tpsApiBase: (E.TPS_API_BASE || "").trim() },
       sms: { apiBase: E.SMS_API_BASE, sid: E.TWILIO_ACCOUNT_SID, token: E.TWILIO_AUTH_TOKEN, from: E.TWILIO_FROM },
       stripe: {
         apiBase: E.STRIPE_API_BASE,
@@ -27676,8 +27676,9 @@ var require_dialler = __commonJS({
         const clear = all.filter((r) => tpsOk(r.d, t)).length, listed = all.filter((r) => r.d.tps && r.d.tps.state === "listed").length, stale = all.filter((r) => r.d.tps && r.d.tps.state === "clear" && !tpsOk(r.d, t)).length;
         const mine = ui.card("You", "", '<form method="post" action="/admin/dialler/settings" class="adm-form">' + ui.field("name", a.name, "Your first name", { help: "Used in the call guide and on the dashboard." }) + ui.field("phone", a.phone ? local(a.phone) : "", "Your phone for Twilio calls", { ph: "07700 900123", help: twilioOn() ? "Twilio rings this phone first, then connects the host." : "Only used once Twilio is switched on. Until then you call from your own phone." }) + '<button class="btn primary sm">Save</button></form>');
         const tps = ui.card("TPS and CTPS screening", clear + " clear \xB7 " + listed + " listed", '<p class="adm-help" style="margin:0 0 12px">Screen every number before it is called, and again every ' + TPS_DAYS + " days. Download the list, run it through a TPS/CTPS checker, then paste the results back here. Numbers on TPS or CTPS are never offered in the dialler. " + (stale ? "<b>" + stale + " screenings are older than " + TPS_DAYS + " days</b> and need checking again." : "") + '</p><p style="margin:0 0 12px"><a class="btn sm" href="/admin/dialler/numbers.csv">' + ui.icon("down") + 'Numbers to screen (CSV)</a></p><form method="post" action="/admin/dialler/tps/bulk" class="adm-form">' + ui.field("clear", "", "Numbers that came back clear", { area: true, ph: "One per line, any format" }) + ui.field("listed", "", "Numbers on TPS or CTPS", { area: true, ph: "One per line, any format" }) + '<button class="btn primary sm">Save the screening results</button></form>');
+        const c = await tpsConf(), auto = ui.card("Automatic screening", c.key ? ui.pill("good", "On") : ui.pill("muted", "Off"), '<p class="adm-help" style="margin:0 0 12px">' + (c.key ? "Numbers are screened against TPS and CTPS by themselves, priority A first, up to 25 every 10 minutes, and again after " + TPS_DAYS + " days. <b>" + c.used + " of " + c.cap + "</b> checks used in " + E(c.mon) + ". It stops at the cap, so it never uses more checks than were paid for." + (c.err ? " <b>Last problem: " + E(c.err) + "</b>" : "") : "Off. Add a TPSCheck API key (tpscheck.uk: free account, 50 checks a month, then about \xA34 per 1,000) and every number is screened before it is offered.") + '</p><form method="post" action="/admin/dialler/tps/auto" class="adm-form"><div class="adm-two">' + (c.fromEnv ? '<p class="adm-help">The key is set in the server settings.</p>' : ui.field("key", "", c.key ? "API key (saved: \u2022\u2022\u2022\u2022" + E(c.key.slice(-4)) + ")" : "TPSCheck API key", { ph: c.key ? "Leave blank to keep it" : "Paste the key", extra: ' autocomplete="off"' })) + ui.field("cap", c.cap, "Most checks a month", { extra: ' inputmode="numeric"', help: "50 is the free plan. Raise it only after buying more checks." }) + '</div><div class="adm-inline"><button class="btn primary sm" name="go" value="save">Save</button>' + (c.key ? '<button class="btn sm" name="go" value="now">Screen 25 now</button>' : "") + "</div></form>");
         const tw = ui.card("Calling through Twilio", twilioOn() ? ui.pill("good", "On") : ui.pill("muted", "Off"), '<p class="adm-help" style="margin:0">' + (twilioOn() ? "Calls show " + E(local(dc.callerId)) + ". " + (dc.record ? "Calls are recorded and agents must say so." : "Calls are not recorded.") : "Off until TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and DIALLER_CALLER_ID (a UK number on the Twilio account) are set in the server settings. Until then agents call from their own phones and log the call here.") + "</p>");
-        return page(res, { title: "Dialler settings", heading: "Dialler settings", sub: "Your details, and the TPS and CTPS screening that every number needs before it is called.", note, err, body: CSS + tabs("settings") + '<div class="adm-cols"><div class="adm-stack">' + mine + tw + '</div><div class="adm-stack">' + tps + "</div></div>" });
+        return page(res, { title: "Dialler settings", heading: "Dialler settings", sub: "Your details, and the TPS and CTPS screening that every number needs before it is called.", note, err, body: CSS + tabs("settings") + '<div class="adm-cols"><div class="adm-stack">' + mine + tw + '</div><div class="adm-stack">' + auto + tps + "</div></div>" });
       }
       async function twilioStart(call, agentPhone, to) {
         const base = cfg.baseUrl, k = key(call), auth = "Basic " + Buffer.from(cfg.sms.sid + ":" + cfg.sms.token).toString("base64");
@@ -27720,6 +27721,71 @@ var require_dialler = __commonJS({
           return twiml(res, "");
         }
         return send(res, 404, "", "text/plain");
+      }
+      const TPS_BASE = () => (dc.tpsApiBase || "https://api.tpscheck.uk").replace(/\/$/, "");
+      async function tpsConf() {
+        const rows = await db.prepare("SELECT k, v FROM kv WHERE k IN ('config:tps_key', 'config:tps_cap')").all(), o = Object.fromEntries(rows.map((r) => [r.k, r.v]));
+        const mon = uk(now()).day.slice(0, 7), used = await db.prepare("SELECT v FROM kv WHERE k = ?").get("tps:used:" + mon);
+        let u = {};
+        try {
+          u = JSON.parse(used ? used.v : "{}") || {};
+        } catch (_) {
+        }
+        return { key: dc.tpsKey || o["config:tps_key"] || "", fromEnv: !!dc.tpsKey, cap: Math.max(0, parseInt(o["config:tps_cap"], 10) || 50), used: +u.n || 0, err: u.err || "", mon };
+      }
+      function tpsVerdict(j) {
+        if (!j || typeof j !== "object") return null;
+        const r = j.result && typeof j.result === "object" ? j.result : j.data && typeof j.data === "object" ? j.data : j;
+        const flags = ["tps", "ctps", "on_tps", "on_ctps", "is_tps", "is_ctps", "tps_registered", "ctps_registered"].filter((k) => k in r).map((k) => r[k]);
+        const yes = (v) => v === true || v === 1 || /^(true|yes|y|1|registered|listed)$/i.test(String(v));
+        const no = (v) => v === false || v === 0 || /^(false|no|n|0|not registered|clear)$/i.test(String(v));
+        if (flags.some(yes)) return "listed";
+        if ("tps" in r && "ctps" in r && no(r.tps) && no(r.ctps)) return "clear";
+        if (/^(registered|listed|on_tps|on_ctps)$/i.test(String(r.status || ""))) return "listed";
+        return null;
+      }
+      async function screen(limit) {
+        const c = await tpsConf();
+        if (!c.key) return { done: 0, why: "no key" };
+        let room = Math.min(limit || 25, c.cap - c.used);
+        if (room <= 0) return { done: 0, why: "monthly cap reached" };
+        const t = now(), PRI = { A: 0, B: 1, C: 2 }, wk = O.weekOf(t);
+        const due = (await leads()).filter((r) => r.phone && e164(r.phone) && r.status !== "Do not contact" && CALLABLE.includes(r.status) && !(r.d.tps && r.d.tps.state === "listed") && !tpsOk(r.d, t)).sort((a, b) => (a.d.week === wk ? 0 : 1) - (b.d.week === wk ? 0 : 1) || (PRI[a.d.Priority] ?? 9) - (PRI[b.d.Priority] ?? 9) || (+a.d.import_row || 0) - (+b.d.import_row || 0) || a.id - b.id);
+        let done = 0, used = c.used, err = "";
+        for (const r of due.slice(0, room)) {
+          let res, j;
+          used++;
+          try {
+            res = await fx(TPS_BASE() + "/check", { method: "POST", headers: { authorization: "Token " + c.key, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ phone: e164(r.phone) }) });
+            j = await res.json().catch(() => null);
+          } catch (e) {
+            err = "Could not reach the TPS service: " + e.message;
+            used--;
+            break;
+          }
+          if (res.status === 401 || res.status === 403) {
+            err = "The TPS API key was refused.";
+            used--;
+            break;
+          }
+          if (res.status === 402 || res.status === 429) {
+            err = res.status === 402 ? "Out of TPS credits." : "The TPS service asked us to slow down.";
+            used--;
+            break;
+          }
+          const v = res.ok ? tpsVerdict(j) : null;
+          if (!v) {
+            err = "Unexpected answer from the TPS service (" + res.status + ").";
+            log("tps", r.id, res.status, JSON.stringify(j).slice(0, 200));
+            continue;
+          }
+          r.d.tps = { state: v, at: now(), by: "tpscheck" };
+          await saveLead(r);
+          if (v === "listed") await unlock(r.id);
+          done++;
+        }
+        await db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)").run("tps:used:" + c.mon, JSON.stringify({ n: used, err, at: now() }));
+        return { done, err, left: due.length - done };
       }
       const backLead = (id) => "/admin/dialler?lead=" + (+id || "");
       async function start(req, res, me, f, wantsJson) {
@@ -27782,7 +27848,7 @@ var require_dialler = __commonJS({
         await unlock(r.id);
         return redirect(res, f.go === "stop" ? "/admin/dialler/stats?range=today" : "/admin/dialler");
       }
-      return async function(req, res, p, m, u) {
+      const handler = async function(req, res, p, m, u) {
         if (p.startsWith("/webhooks/twilio-voice/") && m === "POST") return webhook(req, res, p, u);
         if (p.startsWith("/webhooks/")) return false;
         const me = await email();
@@ -27828,6 +27894,19 @@ var require_dialler = __commonJS({
           }
           return redirect(res, f.state === "listed" ? "/admin/dialler" : backLead(f.lead));
         }
+        if (p === "/admin/dialler/tps/auto") {
+          const key2 = String(f.key || "").trim(), cap = parseInt(f.cap, 10);
+          if (key2) {
+            if (!/^[\w.-]{8,200}$/.test(key2)) return settingsPage(res, "", "That does not look like an API key.");
+            await db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)").run("config:tps_key", key2);
+          }
+          if (!isNaN(cap) && cap >= 0) await db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)").run("config:tps_cap", String(Math.min(cap, 1e5)));
+          if (f.go === "now") {
+            const r = await screen(25);
+            return settingsPage(res, "Screened " + r.done + " number" + (r.done === 1 ? "" : "s") + "." + (r.why ? " (" + r.why + ")" : ""), r.err || "");
+          }
+          return settingsPage(res, "Saved.");
+        }
         if (p === "/admin/dialler/tps/bulk") {
           const want = { clear: /* @__PURE__ */ new Set(), listed: /* @__PURE__ */ new Set() };
           for (const k of ["clear", "listed"]) String(f[k] || "").split(/[\n,;]+/).map(e164).filter(Boolean).forEach((n2) => want[k].add(n2));
@@ -27852,6 +27931,9 @@ var require_dialler = __commonJS({
         }
         return false;
       };
+      handler.screen = screen;
+      handler.tpsVerdict = tpsVerdict;
+      return handler;
     };
     Object.assign(module.exports, { inHours, ukLocal, ukInput, uk, e164, secs, OUTCOMES });
   }
@@ -30872,6 +30954,7 @@ Disallow: /
       bg("host email", hostMail.run(t));
       bg("campaigns", campaigns.run(t));
       bg("flows", flows.run(t));
+      if (last.domains === t) bg("tps", dialler(null).screen(25));
       if (last.domains === t) bg("sales", sales(null).nextSteps(t));
       bg("stripe", stripeAuto.ensure(t));
       await emailOps.load();

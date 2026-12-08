@@ -1523,6 +1523,7 @@ async function runTick(t) {
   bg('host email', hostMail.run(t));
   bg('campaigns', campaigns.run(t));
   bg('flows', flows.run(t));
+  if (last.domains === t) bg('tps', dialler(null).screen(25)); // TPS and CTPS screening before anyone calls (only with an API key, within the monthly cap)
   if (last.domains === t) bg('sales', sales(null).nextSteps(t)); // every open deal keeps a next step (every 10 minutes)
   bg('stripe', stripeAuto.ensure(t)); // creates the Stripe prices and webhooks once a key is set
   await emailOps.load();
