@@ -11,7 +11,7 @@ const SECRET = 'whsec_dmg';
 const calls = []; let decline = false, mock, t, WS, slug, bid, n = 0;
 test.before(async () => {
   mock = http.createServer((q, s) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => {
-    const body = new URLSearchParams(raw); calls.push({ method: q.method, path: q.url, body }); let out = { id: 'x' }, code = 200;
+    const body = new URLSearchParams(raw); calls.push({ method: q.method, path: q.url, body, account: q.headers['stripe-account'] }); let out = { id: 'x' }, code = 200;
     if (q.url === '/v1/checkout/sessions') { const id = 'cs_dmg_' + (++n); out = { id, url: 'https://checkout.stripe.test/' + id }; }
     else if (q.url === '/v1/accounts') out = { id: 'acct_dmg' };
     else if (q.url === '/v1/account_links') out = { url: 'https://connect.stripe.test/onboard' };
@@ -41,6 +41,14 @@ test('no card saved yet: the host cannot charge for damage', async () => {
   assert.equal(charges().length, 0);
 });
 
+test('the guest saves their deposit card on the host\'s own Stripe account, not ours', async () => {
+  const link = (await t.call('/api/trip-link', { body: { bookingId: bid } })).body.url; const k = new URL(link).searchParams.get('k');
+  const r = await (await fetch(t.base + '/api/public/' + slug + '/trip/' + encodeURIComponent(bid) + '/deposit?k=' + k, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+  assert.match(r.checkoutUrl || '', /checkout\.stripe\.test/, JSON.stringify(r));
+  const c = calls.filter(x => x.path === '/v1/checkout/sessions').pop();
+  assert.equal(c.body.get('mode'), 'setup'); assert.equal(c.account, 'acct_dmg');
+});
+
 test('once the guest saves a card, the host charges it for damage and the money goes to the host', async () => {
   await hook({ type: 'checkout.session.completed', data: { object: { id: 'cs_dep', setup_intent: 'seti_dmg', metadata: { workspace: WS, booking: bid, kind: 'deposit' } } } });
   assert.equal((await booking()).deposit, 'held');
@@ -50,7 +58,8 @@ test('once the guest saves a card, the host charges it for damage and the money 
   const c = await t.until(() => charges()[0]); assert.ok(c, 'Stripe was asked to charge the card');
   assert.equal(c.body.get('amount'), '5000'); assert.equal(c.body.get('customer'), 'cus_guest'); assert.equal(c.body.get('payment_method'), 'pm_guest');
   assert.equal(c.body.get('off_session'), 'true'); assert.equal(c.body.get('confirm'), 'true');
-  assert.equal(c.body.get('transfer_data[destination]'), 'acct_dmg'); assert.equal(c.body.get('on_behalf_of'), 'acct_dmg');
+  assert.equal(c.account, 'acct_dmg', 'charged on the host\'s own Stripe account'); assert.equal(c.body.get('transfer_data[destination]'), null); assert.equal(c.body.get('on_behalf_of'), null);
+  assert.equal(calls.find(x => x.path.startsWith('/v1/setup_intents/seti_dmg')).account, 'acct_dmg', 'the saved card is read from the host\'s account');
   const d = await t.until(async () => { const b = await booking(); return b.damage && b.damage[0].status === 'paid' ? b.damage[0] : null; });
   assert.ok(d, 'marked charged'); assert.equal(d.amount, 50);
   assert.equal((await t.sql("SELECT amount FROM payments WHERE kind = 'damage' AND booking_id = ?", bid))[0].amount, 5000);

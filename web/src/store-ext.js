@@ -436,7 +436,7 @@
     const today = o.today, clock = o.clock || '09:00';
     const tmpl = BB.seedDemo();
     const integrations = tmpl.integrations.map(i => Object.assign({}, i, { connected: i.id === 'email', lastSync: i.id === 'email' ? today + 'T' + clock : null,
-      detail: { stripe: 'Take card, Apple Pay and Google Pay payments and deposit holds. Payouts go to your bank.', lock: 'Create a unique door code for every stay', email: 'Sends from Bookingbooster for you, with replies going to your own inbox', sms: 'Text guests their check-in link and door code', google: 'Keep your Google Business Profile in step with your site', gsc: 'See which searches find your sites' }[i.id] || i.detail }));
+      detail: { stripe: 'Take card, Apple Pay and Google Pay payments into your own Stripe account, and save deposit cards there. Stripe pays out to your bank.', lock: 'Create a unique door code for every stay', email: 'Sends from Bookingbooster for you, with replies going to your own inbox', sms: 'Text guests their check-in link and door code', google: 'Keep your Google Business Profile in step with your site', gsc: 'See which searches find your sites' }[i.id] || i.detail }));
     return {
       v: 1, live: true, today, clock,
       account: { business: o.business, owner: o.owner, email: o.email, plan: o.plan || 'Growth', onboarded: false },

@@ -157,7 +157,7 @@ module.exports = function (ctx) {
   const payQ = db.prepare("SELECT * FROM payments WHERE workspace_id = ? AND booking_id = ? AND kind = 'booking' AND status = 'paid' ORDER BY created_at DESC LIMIT 1");
   async function refund(w, d) {
     const p = await payQ.get(w.id, d.bookingId); if (!p || !stripe.enabled || !p.provider_ref) return;
-    try { await stripe.refund(p.provider_ref); await ws.withWs(w.id, BB => { BB.log('payment', 'Stripe', 'Refund for ' + d.bookingId + ' sent to the guest’s card.', d.bookingId); BB.store.commit({}); }); }
+    try { const row = await ws.row(w.id); await stripe.refund(p.provider_ref, null, row && row.stripe_account); await ws.withWs(w.id, BB => { BB.log('payment', 'Stripe', 'Refund for ' + d.bookingId + ' sent to the guest’s card.', d.bookingId); BB.store.commit({}); }); }
     catch (e) { await ws.withWs(w.id, BB => { BB.notify('Refund needs attention', d.bookingId + ': ' + e.message, d.bookingId); BB.store.commit({}); }); }
   }
   // The host charges the guest's saved card for damage (BB.act.chargeDamage). The result goes back on the booking.
@@ -183,7 +183,7 @@ module.exports = function (ctx) {
       return done('failed', { error: why }, 'Could not charge ' + money(it.amount) + ' for damage to ' + first(g.name) + '’s card. ' + why, true);
     }
     await damageIns.run(pi.id, w.id, b.id, 'damage', Math.round(it.amount * 100), 'paid', pi.id, Date.now(), Date.now());
-    await done('paid', { intent: pi.id }, 'Charged ' + money(it.amount) + ' to ' + first(g.name) + '’s saved card for damage: ' + it.reason + '. It pays out to your bank like a booking.');
+    await done('paid', { intent: pi.id }, 'Charged ' + money(it.amount) + ' to ' + first(g.name) + '’s saved card for damage: ' + it.reason + '. It goes into your own Stripe account like a booking.');
     if (g.email && !/@example\.(com|org)$/.test(g.email)) {
       const v = vars(w, b, p, g), text = 'Hi ' + first(g.name) + ', ' + v.host_name + ' has charged ' + money(it.amount) + ' to the card you saved at check-in for your stay at ' + p.name + ' (' + b.id + '), for: ' + it.reason + '. If you have any questions, reply to this email.';
       await msg.sendEmail({ workspaceId: w.id, to: g.email, subject: 'A charge for damage at ' + p.name, text, html: simple(p, v, text), from: fromFor(w), replyTo: s.account.email, meta: { bookingId: b.id, template: 'damage-charge' } });

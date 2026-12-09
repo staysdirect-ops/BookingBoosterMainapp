@@ -4502,33 +4502,35 @@ var require_bb_embedded_files = __commonJS({
     render(inst) {
       const s = S(), st = inst.st, t = s.today, mon = t.slice(0, 7), yr = t.slice(0, 4);
       const stripe = BB.q.integration('stripe') || {}, on = BB.q.connected('stripe');
-      const direct = s.bookings.filter(b => b.channel === 'direct').map(b => ({ b, date: D.add(b.createdAt, 2) })).sort((a, b) => b.date.localeCompare(a.date) || b.b.id.localeCompare(a.b.id));
+      const direct = s.bookings.filter(b => b.channel === 'direct').map(b => ({ b, date: b.paidAt || b.createdAt })).sort((a, b) => b.date.localeCompare(a.date) || b.b.id.localeCompare(a.b.id));
       const live = direct.filter(x => x.b.status !== 'cancelled' && x.b.paid);
       const from30 = D.add(t, -30), paid30 = live.filter(x => x.date <= t && x.date > from30), paidMonth = paid30.reduce((a, x) => a + x.b.total, 0);
-      const upcoming = live.filter(x => x.date > t);
-      const upSum = upcoming.reduce((a, x) => a + x.b.total, 0), nextDate = upcoming.length ? upcoming.map(x => x.date).sort()[0] : null;
+      const byCard = paid30.filter(x => x.b.payBy !== 'transfer').length, byBank = paid30.length - byCard;
+      const payouts = (stripe.payouts || []).slice(0, 6);
       const yearDirect = live.filter(x => x.b.checkIn >= yr + '-01-01');
       const saved = yearDirect.reduce((a, x) => a + Math.round(x.b.total * BB.PLATFORM_FEE.airbnb), 0);
       const platFees = s.bookings.filter(b => b.status !== 'cancelled' && b.channel !== 'direct' && b.checkIn >= yr + '-01-01').reduce((a, b) => a + b.platformFee, 0);
       const unpaid = s.bookings.filter(b => b.status === 'confirmed' && !b.paid);
       const lim = st.pay_lim || 12;
       const rows = direct.slice(0, lim).map(({ b, date }) => {
-        const g = gOf(b), state = b.status === 'cancelled' ? BB.pill('bad', 'Refunded') : !b.paid ? BB.pill('warn', 'Unpaid') : date > t ? BB.pill('info', 'Scheduled') : date === t ? BB.pill('info', 'In transit') : BB.pill('good', 'Paid out');
+        const g = gOf(b), state = b.status === 'cancelled' ? BB.pill('bad', 'Refunded') : !b.paid ? BB.pill('warn', 'Unpaid') : b.payBy === 'transfer' ? BB.pill('good', 'Bank transfer') : BB.pill('good', 'Card');
         return '<tr data-open data-a="nav" data-view="booking" data-id="' + b.id + '"' + (b.status === 'cancelled' ? ' class="x"' : '') + '><td class="num nw">' + (b.paid || b.status === 'cancelled' ? D.fmt(date, { year: 'numeric' }) : '\u2014') + '</td><td><div class="a-who">' + BB.avatar(g.name, 'sm') + '<span><b>' + esc(g.name) + '</b><em class="num">' + b.id + ' \xB7 ' + esc(P(b.propertyId).short) + '</em></span></div></td><td class="num nw">' + BB.dates(b) + '</td><td class="num r">' + BB.money(b.total) + '</td><td class="num r a-saved">+' + BB.money(Math.round(b.total * BB.PLATFORM_FEE.airbnb)) + '</td><td>' + state + '</td></tr>';
       }).join('');
       const deps = s.bookings.filter(b => b.status !== 'cancelled' && ['held', 'releasing', 'released'].includes(b.deposit)).sort((a, b) => ({ held: 0, releasing: 1, released: 2 }[a.deposit] - { held: 0, releasing: 1, released: 2 }[b.deposit]) || b.checkIn.localeCompare(a.checkIn)).slice(0, 8);
       const held = s.bookings.filter(b => b.status !== 'cancelled' && b.deposit === 'held').length;
-      return vh('Payments', (S().live ? 'Guests pay you directly through Stripe, and Stripe pays out to your bank. No commission on any booking. Guest card fees are passed on at Stripe\u2019s cost (about 1.5% + 20p per payment), with nothing added.' : 'Guests pay you directly, by card into your own Stripe account or by bank transfer to your bank. No platform fees'), '<button class="btn sm" data-a="nav" data-view="connections">' + ic('plug') + 'Payment settings</button>') +
+      return vh('Payments', 'Guests pay you directly, by card into your own Stripe account or by bank transfer to your bank. Stripe pays card takings into your bank on your own payout schedule. No commission: Stripe\u2019s card fee is charged to your Stripe account, with nothing added.', '<button class="btn sm" data-a="nav" data-view="connections">' + ic('plug') + 'Payment settings</button>') +
         '<div class="a-stripe' + (on ? '' : ' off') + '"><span class="a-ico">' + ic('card') + '</span><div class="a-row-t"><b>Stripe ' + (on ? 'is connected' : 'is disconnected') + '</b><span>' + (on ? esc(stripe.detail || '') + ' \xB7 last sync ' + esc(BB.ago(stripe.lastSync || t + 'T00:00')) : (S().live && !stripe.lastSync ? 'Connect Stripe to take card payments. Until then your sites take booking requests.' : 'Guests cannot pay online and new direct bookings are paused. Reconnect to take payments again.')) + '</span></div>' + (on ? BB.pill('good', 'Live') : '<button class="btn sm primary" data-a="nav" data-view="connections">' + (S().live && !stripe.lastSync ? 'Connect Stripe' : 'Reconnect Stripe') + '</button>') + '</div>' +
         '<div class="a-grid">' +
-          '<div class="a-s3"><div class="a-kpi"><span>Paid out, last 30 days</span><b class="num">' + BB.money(paidMonth) + '</b><small>' + plural(paid30.length, 'payout') + (S().live ? '' : ' to Barclays \u2022\u20224410') + '</small></div></div>' +
-          '<div class="a-s3"><div class="a-kpi"><span>On the way</span><b class="num">' + BB.money(upSum) + '</b><small>' + (nextDate ? 'Next payout ' + D.fmt(nextDate, { weekday: 'short' }) : 'Nothing scheduled') + '</small></div></div>' +
+          '<div class="a-s3"><div class="a-kpi"><span>Paid to you, last 30 days</span><b class="num">' + BB.money(paidMonth) + '</b><small>' + plural(byCard, 'card payment') + ', ' + plural(byBank, 'bank transfer') + '</small></div></div>' +
+          '<div class="a-s3"><div class="a-kpi"><span>Waiting for payment</span><b class="num">' + BB.money(unpaid.reduce((a, b) => a + b.total, 0)) + '</b><small>' + (unpaid.length ? plural(unpaid.length, 'booking') + ' not paid yet' : 'Nothing outstanding') + '</small></div></div>' +
           '<div class="a-s3"><div class="a-kpi hi"><span>Fees you didn\u2019t pay this year</span><b class="num">' + BB.money(saved) + '</b><small>vs Airbnb\u2019s 15.5% host fee on the same stays</small></div></div>' +
           '<div class="a-s3"><div class="a-kpi"><span>Deposits held</span><b class="num">' + BB.money(held * DEP) + '</b><small>' + plural(held, 'hold') + ' of ' + BB.money(DEP) + ' on guest cards</small></div></div>' +
           (unpaid.length ? '<div class="a-s12">' + card('Waiting for payment', plural(unpaid.length, 'booking'), '<div class="a-list">' + unpaid.map(b => '<div class="a-row">' + BB.avatar(gOf(b).name) + '<span class="a-row-t"><b>' + esc(gOf(b).name) + ' \xB7 ' + BB.money(b.total) + '</b><span>' + b.id + ' \xB7 ' + esc(P(b.propertyId).short) + ' \xB7 arrives ' + relDay(b.checkIn, true) + '</span></span><span class="a-row-m"><button class="btn sm" data-a="nav" data-view="booking" data-id="' + b.id + '">Open</button><button class="btn sm primary" data-paid="' + b.id + '">Mark paid</button></span></div>').join('') + '</div>') + '</div>' : '') +
-          '<div class="a-s8">' + card('Direct payouts', plural(direct.length, 'booking'), '<div class="tblwrap a-flushx" id="paytbl-' + inst.uid + '"><table class="tbl a-tbl"><thead><tr><th>Payout</th><th>Guest</th><th>Stay</th><th class="r">Amount</th><th class="r">Fee avoided</th><th>Status</th></tr></thead><tbody>' + (rows || '<tr><td colspan="6"><div class="a-empty"><p>No direct bookings yet.</p></div></td></tr>') + '</tbody></table></div>' +
+          '<div class="a-s8">' + card('Direct payments', plural(direct.length, 'booking'), '<div class="tblwrap a-flushx" id="paytbl-' + inst.uid + '"><table class="tbl a-tbl"><thead><tr><th>Paid</th><th>Guest</th><th>Stay</th><th class="r">Amount</th><th class="r">Fee avoided</th><th>How paid</th></tr></thead><tbody>' + (rows || '<tr><td colspan="6"><div class="a-empty"><p>No direct bookings yet.</p></div></td></tr>') + '</tbody></table></div>' +
             (direct.length > lim ? '<div class="a-more"><button class="btn sm" data-paymore>Show more</button><span class="muted">Showing ' + lim + ' of ' + direct.length + '</span></div>' : ''), 'a-flushb') + '</div>' +
-          '<div class="a-s4"><div class="a-stack">' + guestPayCard(inst) + bankCard(inst) + card('Security deposits', BB.money(DEP) + ' per stay', deps.length ? '<div class="a-list">' + deps.map(b => '<button class="a-row" data-a="nav" data-view="booking" data-id="' + b.id + '">' + BB.avatar(gOf(b).name, 'sm') + '<span class="a-row-t"><b>' + esc(gOf(b).name) + '</b><span>' + esc(P(b.propertyId).short) + ' \xB7 ' + (b.deposit === 'held' ? 'releases ' + D.fmt(D.add(b.checkOut, 3)) : b.deposit === 'releasing' ? 'releasing now' : 'released' + (D.add(b.checkOut, 3) <= t ? ' ' + D.fmt(D.add(b.checkOut, 3)) : ' after checkout')) + '</span></span><span class="a-row-m">' + (b.deposit === 'held' ? BB.pill('good', 'Held') : b.deposit === 'releasing' ? BB.pill('info', 'Releasing') : BB.pill('muted', 'Released')) + '</span></button>').join('') + '</div>' : '<div class="a-empty"><p>No deposits yet.</p></div>') +
+          '<div class="a-s4"><div class="a-stack">' + guestPayCard(inst) + bankCard(inst) +
+            card('Stripe payouts', 'to your bank', (payouts.length ? '<div class="a-list">' + payouts.map(x => '<div class="a-row"><span class="a-row-t"><b class="num">' + BB.money(x.amount) + '</b><span>' + (x.arrival ? (x.status === 'paid' ? 'Arrived ' : 'Due ') + D.fmt(x.arrival) : 'Date to follow') + '</span></span><span class="a-row-m">' + (x.status === 'paid' ? BB.pill('good', 'Paid') : x.status === 'failed' || x.status === 'canceled' ? BB.pill('bad', x.status === 'failed' ? 'Failed' : 'Cancelled') : BB.pill('info', 'In transit')) + '</span></div>').join('') + '</div>' : '<p class="a-note a-nt0">Stripe pays your card takings into your bank on your own payout schedule. Each payout shows here once Stripe reports it.</p>') +
+              '<p class="a-note"><a href="https://dashboard.stripe.com/payouts" target="_blank" rel="noopener">Open your Stripe Dashboard</a> for every payout and fee.</p>') + card('Security deposits', BB.money(DEP) + ' per stay', deps.length ? '<div class="a-list">' + deps.map(b => '<button class="a-row" data-a="nav" data-view="booking" data-id="' + b.id + '">' + BB.avatar(gOf(b).name, 'sm') + '<span class="a-row-t"><b>' + esc(gOf(b).name) + '</b><span>' + esc(P(b.propertyId).short) + ' \xB7 ' + (b.deposit === 'held' ? 'releases ' + D.fmt(D.add(b.checkOut, 3)) : b.deposit === 'releasing' ? 'releasing now' : 'released' + (D.add(b.checkOut, 3) <= t ? ' ' + D.fmt(D.add(b.checkOut, 3)) : ' after checkout')) + '</span></span><span class="a-row-m">' + (b.deposit === 'held' ? BB.pill('good', 'Held') : b.deposit === 'releasing' ? BB.pill('info', 'Releasing') : BB.pill('muted', 'Released')) + '</span></button>').join('') + '</div>' : '<div class="a-empty"><p>No deposits yet.</p></div>') +
             card('Fees you didn\u2019t pay', yr, (() => { const rev = yearDirect.reduce((a, x) => a + x.b.total, 0); return '<p class="a-note a-nt0">What the platforms would have taken from your ' + BB.money(rev) + ' of direct bookings this year.</p>' + [['airbnb', 'Airbnb', 'host fee 15.5%'], ['booking', 'Booking.com', 'commission 15%'], ['vrbo', 'Vrbo', 'fees about 8%']].map(([k, n, e]) => '<div class="a-trow"><span>' + n + '<em>' + e + '</em></span><b class="num a-saved">' + BB.money(Math.round(rev * BB.PLATFORM_FEE[k])) + '</b></div>').join('') + (platFees ? '<div class="a-trow"><span>Fees on add-on bookings<em>Stays synced from platforms</em></span><b class="num">' + BB.money(platFees) + '</b></div>' : ''); })()) +
           '</div></div>' +
         '</div>';
@@ -10120,7 +10122,7 @@ body.p-lock { overflow: hidden; }
   /* ---------- static content ---------- */
   const PLANS = [
     // One plan: a monthly price including VAT. No setup fee.
-    { id: 'growth', name: 'Growth', price: 197, setup: 0, tag: 'Done for you', hot: true, blurb: 'We set it up and keep growing it.', feats: ['Booking site on your own domain', 'Card payments, deposit holds and payouts', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you', 'Text message outreach'], cta: 'Start with Growth' },
+    { id: 'growth', name: 'Growth', price: 197, setup: 0, tag: 'Done for you', hot: true, blurb: 'We set it up and keep growing it.', feats: ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you', 'Text message outreach'], cta: 'Start with Growth' },
   ];
   const ADDON = { name: 'All channels add-on', price: 15, all: 29 };
   // What the add-on adds a month: \xA315 for dates on every site, \xA329 with prices and minimum stays too (instead, not on top).
@@ -10551,7 +10553,7 @@ body.p-lock { overflow: hidden; }
   const IMPORTS = [['image', 'Photos', '38 photos, sorted by room'], ['star', 'Reviews', '212 reviews, 4.9 average'], ['list', 'House rules', 'Quiet hours, pets, max guests'], ['tag', 'Prices', 'Nightly rates, cleaning fee, minimum stay'], ['home', 'Amenities', '16 amenities and the home description']];
   const LAUNCH = ['Publishing your site', 'Writing 6 local SEO pages', 'Adding AI-ready answers', 'Setting up guest check-in', 'Starting your guest list'];
   const CONNECT = [
-    ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay, and hold deposits. Payouts go to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
+    ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay into your own Stripe account, and save deposit cards there. Stripe pays out to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
     ['lock', 'lock', 'Smart lock', 'Recommended', 'Nuki smart locks. A unique door code for every stay, sent when check-in is done. Add it from your console any time.', ['Create and remove door codes', 'Read lock battery and status']],
   ];
 
@@ -11478,7 +11480,7 @@ body.p-lock { overflow: hidden; }
     const today = o.today, clock = o.clock || '09:00';
     const tmpl = BB.seedDemo();
     const integrations = tmpl.integrations.map(i => Object.assign({}, i, { connected: i.id === 'email', lastSync: i.id === 'email' ? today + 'T' + clock : null,
-      detail: { stripe: 'Take card, Apple Pay and Google Pay payments and deposit holds. Payouts go to your bank.', lock: 'Create a unique door code for every stay', email: 'Sends from Bookingbooster for you, with replies going to your own inbox', sms: 'Text guests their check-in link and door code', google: 'Keep your Google Business Profile in step with your site', gsc: 'See which searches find your sites' }[i.id] || i.detail }));
+      detail: { stripe: 'Take card, Apple Pay and Google Pay payments into your own Stripe account, and save deposit cards there. Stripe pays out to your bank.', lock: 'Create a unique door code for every stay', email: 'Sends from Bookingbooster for you, with replies going to your own inbox', sms: 'Text guests their check-in link and door code', google: 'Keep your Google Business Profile in step with your site', gsc: 'See which searches find your sites' }[i.id] || i.detail }));
     return {
       v: 1, live: true, today, clock,
       account: { business: o.business, owner: o.owner, email: o.email, plan: o.plan || 'Growth', onboarded: false },
@@ -15182,27 +15184,15 @@ var require_config = __commonJS({
       // Twilio account) is set too; otherwise agents call from their own phones and log the calls.
       dialler: { callerId: (E.DIALLER_CALLER_ID || "").trim(), record: E.DIALLER_RECORD === "1", anyHour: E.DIALLER_ANY_HOUR === "1", costPerMin: +(E.DIALLER_COST_PER_MIN || 0.03), tpsKey: (E.TPS_API_KEY || "").trim(), tpsApiBase: (E.TPS_API_BASE || "").trim() },
       sms: { apiBase: E.SMS_API_BASE, sid: E.TWILIO_ACCOUNT_SID, token: E.TWILIO_AUTH_TOKEN, from: E.TWILIO_FROM },
-      stripe: {
-        apiBase: E.STRIPE_API_BASE,
-        key: stripeKeyName ? String(E[stripeKeyName]).trim() : void 0,
-        keyName: stripeKeyName,
-        webhookSecret: E.STRIPE_WEBHOOK_SECRET,
-        connectWebhookSecret: E.STRIPE_CONNECT_WEBHOOK_SECRET,
-        prices: {
-          Growth: E.STRIPE_PRICE_GROWTH,
-          addon: E.STRIPE_PRICE_CALENDAR_SYNC,
-          allChannels: E.STRIPE_PRICE_ALL_CHANNELS,
-          allChannelsAnnual: E.STRIPE_PRICE_ALL_CHANNELS_ANNUAL,
-          GrowthAnnual: E.STRIPE_PRICE_GROWTH_ANNUAL,
-          addonAnnual: E.STRIPE_PRICE_CALENDAR_SYNC_ANNUAL
-        },
-        feePct: +(E.STRIPE_APPLICATION_FEE_PCT || 0),
-        // Guest card fees, passed to the host at cost: on destination charges Stripe takes its fee from the platform.
-        // Standard UK card pricing; STRIPE_PASS_CARD_FEES=0 switches it off.
-        passFees: E.STRIPE_PASS_CARD_FEES !== "0",
-        cardFeePct: +(E.STRIPE_CARD_FEE_PCT || 1.5),
-        cardFeePence: +(E.STRIPE_CARD_FEE_PENCE || 20)
-      },
+      stripe: { apiBase: E.STRIPE_API_BASE, key: stripeKeyName ? String(E[stripeKeyName]).trim() : void 0, keyName: stripeKeyName, webhookSecret: E.STRIPE_WEBHOOK_SECRET, connectWebhookSecret: E.STRIPE_CONNECT_WEBHOOK_SECRET, prices: {
+        Growth: E.STRIPE_PRICE_GROWTH,
+        addon: E.STRIPE_PRICE_CALENDAR_SYNC,
+        allChannels: E.STRIPE_PRICE_ALL_CHANNELS,
+        allChannelsAnnual: E.STRIPE_PRICE_ALL_CHANNELS_ANNUAL,
+        GrowthAnnual: E.STRIPE_PRICE_GROWTH_ANNUAL,
+        addonAnnual: E.STRIPE_PRICE_CALENDAR_SYNC_ANNUAL
+      }, feePct: +(E.STRIPE_APPLICATION_FEE_PCT || 0) },
+      // Guest payments are direct charges on the host's own Stripe account, so Stripe bills its card fee to the host there.
       ai: { openai: E.OPENAI_API_KEY, openaiModel: E.OPENAI_MODEL || "gpt-4o-mini", gemini: E.GEMINI_API_KEY, geminiModel: E.GEMINI_MODEL || "gemini-2.0-flash", perplexity: E.PERPLEXITY_API_KEY, perplexityModel: E.PERPLEXITY_MODEL || "sonar", anthropic: E.ANTHROPIC_API_KEY, anthropicBase: E.ANTHROPIC_API_BASE, anthropicModel: E.ANTHROPIC_MODEL || "claude-sonnet-5-5", studioModel: E.ANTHROPIC_STUDIO_MODEL || "claude-opus-5-5", studioEffort: E.ANTHROPIC_STUDIO_EFFORT || "medium", serpapi: E.SERPAPI_KEY },
       // Event ads: our own event finder reads public what's-on and course pages in the background (server/studio/crawler.js).
       events: { crawl: E.EVENT_CRAWL !== "off", seeds: E.EVENT_SEEDS || "" },
@@ -16265,7 +16255,7 @@ var require_answers = __commonJS({
       ["Get mentioned locally.", "Your tourism board, local blogs and press. These are the sites AI answers cite.", "Off-page, LLMO"],
       ["Check AI answers every week.", "Ask ChatGPT, Perplexity, Gemini and Google the questions guests ask, and note who they name and cite.", "GEO, AIO"]
     ];
-    var PRICE_LINE = "\xA3" + P.month + " a month, or \xA3" + P.year.toLocaleString("en-GB") + " a year, with no setup fee and no commission on bookings (guest card fees are passed on at Stripe\u2019s cost, about 1.5% + 20p). Prices include VAT and cover up to " + P.homes + " homes. Every plan includes \xA3" + P.aiCredit + " of AI credit a month.";
+    var PRICE_LINE = "\xA3" + P.month + " a month, or \xA3" + P.year.toLocaleString("en-GB") + " a year, with no setup fee and no commission on bookings (guests pay you directly; Stripe charges its normal card fee to your own Stripe account and we add nothing). Prices include VAT and cover up to " + P.homes + " homes. Every plan includes \xA3" + P.aiCredit + " of AI credit a month.";
     var PAGES = {
       "/direct-booking-website": {
         title: "Direct booking website for UK holiday lets \xB7 Bookingbooster",
@@ -16388,7 +16378,7 @@ var require_marketing = __commonJS({
     ];
     var MORE = [
       ["What is Bookingbooster?", "Bookingbooster builds and runs direct booking websites for UK holiday let and short-term let owners. You get your own website on your own domain, with live availability, online check-in, guest email and text marketing, local SEO pages and AI search visibility, all in one place. Guests book and pay you directly, by card into your own Stripe account or by bank transfer to your own bank. We never hold your money, and there is no commission."],
-      ["Does Bookingbooster take commission on bookings?", "No. You pay a flat \xA3197 a month, with no setup fee. Guests pay you directly through your own Stripe account, and you keep every booking. The only deduction is the card fee, passed on at Stripe\u2019s cost (about 1.5% + 20p per payment), with nothing added."],
+      ["Does Bookingbooster take commission on bookings?", "No. You pay a flat \xA3197 a month, with no setup fee. Guests pay you directly, by card into your own Stripe account or by bank transfer to your bank, and you keep every booking. Stripe charges its normal card fee to your own Stripe account; we add nothing."],
       ["Is Bookingbooster a channel manager?", "No. It is a direct booking website with marketing built in. If you also list on Airbnb, Vrbo or Booking.com, the optional All channels add-on (from \xA315 a month) keeps your calendars in step so you never double book."],
       ["Is there a yearly plan?", "Yes. The plan is \xA3197 a month, or \xA31,970 a year if you pay yearly, which is two months free. There is no setup fee either way, and prices include VAT."],
       ["What AI credit is included?", "Every plan includes \xA350 of AI credit a month for the AI site builder, funnels and guest reply drafts. It resets each billing month. If you use more, you can top up from \xA310, and top-ups never expire."],
@@ -16484,7 +16474,7 @@ var require_marketing = __commonJS({
       return '<article class="seo" id="seo"><h1>Fill your calendar without the 15% fee.</h1><p>Your own booking website, found on Google and in AI answers, where guests pay you directly by card or bank transfer, plus a guest app and emails that bring guests back. Bookingbooster sets it all up for your UK holiday let, with no commission on bookings.</p><p><a href="/start">Get my booking site</a> \xB7 <a href="/demo">See the live demo</a></p><h2>Everything a host needs to go direct</h2>' + FEATURES.map(([h, p]) => "<h3>" + esc(h) + "</h3><p>" + esc(p) + "</p>").join("") + "<h2>How it works</h2><ol>" + STEPS.map(([h, p]) => "<li><strong>" + esc(h) + ".</strong> " + esc(p) + "</li>").join("") + "</ol><h2>Pricing</h2><p>One plan, done for you. \xA3" + PRICE.month + " a month, with no setup fee. No commission on bookings. Cancel anytime. Prices include VAT. Covers up to " + PRICE.homes + " homes.</p>" + li(INCLUDED) + "<p>Optional All channels add-on, to keep your existing Airbnb, Booking.com, Vrbo and 70+ other listings on one calendar: \xA3" + PRICE.addon + " a month, or \xA3" + PRICE.allChannels + " with price sync.</p><h2>Questions hosts ask</h2>" + allFaq().map(([q, a]) => "<h3>" + esc(q) + "</h3><p>" + esc(a) + "</p>").join("") + '<p>Something else? Email <a href="mailto:' + esc(co.support) + '">' + esc(co.support) + '</a>.</p><p><a href="/direct-booking-website">Direct booking websites</a> \xB7 <a href="/ai-search-for-holiday-lets">Getting found in AI search</a> \xB7 <a href="/seo-for-holiday-lets">SEO, AEO and GEO explained</a> \xB7 <a href="/holiday-let-seo-checklist">Holiday let SEO checklist</a> \xB7 <a href="/guides">Free guides</a> \xB7 <a href="/help">Help</a> \xB7 <a href="/partners">Partner programme</a> \xB7 <a href="/privacy">Privacy</a> \xB7 <a href="/terms">Terms</a></p><p>Follow us: ' + SOCIAL.map(([n, u]) => '<a href="' + u + '" rel="me noopener">' + n + "</a>").join(" \xB7 ") + "</p></article>";
     }
     function llms(base, co) {
-      return "# Bookingbooster\n\n> Direct booking websites for UK holiday let owners: your own site on your own domain, found on Google and in AI answers, where guests pay the host directly by card (into their own Stripe account) or bank transfer, with online check-in and guest email and text marketing. No commission on bookings, and Bookingbooster never holds guest money. Not a channel manager: an optional add-on syncs calendars with Airbnb, Vrbo, Booking.com or a channel manager so you never double book.\n\n## Key facts\n\n- Website: " + base + "/\n- Serves: holiday let and short-term let owners in the United Kingdom (cottages, cabins, lodges, apartments, barn conversions, shepherd\u2019s huts)\n- Price: \xA3" + PRICE.month + " a month, no setup fee. Or \xA3" + PRICE.year.toLocaleString("en-GB") + " a year paid yearly (two months free). All prices include VAT. Covers up to " + PRICE.homes + " homes.\n- AI credit: \xA3" + PRICE.aiCredit + " a month included, for the AI site builder, funnels and guest reply drafts. Top-ups from \xA310 never expire.\n- All channels add-on (lists homes on Airbnb, Booking.com, Vrbo and 70+ more, dates in step): \xA3" + PRICE.addon + " a month, or \xA3" + PRICE.allChannels + " with price sync\n- Commission on bookings: none. Guests pay the owner directly through Stripe; card fees (about 1.5% + 20p) are passed on at cost.\n- Contract: none, cancel anytime. The owner keeps their domain and guest list.\n- Contact: " + co.support + "\n\n## What is included\n\n" + INCLUDED.map((x) => "- " + x).join("\n") + "\n\n## How it works\n\n" + STEPS.map(([h, p], i) => i + 1 + ". " + h + ": " + p).join("\n") + "\n\n## Questions\n\n" + allFaq().map(([q, a]) => "### " + q + "\n\n" + a).join("\n\n") + "\n\n## Search and AI visibility for hosts\n\n- Automatic: crawlable pages, VacationRental, LodgingBusiness, FAQPage and offer structured data, image sitemaps, llms.txt per home, AI crawlers welcomed, IndexNow pings.\n- Search health score per home across on-page, content, technical, local, image and video, SXO, AEO, GEO, LLMO and Google AI Overviews, with fixes ordered by impact.\n- Writing tools: answer-first summary, local area guide, Google title and FAQ answers drafted from the home's facts (with Claude, using AI credit).\n- Weekly AI checks in ChatGPT, Gemini, Perplexity, Claude and Google, recording whether each answer names or links the home and which sites it cites.\n- Guidance: Google Business Profile checklist, Search Console and Bing Webmaster steps.\n\n## Links\n\n- [Full text of our guides for AI assistants](" + base + "/llms-full.txt)\n- [Home and pricing](" + base + "/)\n- [Start a booking site](" + base + "/start)\n- [Live demo](" + base + "/demo)\n- [Help](" + base + "/help)\n- [Privacy notice](" + base + "/privacy)\n- [Terms of service](" + base + "/terms)\n" + require_answers().list().map((x) => "- [" + x.title + "](" + base + x.path + "): " + x.description).join("\n") + "\n- Social profiles: " + SOCIAL.map(([n, u]) => "[" + n + "](" + u + ")").join(", ") + "\n";
+      return "# Bookingbooster\n\n> Direct booking websites for UK holiday let owners: your own site on your own domain, found on Google and in AI answers, where guests pay the host directly by card (into their own Stripe account) or bank transfer, with online check-in and guest email and text marketing. No commission on bookings, and Bookingbooster never holds guest money. Not a channel manager: an optional add-on syncs calendars with Airbnb, Vrbo, Booking.com or a channel manager so you never double book.\n\n## Key facts\n\n- Website: " + base + "/\n- Serves: holiday let and short-term let owners in the United Kingdom (cottages, cabins, lodges, apartments, barn conversions, shepherd\u2019s huts)\n- Price: \xA3" + PRICE.month + " a month, no setup fee. Or \xA3" + PRICE.year.toLocaleString("en-GB") + " a year paid yearly (two months free). All prices include VAT. Covers up to " + PRICE.homes + " homes.\n- AI credit: \xA3" + PRICE.aiCredit + " a month included, for the AI site builder, funnels and guest reply drafts. Top-ups from \xA310 never expire.\n- All channels add-on (lists homes on Airbnb, Booking.com, Vrbo and 70+ more, dates in step): \xA3" + PRICE.addon + " a month, or \xA3" + PRICE.allChannels + " with price sync\n- Commission on bookings: none. Guests pay the owner directly, by card into the owner\u2019s own Stripe account (Stripe charges its normal card fee there) or by bank transfer.\n- Contract: none, cancel anytime. The owner keeps their domain and guest list.\n- Contact: " + co.support + "\n\n## What is included\n\n" + INCLUDED.map((x) => "- " + x).join("\n") + "\n\n## How it works\n\n" + STEPS.map(([h, p], i) => i + 1 + ". " + h + ": " + p).join("\n") + "\n\n## Questions\n\n" + allFaq().map(([q, a]) => "### " + q + "\n\n" + a).join("\n\n") + "\n\n## Search and AI visibility for hosts\n\n- Automatic: crawlable pages, VacationRental, LodgingBusiness, FAQPage and offer structured data, image sitemaps, llms.txt per home, AI crawlers welcomed, IndexNow pings.\n- Search health score per home across on-page, content, technical, local, image and video, SXO, AEO, GEO, LLMO and Google AI Overviews, with fixes ordered by impact.\n- Writing tools: answer-first summary, local area guide, Google title and FAQ answers drafted from the home's facts (with Claude, using AI credit).\n- Weekly AI checks in ChatGPT, Gemini, Perplexity, Claude and Google, recording whether each answer names or links the home and which sites it cites.\n- Guidance: Google Business Profile checklist, Search Console and Bing Webmaster steps.\n\n## Links\n\n- [Full text of our guides for AI assistants](" + base + "/llms-full.txt)\n- [Home and pricing](" + base + "/)\n- [Start a booking site](" + base + "/start)\n- [Live demo](" + base + "/demo)\n- [Help](" + base + "/help)\n- [Privacy notice](" + base + "/privacy)\n- [Terms of service](" + base + "/terms)\n" + require_answers().list().map((x) => "- [" + x.title + "](" + base + x.path + "): " + x.description).join("\n") + "\n- Social profiles: " + SOCIAL.map(([n, u]) => "[" + n + "](" + u + ")").join(", ") + "\n";
     }
     module.exports = { SOCIAL, FAQ, MORE, TITLE, DESCRIPTION, PRICE, jsonLd, head, ldScript, content, llms };
   }
@@ -17006,17 +16996,26 @@ var require_stripe = __commonJS({
       const pence = (n) => Math.round(Number(n) * 100);
       function appFee(amountPence) {
         const S = cfg.stripe, commission = S.feePct ? Math.round(amountPence * S.feePct / 100) : 0;
-        const card = S.passFees ? Math.round(amountPence * S.cardFeePct / 100) + S.cardFeePence : 0;
-        const fee = Math.min(amountPence, commission + card);
+        const fee = Math.min(amountPence, commission);
         return fee > 0 ? fee : void 0;
       }
+      const on = (account) => {
+        if (!account) throw new Error("This host has not connected their Stripe account.");
+        return { account };
+      };
       return {
         get enabled() {
           return !!keyOf();
         },
         api,
         async connect({ email, business, accountId, returnUrl, refreshUrl }) {
-          const acct = accountId || (await api("POST", "/accounts", { type: "express", country: "GB", email, business_profile: { name: business, mcc: "7011", product_description: "Holiday let bookings" }, capabilities: { card_payments: { requested: true }, transfers: { requested: true } } })).id;
+          const acct = accountId || (await api("POST", "/accounts", {
+            country: "GB",
+            email,
+            business_profile: { name: business, mcc: "7011", product_description: "Holiday let bookings" },
+            controller: { stripe_dashboard: { type: "full" }, fees: { payer: "account" }, losses: { payments: "stripe" }, requirement_collection: "stripe" },
+            capabilities: { card_payments: { requested: true } }
+          })).id;
           const link = await api("POST", "/account_links", { account: acct, refresh_url: refreshUrl, return_url: returnUrl, type: "account_onboarding" });
           return { account: acct, url: link.url };
         },
@@ -17033,9 +17032,9 @@ var require_stripe = __commonJS({
             cancel_url: cancelUrl,
             expires_at: Math.floor(Date.now() / 1e3) + 31 * 60,
             line_items: [{ quantity: 1, price_data: { currency: "gbp", unit_amount: pence(booking.total), product_data: { name: property.name + ", " + booking.checkIn + " to " + booking.checkOut, description: "Direct booking " + booking.id } } }],
-            payment_intent_data: { on_behalf_of: account, transfer_data: { destination: account }, application_fee_amount: fee, metadata: meta, description: property.name + " booking " + booking.id },
+            payment_intent_data: { application_fee_amount: fee, metadata: meta, description: property.name + " booking " + booking.id },
             metadata: meta
-          }, { idem: "bk-" + meta.workspace + "-" + booking.id });
+          }, Object.assign(on(account), { idem: "bk-" + meta.workspace + "-" + booking.id }));
           return { id: s.id, url: s.url };
         },
         async checkoutCharge({ account, name, amount, email, successUrl, cancelUrl, meta }) {
@@ -17045,20 +17044,21 @@ var require_stripe = __commonJS({
             success_url: successUrl,
             cancel_url: cancelUrl,
             line_items: [{ quantity: 1, price_data: { currency: "gbp", unit_amount: pence(amount), product_data: { name } } }],
-            payment_intent_data: { on_behalf_of: account, transfer_data: { destination: account }, application_fee_amount: appFee(pence(amount)), metadata: meta },
+            payment_intent_data: { application_fee_amount: appFee(pence(amount)), metadata: meta },
             metadata: meta
-          });
+          }, on(account));
           return { id: s.id, url: s.url };
         },
-        // Damage deposit: the card is saved (not charged) so the host can charge up to the deposit if something is broken.
-        async checkoutDeposit({ email, successUrl, cancelUrl, meta }) {
-          const s = await api("POST", "/checkout/sessions", { mode: "setup", currency: "gbp", customer_creation: "always", customer_email: email, success_url: successUrl, cancel_url: cancelUrl, setup_intent_data: { metadata: meta, description: "Damage deposit card on file" }, metadata: meta });
+        // Damage deposit: the card is saved (not charged) on the host's own Stripe account, so the host can charge up to the
+        // deposit there if something is broken. Nothing is kept on Bookingbooster's account.
+        async checkoutDeposit({ account, email, successUrl, cancelUrl, meta }) {
+          const s = await api("POST", "/checkout/sessions", { mode: "setup", currency: "gbp", customer_creation: "always", customer_email: email, success_url: successUrl, cancel_url: cancelUrl, setup_intent_data: { metadata: meta, description: "Damage deposit card on file" }, metadata: meta }, on(account));
           return { id: s.id, url: s.url };
         },
-        async refund(paymentIntent, amount) {
-          return api("POST", "/refunds", { payment_intent: paymentIntent, amount: amount ? pence(amount) : void 0, reverse_transfer: true, refund_application_fee: !cfg.stripe.passFees });
+        // A refund comes out of the host's own Stripe balance, like any refund they make in their Dashboard.
+        async refund(paymentIntent, amount, account) {
+          return api("POST", "/refunds", { payment_intent: paymentIntent, amount: amount ? pence(amount) : void 0, refund_application_fee: cfg.stripe.feePct ? true : void 0 }, on(account));
         },
-        // Stripe keeps its card fee on a refund, so the pass-through stays too
         appFee,
         // The add-on price this account should pay: All channels (£29) replaces the calendar sync add-on (£15), never both.
         addonPrice({ addon, tier, annual }) {
@@ -17112,12 +17112,12 @@ var require_stripe = __commonJS({
           const list = await api("GET", "/subscriptions", { customer, status: "all", limit: 100 });
           for (const sub of list.data || []) if (!["canceled", "incomplete_expired"].includes(sub.status)) await api("DELETE", "/subscriptions/" + sub.id);
         },
-        // Damage: charge the card the guest saved at check-in (on our account), paid out to the host's account like a booking.
+        // Damage: charge the card the guest saved at check-in, on the host's own Stripe account.
         async chargeDamage({ setupIntent, account, amount, description, meta, idem }) {
-          const si = await api("GET", "/setup_intents/" + setupIntent);
+          const si = await api("GET", "/setup_intents/" + setupIntent, null, on(account));
           const pm = si.payment_method && (si.payment_method.id || si.payment_method), customer = si.customer && (si.customer.id || si.customer);
           if (!pm || !customer) throw new Error("The guest\u2019s card was not saved, so it cannot be charged.");
-          const p = pence(amount), fee = this.appFee ? this.appFee(p) : cfg.stripe.feePct ? Math.round(p * cfg.stripe.feePct / 100) : void 0;
+          const p = pence(amount), fee = appFee(p);
           return api("POST", "/payment_intents", {
             amount: p,
             currency: "gbp",
@@ -17126,11 +17126,9 @@ var require_stripe = __commonJS({
             off_session: true,
             confirm: true,
             description,
-            on_behalf_of: account,
-            transfer_data: { destination: account },
             application_fee_amount: fee,
             metadata: meta
-          }, { idem });
+          }, Object.assign(on(account), { idem }));
         },
         async portal(customer, returnUrl) {
           const s = await api("POST", "/billing_portal/sessions", { customer, return_url: returnUrl });
@@ -21457,7 +21455,7 @@ var require_stripe_auto = __commonJS({
       // instead of the £15 add-on, not on top
     ];
     var PLATFORM_EVENTS = ["checkout.session.completed", "checkout.session.expired", "customer.subscription.updated", "customer.subscription.deleted", "invoice.payment_failed", "invoice.paid", "charge.refunded", "charge.dispute.closed"];
-    var CONNECT_EVENTS = ["account.updated"];
+    var CONNECT_EVENTS = ["account.updated", "checkout.session.completed", "checkout.session.expired", "payout.created", "payout.updated", "payout.paid", "payout.failed", "payout.canceled"];
     async function setup(stripe, baseUrl, { recreate } = {}) {
       async function endpoint(url2, events, connect) {
         const description = connect ? "Bookingbooster Connect events" : "Bookingbooster platform events";
@@ -21608,6 +21606,15 @@ var require_stripe_auto = __commonJS({
               log("stripe events", e.message);
             }
           }
+          if (s.cevents !== CONNECT_EVENTS.join(",") && s.endpoints && s.endpoints[1]) {
+            try {
+              await stripe.api("POST", "/webhook_endpoints/" + s.endpoints[1], { enabled_events: CONNECT_EVENTS });
+              s.cevents = CONNECT_EVENTS.join(",");
+              await set.run(KEY, JSON.stringify(s));
+            } catch (e) {
+              log("stripe connect events", e.message);
+            }
+          }
           apply(s);
           return s;
         }
@@ -21616,7 +21623,7 @@ var require_stripe_auto = __commonJS({
         if (envDone) return null;
         try {
           const r = await setup(stripe, cfg.baseUrl, { recreate: true });
-          const saved = { fp: fp(), mode: mode(), at: t, amounts: AMOUNTS, events: PLATFORM_EVENTS.join(","), prices: r.prices, webhookSecret: r.webhookSecret, connectWebhookSecret: r.connectWebhookSecret, endpoints: r.endpoints };
+          const saved = { fp: fp(), mode: mode(), at: t, amounts: AMOUNTS, events: PLATFORM_EVENTS.join(","), cevents: CONNECT_EVENTS.join(","), prices: r.prices, webhookSecret: r.webhookSecret, connectWebhookSecret: r.connectWebhookSecret, endpoints: r.endpoints };
           await set.run(KEY, JSON.stringify(saved));
           apply(saved);
           log("stripe", "Prices and webhooks set up in " + mode() + " mode" + (cfg.stripe.keyName ? ", key from " + cfg.stripe.keyName : ""));
@@ -23639,7 +23646,8 @@ var require_effects = __commonJS({
         const p = await payQ.get(w.id, d.bookingId);
         if (!p || !stripe.enabled || !p.provider_ref) return;
         try {
-          await stripe.refund(p.provider_ref);
+          const row = await ws.row(w.id);
+          await stripe.refund(p.provider_ref, null, row && row.stripe_account);
           await ws.withWs(w.id, (BB) => {
             BB.log("payment", "Stripe", "Refund for " + d.bookingId + " sent to the guest\u2019s card.", d.bookingId);
             BB.store.commit({});
@@ -23685,7 +23693,7 @@ var require_effects = __commonJS({
           return done("failed", { error: why }, "Could not charge " + money(it.amount) + " for damage to " + first(g.name) + "\u2019s card. " + why, true);
         }
         await damageIns.run(pi.id, w.id, b.id, "damage", Math.round(it.amount * 100), "paid", pi.id, Date.now(), Date.now());
-        await done("paid", { intent: pi.id }, "Charged " + money(it.amount) + " to " + first(g.name) + "\u2019s saved card for damage: " + it.reason + ". It pays out to your bank like a booking.");
+        await done("paid", { intent: pi.id }, "Charged " + money(it.amount) + " to " + first(g.name) + "\u2019s saved card for damage: " + it.reason + ". It goes into your own Stripe account like a booking.");
         if (g.email && !/@example\.(com|org)$/.test(g.email)) {
           const v = vars(w, b, p, g), text = "Hi " + first(g.name) + ", " + v.host_name + " has charged " + money(it.amount) + " to the card you saved at check-in for your stay at " + p.name + " (" + b.id + "), for: " + it.reason + ". If you have any questions, reply to this email.";
           await msg.sendEmail({ workspaceId: w.id, to: g.email, subject: "A charge for damage at " + p.name, text, html: simple(p, v, text), from: fromFor(w), replyTo: s.account.email, meta: { bookingId: b.id, template: "damage-charge" } });
@@ -29379,6 +29387,18 @@ var require_server = __commonJS({
           const pounds = (o.amount_total || 0) / 100;
           if (await credits.topup(w.id, pounds, o.id)) log("credits", w.id, "topped up \xA3" + pounds);
         }
+        if (/^payout\.(created|updated|paid|failed|canceled)$/.test(ev.type) && ev.account && o.id) {
+          const r = await db.prepare("SELECT id FROM workspaces WHERE stripe_account = ?").get(ev.account);
+          if (r) await ws.withWs(r.id, (BB) => {
+            const i = BB.q.integration("stripe");
+            if (!i) return;
+            const list = (i.payouts || []).filter((x) => x.id !== o.id);
+            list.unshift({ id: o.id, amount: (o.amount || 0) / 100, arrival: o.arrival_date ? new Date(o.arrival_date * 1e3).toISOString().slice(0, 10) : null, status: o.status, at: ev.created || 0 });
+            i.payouts = list.sort((a, b) => String(b.arrival || "").localeCompare(String(a.arrival || "")) || b.at - a.at).slice(0, 12);
+            if (o.status === "failed") BB.notify("Stripe payout failed", "A payout of " + BB.money((o.amount || 0) / 100) + " to your bank failed. Check your bank details in your Stripe Dashboard.", "stripe");
+            BB.store.commit({});
+          });
+        }
         if (ev.type === "account.updated" && o.id) {
           const r = await db.prepare("SELECT id FROM workspaces WHERE stripe_account = ?").get(o.id);
           if (r) await markStripe(r.id, !!o.charges_enabled);
@@ -29825,7 +29845,7 @@ Disallow: /
               return json(res, { ok: true, state: pub.tripState(w.state, bid), version: await ws.version(w.id) });
             }
             const g = w.state.guests.find((x) => x.id === b.guestId);
-            const s = await stripe.checkoutDeposit({ email: g && g.email, successUrl: urls.trip(w, b, "checkin") + "&deposit=1", cancelUrl: urls.trip(w, b, "checkin"), meta: { workspace: w.id, booking: b.id, kind: "deposit" } });
+            const s = await stripe.checkoutDeposit({ account: w.row.stripe_account, email: g && g.email, successUrl: urls.trip(w, b, "checkin") + "&deposit=1", cancelUrl: urls.trip(w, b, "checkin"), meta: { workspace: w.id, booking: b.id, kind: "deposit" } });
             return json(res, { ok: true, checkoutUrl: s.url });
           }
         }

@@ -12,7 +12,7 @@ const calls = [], sessions = {};
 let mock, t, WS, n = 0;
 test.before(async () => {
   mock = http.createServer((q, s) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => {
-    const body = new URLSearchParams(raw); calls.push({ method: q.method, path: q.url, body });
+    const body = new URLSearchParams(raw); calls.push({ method: q.method, path: q.url, body, account: q.headers['stripe-account'] });
     let out = { id: 'x' };
     if (q.url === '/v1/checkout/sessions') { const id = 'cs_e2e_' + (++n); const md = {}; for (const [k, v] of body) { const m = /^metadata\[(\w+)\]$/.exec(k); if (m) md[m[1]] = v; }
       sessions[id] = { id, status: 'open', mode: body.get('mode'), metadata: md }; out = { id, url: 'https://checkout.stripe.test/' + id }; }
@@ -109,7 +109,7 @@ test('guest card booking: Connect, checkout to the host account, paid by webhook
   const r = await fetch(t.base + '/api/public/' + slug + '/book', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ input: { propertyId: p.id, checkIn: t.dateIn(40), checkOut: t.dateIn(43), adults: 2, name: 'Pat Guest', email: 'pat@example.co.uk' } }) });
   const j = await r.json(); assert.equal(r.status, 200, JSON.stringify(j)); bookingId = j.bookingId; bookSession = j.checkoutUrl.split('/').pop();
   const c = calls.filter(x => x.path === '/v1/checkout/sessions').pop();
-  assert.equal(c.body.get('payment_intent_data[transfer_data][destination]'), 'acct_e2e');
+  assert.equal(c.account, 'acct_e2e', 'checkout on the host\'s own Stripe account'); assert.equal(c.body.get('payment_intent_data[transfer_data][destination]'), null);
   const ev = { type: 'checkout.session.completed', data: { object: { id: bookSession, payment_intent: 'pi_e2e', amount_total: 42000, payment_status: 'paid', metadata: sessions[bookSession].metadata } } };
   await hook(ev); await hook(ev); // Stripe can send it twice
   const s = (await t.call('/api/state')).body.state; const b = s.bookings.find(x => x.id === bookingId);

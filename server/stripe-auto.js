@@ -13,7 +13,8 @@ const PLANS = [
   ['ALL_CHANNELS', 'Bookingbooster All channels (calendar and price sync to every booking site)', 29], // instead of the £15 add-on, not on top
 ];
 const PLATFORM_EVENTS = ['checkout.session.completed', 'checkout.session.expired', 'customer.subscription.updated', 'customer.subscription.deleted', 'invoice.payment_failed', 'invoice.paid', 'charge.refunded', 'charge.dispute.closed'];
-const CONNECT_EVENTS = ['account.updated'];
+// Guest payments are direct charges on each host's own Stripe account, so their Checkout and payout events arrive here.
+const CONNECT_EVENTS = ['account.updated', 'checkout.session.completed', 'checkout.session.expired', 'payout.created', 'payout.updated', 'payout.paid', 'payout.failed', 'payout.canceled'];
 
 // Creates (or finds) everything. Returns { prices: { STRIPE_PRICE_...: id }, webhookSecret, connectWebhookSecret, endpoints }.
 // recreate: an endpoint that already exists has a signing secret Stripe will not show again, so with recreate it is replaced.
@@ -134,6 +135,10 @@ function auto({ cfg, stripe, db, log }) {
       if (s.events !== PLATFORM_EVENTS.join(',') && s.endpoints && s.endpoints[0]) {
         try { await stripe.api('POST', '/webhook_endpoints/' + s.endpoints[0], { enabled_events: PLATFORM_EVENTS }); s.events = PLATFORM_EVENTS.join(','); await set.run(KEY, JSON.stringify(s)); } catch (e) { log('stripe events', e.message); }
       }
+      // Same for the Connect endpoint: guest payments moved onto hosts' own accounts, so it needs their Checkout and payout events.
+      if (s.cevents !== CONNECT_EVENTS.join(',') && s.endpoints && s.endpoints[1]) {
+        try { await stripe.api('POST', '/webhook_endpoints/' + s.endpoints[1], { enabled_events: CONNECT_EVENTS }); s.cevents = CONNECT_EVENTS.join(','); await set.run(KEY, JSON.stringify(s)); } catch (e) { log('stripe connect events', e.message); }
+      }
       apply(s); return s;
     }
     if (s && s.fp === fp() && s.error && t - (s.at || 0) < 30 * 60e3) return s;
@@ -141,7 +146,7 @@ function auto({ cfg, stripe, db, log }) {
     if (envDone) return null; // set by hand in the environment: nothing to do
     try {
       const r = await setup(stripe, cfg.baseUrl, { recreate: true });
-      const saved = { fp: fp(), mode: mode(), at: t, amounts: AMOUNTS, events: PLATFORM_EVENTS.join(','), prices: r.prices, webhookSecret: r.webhookSecret, connectWebhookSecret: r.connectWebhookSecret, endpoints: r.endpoints };
+      const saved = { fp: fp(), mode: mode(), at: t, amounts: AMOUNTS, events: PLATFORM_EVENTS.join(','), cevents: CONNECT_EVENTS.join(','), prices: r.prices, webhookSecret: r.webhookSecret, connectWebhookSecret: r.connectWebhookSecret, endpoints: r.endpoints };
       await set.run(KEY, JSON.stringify(saved)); apply(saved); log('stripe', 'Prices and webhooks set up in ' + mode() + ' mode' + (cfg.stripe.keyName ? ', key from ' + cfg.stripe.keyName : ''));
       return saved;
     } catch (e) {

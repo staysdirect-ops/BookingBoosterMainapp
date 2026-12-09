@@ -12,7 +12,7 @@ let mock, t, WS;
 test.before(async () => {
   mock = http.createServer((q, s) => {
     let raw = ''; q.on('data', c => raw += c); q.on('end', () => {
-      seen.push({ method: q.method, path: q.url, body: new URLSearchParams(raw) });
+      seen.push({ method: q.method, path: q.url, body: new URLSearchParams(raw), account: q.headers['stripe-account'] });
       const out = q.url === '/v1/accounts' ? { id: 'acct_test1' }
         : q.url === '/v1/account_links' ? { url: 'https://connect.stripe.test/onboard' }
         : q.url.startsWith('/v1/accounts/acct_test1') ? { id: 'acct_test1', charges_enabled: true, payouts_enabled: true, details_submitted: true, external_accounts: { data: [{ bank_name: 'Test Bank', last4: '6789' }] } }
@@ -38,6 +38,11 @@ function hook(event) {
 
 test('host connects Stripe through Connect onboarding', async () => {
   const go = await t.call('/app/stripe/connect'); assert.equal(go.status, 302); assert.match(go.headers.get('location'), /connect\.stripe\.test/);
+  // The host gets their own full Stripe account: their own Dashboard, Stripe's fees billed to them, losses with Stripe.
+  const acct = seen.find(x => x.path === '/v1/accounts');
+  assert.equal(acct.body.get('type'), null, 'not an Express account');
+  assert.equal(acct.body.get('controller[stripe_dashboard][type]'), 'full'); assert.equal(acct.body.get('controller[fees][payer]'), 'account');
+  assert.equal(acct.body.get('controller[losses][payments]'), 'stripe'); assert.equal(acct.body.get('controller[requirement_collection]'), 'stripe');
   const back = await t.call('/app/stripe/return'); assert.equal(back.status, 302);
   const s = (await t.call('/api/state')).body.state; assert.equal(s.integrations.find(i => i.id === 'stripe').connected, true);
 });
@@ -51,11 +56,12 @@ test('a guest booking goes to Stripe Checkout and holds the dates', async () => 
   bookingId = j.bookingId;
   const call = seen.filter(x => x.path === '/v1/checkout/sessions').pop();
   session = 'cs_test_' + (seen.indexOf(call) + 1); WS = call.body.get('metadata[workspace]');
-  assert.equal(call.body.get('payment_intent_data[transfer_data][destination]'), 'acct_test1', 'money goes to the host');
+  // A direct charge on the host's own Stripe account: nothing passes through ours, and we take nothing from it.
+  assert.equal(call.account, 'acct_test1', 'the checkout is made on the host\'s own Stripe account');
+  assert.equal(call.body.get('payment_intent_data[transfer_data][destination]'), null, 'no transfer from our account');
+  assert.equal(call.body.get('payment_intent_data[on_behalf_of]'), null);
+  assert.equal(call.body.get('payment_intent_data[application_fee_amount]'), null, 'no fee to Bookingbooster');
   assert.equal(call.body.get('line_items[0][price_data][currency]'), 'gbp');
-  // Stripe takes its card fee from us on destination charges: the host pays it at cost (1.5% + 20p), never more.
-  const amt = +call.body.get('line_items[0][price_data][unit_amount]');
-  assert.equal(+call.body.get('payment_intent_data[application_fee_amount]'), Math.round(amt * 0.015) + 20);
   const b = (await t.call('/api/state')).body.state.bookings.find(x => x.id === bookingId);
   assert.equal(b.status, 'pending'); assert.equal(b.paid, false);
 });
@@ -76,5 +82,18 @@ test('cancelling a paid booking refunds the card', async () => {
   const r = await t.act('cancelBooking', bookingId); assert.equal(r.status, 200);
   const refund = await t.until(async () => seen.find(x => x.path === '/v1/refunds'));
   assert.ok(refund, 'refund requested from Stripe'); assert.equal(refund.body.get('payment_intent'), 'pi_123');
-  assert.equal(refund.body.get('reverse_transfer'), 'true'); assert.equal(refund.body.get('refund_application_fee'), 'false', 'Stripe keeps its card fee on a refund, so the pass-through stays');
+  assert.equal(refund.account, 'acct_test1', 'refunded from the host\'s own Stripe account'); assert.equal(refund.body.get('reverse_transfer'), null);
+});
+
+test('payouts from the host\'s own Stripe account show as Stripe reports them, never a guess', async () => {
+  const arrival = Math.floor(Date.UTC(2030, 0, 15) / 1000);
+  await hook({ type: 'payout.created', account: 'acct_test1', created: 1, data: { object: { id: 'po_1', amount: 42000, arrival_date: arrival, status: 'in_transit' } } });
+  let i = (await t.call('/api/state')).body.state.integrations.find(x => x.id === 'stripe');
+  assert.deepEqual(i.payouts.map(x => [x.id, x.amount, x.arrival, x.status]), [['po_1', 420, '2030-01-15', 'in_transit']]);
+  await hook({ type: 'payout.paid', account: 'acct_test1', created: 2, data: { object: { id: 'po_1', amount: 42000, arrival_date: arrival, status: 'paid' } } });
+  i = (await t.call('/api/state')).body.state.integrations.find(x => x.id === 'stripe');
+  assert.equal(i.payouts.length, 1); assert.equal(i.payouts[0].status, 'paid');
+  await hook({ type: 'payout.paid', account: 'acct_someone_else', data: { object: { id: 'po_x', amount: 100, status: 'paid' } } });
+  i = (await t.call('/api/state')).body.state.integrations.find(x => x.id === 'stripe');
+  assert.equal(i.payouts.length, 1, 'another account\'s payout is ignored');
 });
