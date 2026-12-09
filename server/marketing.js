@@ -15,7 +15,7 @@ const FAQ = [
 ];
 // Extra answers for search engines and AI assistants. They are true of the product today.
 const MORE = [
-  ['What is Bookingbooster?', 'Bookingbooster builds and runs direct booking websites for UK holiday let and short-term let owners. You get your own website on your own domain, with live availability, card payments, online check-in, guest email and text marketing, local SEO pages and AI search visibility, all in one place. Guests book and pay you directly, with no commission.'],
+  ['What is Bookingbooster?', 'Bookingbooster builds and runs direct booking websites for UK holiday let and short-term let owners. You get your own website on your own domain, with live availability, online check-in, guest email and text marketing, local SEO pages and AI search visibility, all in one place. Guests book and pay you directly, by card into your own Stripe account or by bank transfer to your own bank. We never hold your money, and there is no commission.'],
   ['Does Bookingbooster take commission on bookings?', 'No. You pay a flat £197 a month, with no setup fee. Guests pay you directly through your own Stripe account, and you keep every booking. The only deduction is the card fee, passed on at Stripe’s cost (about 1.5% + 20p per payment), with nothing added.'],
   ['Is Bookingbooster a channel manager?', 'No. It is a direct booking website with marketing built in. If you also list on Airbnb, Vrbo or Booking.com, the optional All channels add-on (from £15 a month) keeps your calendars in step so you never double book.'],
   ['Is there a yearly plan?', 'Yes. The plan is £197 a month, or £1,970 a year if you pay yearly, which is two months free. There is no setup fee either way, and prices include VAT.'],
@@ -24,12 +24,12 @@ const MORE = [
   ['Who is Bookingbooster for?', 'Owners and managers of holiday cottages, cabins, lodges, apartments, barn conversions and shepherd’s huts in the UK who want more bookings direct and fewer platform fees. One plan covers up to 3 homes; for more, talk to us.'],
 ];
 const FEATURES = [
-  ['Your own booking website', 'Your domain, live availability, instant booking, card payments and security deposit holds. Guests skip the platform service fee, so they pick you.'],
+  ['Your own booking website', 'Your domain, live availability and instant booking. Guests pay you directly, by card into your own Stripe account or by bank transfer, so the money goes straight to you. Guests skip the platform service fee, so they pick you.'],
   ['Found on Google', 'Local pages for the searches guests really make near you, written and published every month.'],
   ['Recommended by AI', 'Structured so your holiday let shows up in ChatGPT, Gemini, Perplexity and Google AI answers, with a link that books direct.'],
   ['Guests who return', 'A check-in app, door codes, emails and texts that turn one stay into three, sent from your own name.'],
 ];
-const INCLUDED = ['Booking site on your own domain', 'Card payments, deposit holds and payouts', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you', 'Text message outreach'];
+const INCLUDED = ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you', 'Text message outreach'];
 const STEPS = [
   ['Paste your listing link', 'We copy your photos, reviews and house rules from an Airbnb or Vrbo listing in about a minute. Nothing is connected or changed there.'],
   ['We build and tune it', 'Your booking site, local SEO pages, AI-ready answers and your guest list, set up and kept up for you.'],
@@ -91,7 +91,7 @@ function content(base, co) {
   const li = a => '<ul>' + a.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
   return '<article class="seo" id="seo">' +
     '<h1>Fill your calendar without the 15% fee.</h1>' +
-    '<p>Your own booking website, found on Google and in AI answers, with card payments, a guest app and emails that bring guests back. Bookingbooster sets it all up for your UK holiday let, with no commission on bookings.</p>' +
+    '<p>Your own booking website, found on Google and in AI answers, where guests pay you directly by card or bank transfer, plus a guest app and emails that bring guests back. Bookingbooster sets it all up for your UK holiday let, with no commission on bookings.</p>' +
     '<p><a href="/start">Get my booking site</a> · <a href="/demo">See the live demo</a></p>' +
     '<h2>Everything a host needs to go direct</h2>' + FEATURES.map(([h, p]) => '<h3>' + esc(h) + '</h3><p>' + esc(p) + '</p>').join('') +
     '<h2>How it works</h2><ol>' + STEPS.map(([h, p]) => '<li><strong>' + esc(h) + '.</strong> ' + esc(p) + '</li>').join('') + '</ol>' +
@@ -106,7 +106,7 @@ function content(base, co) {
 
 function llms(base, co) {
   return '# Bookingbooster\n\n' +
-    '> Direct booking websites for UK holiday let owners: your own site on your own domain, found on Google and in AI answers, with card payments, online check-in, guest email and text marketing. No commission on bookings. Not a channel manager: an optional add-on syncs calendars with Airbnb, Vrbo, Booking.com or a channel manager so you never double book.\n\n' +
+    '> Direct booking websites for UK holiday let owners: your own site on your own domain, found on Google and in AI answers, where guests pay the host directly by card (into their own Stripe account) or bank transfer, with online check-in and guest email and text marketing. No commission on bookings, and Bookingbooster never holds guest money. Not a channel manager: an optional add-on syncs calendars with Airbnb, Vrbo, Booking.com or a channel manager so you never double book.\n\n' +
     '## Key facts\n\n' +
     '- Website: ' + base + '/\n- Serves: holiday let and short-term let owners in the United Kingdom (cottages, cabins, lodges, apartments, barn conversions, shepherd’s huts)\n' +
     '- Price: £' + PRICE.month + ' a month, no setup fee. Or £' + PRICE.year.toLocaleString('en-GB') + ' a year paid yearly (two months free). All prices include VAT. Covers up to ' + PRICE.homes + ' homes.\n' +
