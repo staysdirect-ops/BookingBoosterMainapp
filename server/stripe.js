@@ -1,5 +1,7 @@
-// Stripe over its REST API (no SDK). Hosts connect their own Stripe account (Connect Express), guests pay the
-// host directly through Stripe Checkout, and hosts pay for their Bookingbooster plan with a subscription.
+// Stripe over its REST API (no SDK). Each host has their own full Stripe account (their own Dashboard, their own
+// payouts, Stripe's fees and any disputes on their account). Guest payments are direct charges made on the host's
+// account with the Stripe-Account header, so guest money never touches Bookingbooster's Stripe balance. Hosts pay
+// for their Bookingbooster plan with a subscription on our account.
 'use strict';
 const crypto = require('crypto');
 
@@ -32,17 +34,21 @@ module.exports = function (cfg) {
   }
   const pence = n => Math.round(Number(n) * 100);
 
-  // What the platform keeps from a guest payment: any commission (STRIPE_APPLICATION_FEE_PCT, normally 0) plus
-  // Stripe's card fee passed through at cost, which Stripe takes from the platform on destination charges.
+  // What the platform keeps from a guest payment: only a commission if STRIPE_APPLICATION_FEE_PCT is set (normally 0,
+  // so nothing). Stripe's own card fee is charged to the host's Stripe account by Stripe, so we never add or pass it on.
   function appFee(amountPence) {
     const S = cfg.stripe, commission = S.feePct ? Math.round(amountPence * S.feePct / 100) : 0;
-    const card = S.passFees ? Math.round(amountPence * S.cardFeePct / 100) + S.cardFeePence : 0;
-    const fee = Math.min(amountPence, commission + card); return fee > 0 ? fee : undefined;
+    const fee = Math.min(amountPence, commission); return fee > 0 ? fee : undefined;
   }
+  const on = account => { if (!account) throw new Error('This host has not connected their Stripe account.'); return { account }; };
   return {
     get enabled() { return !!keyOf(); }, api,
     async connect({ email, business, accountId, returnUrl, refreshUrl }) {
-      const acct = accountId || (await api('POST', '/accounts', { type: 'express', country: 'GB', email, business_profile: { name: business, mcc: '7011', product_description: 'Holiday let bookings' }, capabilities: { card_payments: { requested: true }, transfers: { requested: true } } })).id;
+      // A full Stripe account the host owns: their own Dashboard login, Stripe bills its fees to them and Stripe (not us)
+      // covers payment losses. The same as a Standard account, set with controller properties.
+      const acct = accountId || (await api('POST', '/accounts', { country: 'GB', email, business_profile: { name: business, mcc: '7011', product_description: 'Holiday let bookings' },
+        controller: { stripe_dashboard: { type: 'full' }, fees: { payer: 'account' }, losses: { payments: 'stripe' }, requirement_collection: 'stripe' },
+        capabilities: { card_payments: { requested: true } } })).id;
       const link = await api('POST', '/account_links', { account: acct, refresh_url: refreshUrl, return_url: returnUrl, type: 'account_onboarding' });
       return { account: acct, url: link.url };
     },
@@ -52,23 +58,25 @@ module.exports = function (cfg) {
       const s = await api('POST', '/checkout/sessions', {
         mode: 'payment', customer_email: email, success_url: successUrl, cancel_url: cancelUrl, expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
         line_items: [{ quantity: 1, price_data: { currency: 'gbp', unit_amount: pence(booking.total), product_data: { name: property.name + ', ' + booking.checkIn + ' to ' + booking.checkOut, description: 'Direct booking ' + booking.id } } }],
-        payment_intent_data: { on_behalf_of: account, transfer_data: { destination: account }, application_fee_amount: fee, metadata: meta, description: property.name + ' booking ' + booking.id },
+        payment_intent_data: { application_fee_amount: fee, metadata: meta, description: property.name + ' booking ' + booking.id },
         metadata: meta,
-      }, { idem: 'bk-' + meta.workspace + '-' + booking.id });
+      }, Object.assign(on(account), { idem: 'bk-' + meta.workspace + '-' + booking.id }));
       return { id: s.id, url: s.url };
     },
     async checkoutCharge({ account, name, amount, email, successUrl, cancelUrl, meta }) {
       const s = await api('POST', '/checkout/sessions', { mode: 'payment', customer_email: email, success_url: successUrl, cancel_url: cancelUrl,
         line_items: [{ quantity: 1, price_data: { currency: 'gbp', unit_amount: pence(amount), product_data: { name } } }],
-        payment_intent_data: { on_behalf_of: account, transfer_data: { destination: account }, application_fee_amount: appFee(pence(amount)), metadata: meta }, metadata: meta });
+        payment_intent_data: { application_fee_amount: appFee(pence(amount)), metadata: meta }, metadata: meta }, on(account));
       return { id: s.id, url: s.url };
     },
-    // Damage deposit: the card is saved (not charged) so the host can charge up to the deposit if something is broken.
-    async checkoutDeposit({ email, successUrl, cancelUrl, meta }) {
-      const s = await api('POST', '/checkout/sessions', { mode: 'setup', currency: 'gbp', customer_creation: 'always', customer_email: email, success_url: successUrl, cancel_url: cancelUrl, setup_intent_data: { metadata: meta, description: 'Damage deposit card on file' }, metadata: meta });
+    // Damage deposit: the card is saved (not charged) on the host's own Stripe account, so the host can charge up to the
+    // deposit there if something is broken. Nothing is kept on Bookingbooster's account.
+    async checkoutDeposit({ account, email, successUrl, cancelUrl, meta }) {
+      const s = await api('POST', '/checkout/sessions', { mode: 'setup', currency: 'gbp', customer_creation: 'always', customer_email: email, success_url: successUrl, cancel_url: cancelUrl, setup_intent_data: { metadata: meta, description: 'Damage deposit card on file' }, metadata: meta }, on(account));
       return { id: s.id, url: s.url };
     },
-    async refund(paymentIntent, amount) { return api('POST', '/refunds', { payment_intent: paymentIntent, amount: amount ? pence(amount) : undefined, reverse_transfer: true, refund_application_fee: !cfg.stripe.passFees }); }, // Stripe keeps its card fee on a refund, so the pass-through stays too
+    // A refund comes out of the host's own Stripe balance, like any refund they make in their Dashboard.
+    async refund(paymentIntent, amount, account) { return api('POST', '/refunds', { payment_intent: paymentIntent, amount: amount ? pence(amount) : undefined, refund_application_fee: cfg.stripe.feePct ? true : undefined }, on(account)); },
     appFee,
     // The add-on price this account should pay: All channels (£29) replaces the calendar sync add-on (£15), never both.
     addonPrice({ addon, tier, annual }) { const P = cfg.stripe.prices; if (!addon) return null; return tier === 'all' ? (annual ? P.allChannelsAnnual : P.allChannels) : (annual ? P.addonAnnual : P.addon); },
@@ -107,14 +115,14 @@ module.exports = function (cfg) {
       const list = await api('GET', '/subscriptions', { customer, status: 'all', limit: 100 });
       for (const sub of list.data || []) if (!['canceled', 'incomplete_expired'].includes(sub.status)) await api('DELETE', '/subscriptions/' + sub.id);
     },
-    // Damage: charge the card the guest saved at check-in (on our account), paid out to the host's account like a booking.
+    // Damage: charge the card the guest saved at check-in, on the host's own Stripe account.
     async chargeDamage({ setupIntent, account, amount, description, meta, idem }) {
-      const si = await api('GET', '/setup_intents/' + setupIntent);
+      const si = await api('GET', '/setup_intents/' + setupIntent, null, on(account));
       const pm = si.payment_method && (si.payment_method.id || si.payment_method), customer = si.customer && (si.customer.id || si.customer);
       if (!pm || !customer) throw new Error('The guest’s card was not saved, so it cannot be charged.');
-      const p = pence(amount), fee = this.appFee ? this.appFee(p) : (cfg.stripe.feePct ? Math.round(p * cfg.stripe.feePct / 100) : undefined);
+      const p = pence(amount), fee = appFee(p);
       return api('POST', '/payment_intents', { amount: p, currency: 'gbp', customer, payment_method: pm, off_session: true, confirm: true, description,
-        on_behalf_of: account, transfer_data: { destination: account }, application_fee_amount: fee, metadata: meta }, { idem });
+        application_fee_amount: fee, metadata: meta }, Object.assign(on(account), { idem }));
     },
     async portal(customer, returnUrl) { const s = await api('POST', '/billing_portal/sessions', { customer, return_url: returnUrl }); return s.url; },
     verify(payload, header) {

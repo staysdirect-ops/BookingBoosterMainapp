@@ -11,7 +11,7 @@
   /* ---------- static content ---------- */
   const PLANS = [
     // One plan: a monthly price including VAT. No setup fee.
-    { id: 'growth', name: 'Growth', price: 197, setup: 0, tag: 'Done for you', hot: true, blurb: 'We set it up and keep growing it.', feats: ['Booking site on your own domain', 'Card payments, deposit holds and payouts', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you', 'Text message outreach'], cta: 'Start with Growth' },
+    { id: 'growth', name: 'Growth', price: 197, setup: 0, tag: 'Done for you', hot: true, blurb: 'We set it up and keep growing it.', feats: ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you', 'Text message outreach'], cta: 'Start with Growth' },
   ];
   const ADDON = { name: 'All channels add-on', price: 15, all: 29 };
   // What the add-on adds a month: £15 for dates on every site, £29 with prices and minimum stays too (instead, not on top).
@@ -442,7 +442,7 @@
   const IMPORTS = [['image', 'Photos', '38 photos, sorted by room'], ['star', 'Reviews', '212 reviews, 4.9 average'], ['list', 'House rules', 'Quiet hours, pets, max guests'], ['tag', 'Prices', 'Nightly rates, cleaning fee, minimum stay'], ['home', 'Amenities', '16 amenities and the home description']];
   const LAUNCH = ['Publishing your site', 'Writing 6 local SEO pages', 'Adding AI-ready answers', 'Setting up guest check-in', 'Starting your guest list'];
   const CONNECT = [
-    ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay, and hold deposits. Payouts go to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
+    ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay into your own Stripe account, and save deposit cards there. Stripe pays out to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
     ['lock', 'lock', 'Smart lock', 'Recommended', 'Nuki smart locks. A unique door code for every stay, sent when check-in is done. Add it from your console any time.', ['Create and remove door codes', 'Read lock battery and status']],
   ];
 

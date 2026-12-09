@@ -371,6 +371,17 @@ async function stripeWebhook(req, res) {
     if (ev.type === 'checkout.session.completed' && m.kind === 'dm-sale') await dmSale(o);
     if (ev.type === 'checkout.session.expired' && w && m.kind === 'booking') { await payUpd.run('expired', null, Date.now(), o.id); await ws.act(w.id, 'expirePending', [m.booking]); }
     if (ev.type === 'checkout.session.completed' && w && m.kind === 'credit' && o.payment_status === 'paid') { const pounds = (o.amount_total || 0) / 100; if (await credits.topup(w.id, pounds, o.id)) log('credits', w.id, 'topped up £' + pounds); }
+    // Payouts from a host's own Stripe account to their bank (Connect events carry the host's account id). Kept on the
+    // Stripe connection so the Payments page shows real payouts, never a guess.
+    if (/^payout\.(created|updated|paid|failed|canceled)$/.test(ev.type) && ev.account && o.id) {
+      const r = await db.prepare('SELECT id FROM workspaces WHERE stripe_account = ?').get(ev.account);
+      if (r) await ws.withWs(r.id, BB => { const i = BB.q.integration('stripe'); if (!i) return;
+        const list = (i.payouts || []).filter(x => x.id !== o.id);
+        list.unshift({ id: o.id, amount: (o.amount || 0) / 100, arrival: o.arrival_date ? new Date(o.arrival_date * 1000).toISOString().slice(0, 10) : null, status: o.status, at: ev.created || 0 });
+        i.payouts = list.sort((a, b) => String(b.arrival || '').localeCompare(String(a.arrival || '')) || b.at - a.at).slice(0, 12);
+        if (o.status === 'failed') BB.notify('Stripe payout failed', 'A payout of ' + BB.money((o.amount || 0) / 100) + ' to your bank failed. Check your bank details in your Stripe Dashboard.', 'stripe');
+        BB.store.commit({}); });
+    }
     if (ev.type === 'account.updated' && o.id) { const r = await db.prepare('SELECT id FROM workspaces WHERE stripe_account = ?').get(o.id); if (r) await markStripe(r.id, !!o.charges_enabled); }
     if (ev.type === 'invoice.payment_failed' || ev.type === 'invoice.paid') {
       const r = o.customer && await db.prepare('SELECT id, billing_status FROM workspaces WHERE stripe_customer = ?').get(o.customer);
@@ -701,7 +712,7 @@ async function route(req, res) {
       if (t[2] === 'deposit' && m === 'POST') {
         if (!stripeReady(w)) { await ws.act(w.id, 'checkin', [bid, { deposit: true }]); return json(res, { ok: true, state: pub.tripState(w.state, bid), version: await ws.version(w.id) }); }
         const g = w.state.guests.find(x => x.id === b.guestId);
-        const s = await stripe.checkoutDeposit({ email: g && g.email, successUrl: urls.trip(w, b, 'checkin') + '&deposit=1', cancelUrl: urls.trip(w, b, 'checkin'), meta: { workspace: w.id, booking: b.id, kind: 'deposit' } });
+        const s = await stripe.checkoutDeposit({ account: w.row.stripe_account, email: g && g.email, successUrl: urls.trip(w, b, 'checkin') + '&deposit=1', cancelUrl: urls.trip(w, b, 'checkin'), meta: { workspace: w.id, booking: b.id, kind: 'deposit' } });
         return json(res, { ok: true, checkoutUrl: s.url });
       }
     }

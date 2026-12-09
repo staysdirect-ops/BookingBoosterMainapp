@@ -27,7 +27,7 @@ Never paste keys or passwords into a chat. They go straight into Fly secrets (st
 | Service | What to do | You get |
 | --- | --- | --- |
 | **Fly.io** | Sign up at fly.io and add a card. Expect about $5 to $10 a month to start | Hosting in London |
-| **Stripe** | Activate the account for Bookingbooster Ltd. Turn on **Connect** (Express accounts, platform in the UK). Copy the **live secret key** | `sk_live_…` |
+| **Stripe** | Activate the account for Bookingbooster Ltd. Turn on **Connect** (platform in the UK; hosts get their own full Stripe accounts and guest payments are direct charges on them). Copy the **live secret key** | `sk_live_…` |
 | **Resend** | Add the domains `booking-booster.co.uk` and `mail.booking-booster.co.uk`, add the DNS records it shows, and wait until both say Verified. Then create an API key | `re_…` |
 | **Twilio** (optional) | Buy a UK number or register an alphanumeric sender for texts to guests | Account SID, auth token, sender |
 | **AI checks** (optional) | Any of: OpenAI, Gemini, Perplexity or SerpApi keys. An Anthropic key turns on suggested replies in the inbox | API keys |
@@ -129,7 +129,7 @@ fly ssh console -C "node server/preflight.js"     # should end with: Ready for l
 ```
 
 - [ ] Sign up as a host at https://booking-booster.co.uk/start with your own email. Check that the welcome email arrives and is not in spam.
-- [ ] Connect Stripe from Connections and complete the Express onboarding for a test host.
+- [ ] Connect Stripe from Connections and complete the Stripe onboarding for a test host.
 - [ ] Book a real night on the test host's site with your own card. Then refund it from the console and check the refund reaches the card.
 - [ ] Add a card under Plan and billing, then cancel in the Stripe portal.
 - [ ] Fill in one of the marketing forms and check that the guide email arrives and the lead shows in `/admin`.
