@@ -12,22 +12,37 @@ function decode(html) {
   return String(html || '').replace(/&#64;|&#x40;|&commat;/gi, '@').replace(/&#46;|&#x2e;/gi, '.').replace(/%40/g, '@')
     .replace(/\s*[[(]\s*at\s*[\])]\s*/gi, '@').replace(/\s*[[(]\s*dot\s*[\])]\s*/gi, '.');
 }
-function emailsIn(html) {
-  const s = decode(html), out = new Set();
-  for (const m of s.matchAll(/[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24}/gi)) {
-    const e = m[0].toLowerCase().replace(/^[._%+-]+/, '').replace(/\.$/, '');
-    if (!JUNK.test(e) && e.length <= 120) out.add(e);
+const TLDS = new Set('uk com net org co info biz io me eu scot wales cymru london online site holiday holidays cottage travel group ltd plc ie de fr es it nl be ch at us ca au nz email live studio farm house rentals'.split(' '));
+const FREE = /@(gmail|googlemail|hotmail|outlook|live|yahoo|ymail|aol|btinternet|btopenworld|icloud|me|mac|sky|talktalk|virginmedia|ntlworld|tiscali|blueyonder|protonmail|zoho)\./i;
+// Visible text and mailto links only: scripts, styles and comments carry font and plugin credits, not the host's email.
+const visible = html => String(html || '').replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|noscript|svg)\b[\s\S]*?<\/\1>/gi, ' ');
+function clean(raw) {
+  let e = raw.toLowerCase().replace(/^[._%+-]+/, '').replace(/\.$/, '');
+  const parts = e.split('.'), last = parts[parts.length - 1];
+  if (!TLDS.has(last)) { // "...co.ukVisit": text glued on after the address
+    const t = [...TLDS].filter(x => last.startsWith(x)).sort((a, b) => b.length - a.length)[0];
+    if (!t) return null;
+    e = parts.slice(0, -1).concat(t).join('.');
   }
-  return [...out];
+  return JUNK.test(e) || e.length > 120 ? null : e;
 }
+// Every email on the page, mailto links first, each marked with where it came from.
+function scan(html) {
+  const s = decode(visible(html)), out = new Map();
+  for (const m of s.matchAll(/mailto:([^"'?\s>]+)/gi)) { const e = clean(decodeURIComponent(m[1]).trim()); if (e && /@/.test(e) && !out.has(e)) out.set(e, 'mailto'); }
+  for (const m of s.matchAll(/[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24}/gi)) { const e = clean(m[0]); if (e && !out.has(e)) out.set(e, 'text'); }
+  return out;
+}
+const emailsIn = html => [...scan(html).keys()];
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (_) { return ''; } };
 const base = h => h.split('.').slice(-3).join('.').replace(/^(co|org|me|ltd)\./, '');
 // The best address: one on the site's own domain first, then a sensible inbox name, then the first one.
-function pick(list, site) {
+function pick(list, site, from) {
   if (!list.length) return null;
   const h = hostOf(site), own = list.filter(e => { const d = e.split('@')[1]; return d === h || h.endsWith('.' + d) || d.endsWith('.' + h) || base(d) === base(h); });
-  const pool = own.length ? own : list;
-  return pool.find(e => GOOD.test(e)) || pool[0];
+  // someone else's domain (a web designer, a font, a booking agency) only counts when it is a mailto link on the page
+  const pool = own.length ? own : list.filter(e => FREE.test(e) || (from && from.get(e) === 'mailto'));
+  return pool.find(e => GOOD.test(e)) || pool[0] || null;
 }
 // Links on the page that look like a contact, about or booking page on the same site.
 function contactLinks(html, site) {
@@ -72,12 +87,13 @@ module.exports = function ({ db, log, fetch: fx, now }) {
     const rb = await get(origin + '/robots.txt', 4000);
     if (rb.status === 200 && robotsBlocks(rb.text)) return { state: 'robots' };
     const home = await get(site); if (!home.text) return { state: home.err || 'no page (' + home.status + ')' };
-    let found = emailsIn(home.text), pages = 1, from = home.url || site;
-    if (!pick(found, site)) for (const u of contactLinks(home.text, home.url || site)) {
+    const seen = scan(home.text); let pages = 1, from = home.url || site;
+    if (!pick([...seen.keys()], site, seen)) for (const u of contactLinks(home.text, home.url || site)) {
       const p = await get(u); pages++;
-      const e = emailsIn(p.text); if (e.length) { found = found.concat(e); from = u; break; }
+      const more = scan(p.text); for (const [e, k] of more) if (!seen.has(e)) seen.set(e, k);
+      if (pick([...seen.keys()], site, seen)) { from = u; break; }
     }
-    const email = pick(found, site);
+    const email = pick([...seen.keys()], site, seen);
     return email ? { state: 'found', email, from, pages } : { state: 'none', pages };
   }
   // Scans up to `limit` hosts that have a website, no email and no scan yet, `conc` at a time.
