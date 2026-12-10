@@ -27611,7 +27611,7 @@ var require_dialler = __commonJS({
           const hostCard = ui.card(
             r.name || d["Business / property name"] || "Host",
             ui.pill("info", pick.why),
-            '<p class="adm-help" style="margin:0">' + E([d["Accommodation type"], d.Town, d.County, d.Region].filter(Boolean).join(" \xB7 ")) + '</p><div class="dl-num">' + E(local(r.phone)) + '</div><div class="dl-meta">' + ui.pill(d.Priority === "A" ? "good" : d.Priority === "B" ? "info" : "muted", "Priority " + (d.Priority || "?")) + ui.pill(r.status === "Not contacted" ? "muted" : "info", r.status) + (listed ? ui.pill("bad", "On TPS/CTPS") : screened ? ui.pill("good", "TPS screened " + uk(d.tps.at).day) : off ? ui.pill("muted", "Not screened (screening off)") : ui.pill("bad", "Not TPS screened")) + (site ? '<a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : '<span class="adm-help">No website</span>') + (src ? '<a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : "") + "</div>" + (d["Pitch angle"] ? '<p style="margin:12px 0 0"><b>Pitch:</b> ' + E(d["Pitch angle"]) + "</p>" : "") + (/sole trader/i.test(d["Entity type (PECR)"] || "") ? '<p class="adm-help" style="margin:4px 0 0">Sole trader: phone only, no cold email.</p>' : "") + (!screened && !listed && !off ? tpsForm : "") + '<div class="dl-call">' + callBtn + '<span class="dl-timer" id="dl-timer" aria-live="polite">' + (callId ? "\u2026" : "0m 00s") + "</span>" + (tw && callId ? '<span class="adm-help" id="dl-status">Ringing your phone\u2026</span>' : "") + '</div><p class="adm-help" style="margin:6px 0 0">' + mode + '</p><p style="margin:12px 0 0"><a href="/admin/sales/lead/' + r.id + '">Deal details</a>' + (d.Stage ? " \xB7 stage: " + E(d.Stage) : "") + (d.Problem ? " \xB7 " + E(String(d.Problem).slice(0, 120)) : "") + '</p><form method="post" action="/admin/dialler/skip" style="margin-top:12px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm ghost">Skip for today</button></form>'
+            '<p class="adm-help" style="margin:0">' + E([d["Accommodation type"], d.Town, d.County, d.Region].filter(Boolean).join(" \xB7 ")) + '</p><div class="dl-num">' + E(local(r.phone)) + '</div><div class="dl-meta">' + ui.pill(d.Priority === "A" ? "good" : d.Priority === "B" ? "info" : "muted", "Priority " + (d.Priority || "?")) + ui.pill(r.status === "Not contacted" ? "muted" : "info", r.status) + (listed ? ui.pill("bad", "On TPS/CTPS") : screened ? ui.pill("good", "TPS screened " + uk(d.tps.at).day) : off ? ui.pill("muted", "Not screened (screening off)") : ui.pill("bad", "Not TPS screened")) + (site ? '<a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : '<span class="adm-help">No website</span>') + (src ? '<a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : "") + "</div>" + (r.email ? '<p style="margin:8px 0 0"><b>Email:</b> <a href="mailto:' + E(r.email) + '">' + E(r.email) + '</a> <span class="adm-help">(from their website; follow-ups only)</span></p>' : "") + (d["Pitch angle"] ? '<p style="margin:12px 0 0"><b>Pitch:</b> ' + E(d["Pitch angle"]) + "</p>" : "") + (/sole trader/i.test(d["Entity type (PECR)"] || "") ? '<p class="adm-help" style="margin:4px 0 0">Sole trader: phone only, no cold email.</p>' : "") + (!screened && !listed && !off ? tpsForm : "") + '<div class="dl-call">' + callBtn + '<span class="dl-timer" id="dl-timer" aria-live="polite">' + (callId ? "\u2026" : "0m 00s") + "</span>" + (tw && callId ? '<span class="adm-help" id="dl-status">Ringing your phone\u2026</span>' : "") + '</div><p class="adm-help" style="margin:6px 0 0">' + mode + '</p><p style="margin:12px 0 0"><a href="/admin/sales/lead/' + r.id + '">Deal details</a>' + (d.Stage ? " \xB7 stage: " + E(d.Stage) : "") + (d.Problem ? " \xB7 " + E(String(d.Problem).slice(0, 120)) : "") + '</p><form method="post" action="/admin/dialler/skip" style="margin-top:12px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm ghost">Skip for today</button></form>'
           );
           const hist = ui.card("Call history", history.length + " call" + (history.length === 1 ? "" : "s"), '<div class="dl-hist">' + (history.length ? history.map((h) => "<div><b>" + E(OUT[h.outcome] ? OUT[h.outcome].label : h.mode === "note" ? "Note" : "Not finished") + "</b> \xB7 " + E(nm(h.agent)) + " \xB7 " + E(when(h.started_at)) + (h.duration ? " \xB7 " + mmss(h.duration) : "") + (h.notes ? "<small>" + E(h.notes) + "</small>" : "") + (h.follow_up_at ? "<small>Follow-up " + E(when(h.follow_up_at)) + (+h.follow_up_done ? " (done)" : "") + "</small>" : "") + "</div>").join("") : "<div><small>No calls yet." + (d.Response ? " Earlier note: " + E(d.Response) : "") + "</small></div>") + "</div>");
           const fu2 = q.get("fu") || ukInput(t + DAY).slice(0, 11) + "10:00";
@@ -27965,6 +27965,167 @@ var require_dialler = __commonJS({
   }
 });
 
+// server/email-finder.js
+var require_email_finder = __commonJS({
+  "server/email-finder.js"(exports, module) {
+    var UA = "Mozilla/5.0 (compatible; Bookingbooster/1.0; +https://booking-booster.co.uk/bot)";
+    var JUNK = /(example\.|sentry|wixpress|wix\.com|godaddy|domain\.com|yourdomain|email\.com$|sentry\.io|\.png$|\.jpe?g$|\.gif$|\.webp$|\.svg$|noreply|no-reply|donotreply|privacy@|gdpr@|abuse@|postmaster@|webmaster@|hostmaster@|@\d|cloudflare|placeholder|user@|name@|test@|bootstrap|jquery|w3\.org|schema\.org)/i;
+    var GOOD = /^(info|hello|enquir|inquir|book|stay|reserv|contact|holiday|cottage|admin|office|mail|sales)/i;
+    function decode(html) {
+      return String(html || "").replace(/&#64;|&#x40;|&commat;/gi, "@").replace(/&#46;|&#x2e;/gi, ".").replace(/%40/g, "@").replace(/\s*[[(]\s*at\s*[\])]\s*/gi, "@").replace(/\s*[[(]\s*dot\s*[\])]\s*/gi, ".");
+    }
+    function emailsIn(html) {
+      const s = decode(html), out = /* @__PURE__ */ new Set();
+      for (const m of s.matchAll(/[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24}/gi)) {
+        const e = m[0].toLowerCase().replace(/^[._%+-]+/, "").replace(/\.$/, "");
+        if (!JUNK.test(e) && e.length <= 120) out.add(e);
+      }
+      return [...out];
+    }
+    var hostOf = (u) => {
+      try {
+        return new URL(u).hostname.replace(/^www\./, "").toLowerCase();
+      } catch (_) {
+        return "";
+      }
+    };
+    var base = (h) => h.split(".").slice(-3).join(".").replace(/^(co|org|me|ltd)\./, "");
+    function pick(list, site) {
+      if (!list.length) return null;
+      const h = hostOf(site), own = list.filter((e) => {
+        const d = e.split("@")[1];
+        return d === h || h.endsWith("." + d) || d.endsWith("." + h) || base(d) === base(h);
+      });
+      const pool = own.length ? own : list;
+      return pool.find((e) => GOOD.test(e)) || pool[0];
+    }
+    function contactLinks(html, site) {
+      const h = hostOf(site), out = [];
+      for (const m of String(html || "").matchAll(/<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]{0,200}?)<\/a>/gi)) {
+        const href = m[1], text = m[2].replace(/<[^>]+>/g, " ");
+        if (!/contact|about|enquir|get-in-touch|find-us|book/i.test(href + " " + text)) continue;
+        let u;
+        try {
+          u = new URL(href, site);
+        } catch (_) {
+          continue;
+        }
+        if (!/^https?:$/.test(u.protocol) || hostOf(u.href) !== h) continue;
+        u.hash = "";
+        if (!out.includes(u.href) && u.href.replace(/\/$/, "") !== site.replace(/\/$/, "")) out.push(u.href);
+      }
+      return out.sort((a, b) => (/contact/i.test(b) ? 1 : 0) - (/contact/i.test(a) ? 1 : 0)).slice(0, 2);
+    }
+    function robotsBlocks(txt) {
+      let all = false, block = false;
+      for (const line of String(txt || "").split(/\r?\n/)) {
+        const l = line.replace(/#.*/, "").trim();
+        if (!l) continue;
+        const [k, ...v] = l.split(":"), val = v.join(":").trim();
+        if (/^user-agent$/i.test(k)) all = val === "*" || /bookingbooster/i.test(val);
+        else if (all && /^disallow$/i.test(k) && val === "/") block = true;
+      }
+      return block;
+    }
+    module.exports = function({ db, log, fetch: fx, now }) {
+      fx = fx || ((...a) => fetch(...a));
+      now = now || (() => Date.now());
+      log = log || (() => {
+      });
+      async function get(url, ms) {
+        const ac = new AbortController(), timer = setTimeout(() => ac.abort(), ms || 6e3);
+        try {
+          const r = await fx(url, { headers: { "user-agent": UA, accept: "text/html,text/plain;q=0.9,*/*;q=0.5" }, redirect: "follow", signal: ac.signal });
+          if (!r.ok) return { status: r.status, text: "" };
+          const type = r.headers.get("content-type") || "";
+          if (type && !/text|html|xml/i.test(type)) return { status: r.status, text: "" };
+          const text = (await r.text()).slice(0, 4e5);
+          return { status: r.status, text, url: r.url || url };
+        } catch (e) {
+          return { status: 0, text: "", err: e.name === "AbortError" ? "timeout" : e.message };
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      async function scanOne(site) {
+        const origin = (() => {
+          try {
+            return new URL(site).origin;
+          } catch (_) {
+            return null;
+          }
+        })();
+        if (!origin) return { state: "bad url" };
+        const rb = await get(origin + "/robots.txt", 4e3);
+        if (rb.status === 200 && robotsBlocks(rb.text)) return { state: "robots" };
+        const home = await get(site);
+        if (!home.text) return { state: home.err || "no page (" + home.status + ")" };
+        let found = emailsIn(home.text), pages = 1, from = home.url || site;
+        if (!pick(found, site)) for (const u of contactLinks(home.text, home.url || site)) {
+          const p = await get(u);
+          pages++;
+          const e = emailsIn(p.text);
+          if (e.length) {
+            found = found.concat(e);
+            from = u;
+            break;
+          }
+        }
+        const email = pick(found, site);
+        return email ? { state: "found", email, from, pages } : { state: "none", pages };
+      }
+      async function run(limit, conc) {
+        limit = limit || 15;
+        conc = conc || 5;
+        const rows = await db.prepare(`SELECT id, data FROM leads WHERE kind = 'import' AND COALESCE(email, '') = '' AND data LIKE '%"Website":"http%' AND data NOT LIKE '%"email_scan"%' ORDER BY id LIMIT ?`).all(limit);
+        let found = 0, done = 0;
+        const work = rows.map((r) => async () => {
+          let d = {};
+          try {
+            d = JSON.parse(r.data || "{}") || {};
+          } catch (_) {
+            return;
+          }
+          if (d["Outreach status"] === "Do not contact" || !/^https?:\/\/[^\s"<>]+$/i.test(d.Website || "")) {
+            d.email_scan = { at: now(), state: "skipped" };
+          } else {
+            const res = await scanOne(d.Website);
+            d.email_scan = { at: now(), state: res.state, from: res.from || void 0, pages: res.pages || void 0 };
+            if (res.email) {
+              d["Business email (to find)"] = res.email;
+              d["Email source"] = res.from;
+              found++;
+            }
+          }
+          const cur = await db.prepare("SELECT data FROM leads WHERE id = ?").get(r.id);
+          let c = {};
+          try {
+            c = JSON.parse(cur && cur.data || "{}") || {};
+          } catch (_) {
+          }
+          c.email_scan = d.email_scan;
+          const email = d.email_scan.state === "found" ? d["Business email (to find)"] : null;
+          if (email) {
+            c["Business email (to find)"] = email;
+            c["Email source"] = d["Email source"];
+            await db.prepare("UPDATE leads SET data = ?, email = ?, has_email = 1 WHERE id = ? AND COALESCE(email, '') = ''").run(JSON.stringify(c), email, r.id);
+          } else await db.prepare("UPDATE leads SET data = ? WHERE id = ?").run(JSON.stringify(c), r.id);
+          done++;
+        });
+        for (let i = 0; i < work.length; i += conc) await Promise.all(work.slice(i, i + conc).map((f) => f().catch((e) => log("email finder", e.message))));
+        if (done) log("email finder", "scanned", done, "found", found);
+        return { scanned: done, found };
+      }
+      async function stats() {
+        const r = await db.prepare(`SELECT COUNT(*) FILTER (WHERE data LIKE '%"Website":"http%') AS sites, COUNT(*) FILTER (WHERE data LIKE '%"email_scan"%') AS scanned, COUNT(*) FILTER (WHERE COALESCE(email, '') <> '') AS emails FROM leads WHERE kind = 'import'`).get();
+        return { sites: Number(r.sites), scanned: Number(r.scanned), emails: Number(r.emails) };
+      }
+      return { run, stats, scanOne };
+    };
+    Object.assign(module.exports, { emailsIn, pick, contactLinks, robotsBlocks, decode });
+  }
+});
+
 // server/sales.js
 var require_sales = __commonJS({
   "server/sales.js"(exports, module) {
@@ -28193,13 +28354,15 @@ var require_sales = __commonJS({
           ["Sat", "Sun"].includes(new Date(t).toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "short" })) ? "Weekend: calls Sat 10am to 4pm only" : "Customer-facing 8am to 6pm",
           '</section><section class="a-card a-flush">' + ui.table(["When", "Who", "What", "SOP"], BLOCKS.map((b) => "<tr><td><b>" + E(b[0]) + "</b></td><td>" + E(b[1]) + '</td><td class="wrap">' + E(b[2]) + "</td><td>" + E(b[3]) + "</td></tr>"))
         );
+        const ef = await require_email_finder()({ db }).stats();
+        const efCard = ui.card("Emails for the call list", ef.emails + " found", '<p class="adm-help" style="margin:0">' + ef.scanned + " of " + ef.sites + " host websites read so far; " + ef.emails + " public contact emails found. Research only: nothing is emailed. Most hosts are sole traders, so use these for follow-ups after a call, not cold emails.</p>");
         return page(res, {
           title: "Sales today",
           heading: "Sales today",
           sub: "Priority order: new customers, follow-ups, sales conversations, closing, cash collection, referrals, then admin. Unpaid links are never counted as cash.",
           note,
           err,
-          body: CSS + tabs("today") + money + '<div class="adm-cols"><div class="adm-stack">' + board + mathCard + '</div><div class="adm-stack">' + flagCard + tally + '</div></div><div style="margin-top:16px">' + sched + "</div>"
+          body: CSS + tabs("today") + money + '<div class="adm-cols"><div class="adm-stack">' + board + mathCard + '</div><div class="adm-stack">' + flagCard + tally + efCard + '</div></div><div style="margin-top:16px">' + sched + "</div>"
         });
       }
       async function pipelinePage(res, u) {
@@ -30610,6 +30773,7 @@ Disallow: /
       const u = await me(req);
       return isAdminEmail(u && u.email);
     };
+    var emailFinder = require_email_finder()({ db, log });
     var sales = (req) => require_sales()({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (req && await me(req) || {}).email });
     var dialler = (req) => require_dialler()({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, log, email: async () => (await me(req) || {}).email });
     var sitesAdmin = (req) => require_admin_sites()({ db, ws, urls, ui: adminUi, E, send, redirect, formBody, email: async () => (await me(req) || {}).email });
@@ -30994,6 +31158,7 @@ Disallow: /
       bg("flows", flows.run(t));
       if (last.domains === t) bg("tps", dialler(null).screen(25));
       if (last.domains === t) bg("sales", sales(null).nextSteps(t));
+      if (!process.env.TEST_SQL || process.env.EMAIL_FINDER === "1") bg("email finder", emailFinder.run(15, 5));
       bg("stripe", stripeAuto.ensure(t));
       await emailOps.load();
       bg("email retry", msg.retryDue(t));

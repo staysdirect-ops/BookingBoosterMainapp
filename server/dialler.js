@@ -169,6 +169,7 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
         '<div class="dl-meta">' + ui.pill(d.Priority === 'A' ? 'good' : d.Priority === 'B' ? 'info' : 'muted', 'Priority ' + (d.Priority || '?')) + ui.pill(r.status === 'Not contacted' ? 'muted' : 'info', r.status) +
         (listed ? ui.pill('bad', 'On TPS/CTPS') : screened ? ui.pill('good', 'TPS screened ' + uk(d.tps.at).day) : off ? ui.pill('muted', 'Not screened (screening off)') : ui.pill('bad', 'Not TPS screened')) +
         (site ? '<a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : '<span class="adm-help">No website</span>') + (src ? '<a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : '') + '</div>' +
+        (r.email ? '<p style="margin:8px 0 0"><b>Email:</b> <a href="mailto:' + E(r.email) + '">' + E(r.email) + '</a> <span class="adm-help">(from their website; follow-ups only)</span></p>' : '') +
         (d['Pitch angle'] ? '<p style="margin:12px 0 0"><b>Pitch:</b> ' + E(d['Pitch angle']) + '</p>' : '') +
         (/sole trader/i.test(d['Entity type (PECR)'] || '') ? '<p class="adm-help" style="margin:4px 0 0">Sole trader: phone only, no cold email.</p>' : '') +
         (!screened && !listed && !off ? tpsForm : '') +
