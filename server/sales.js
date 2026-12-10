@@ -191,8 +191,10 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
       '<form method="post" action="/admin/sales/cash" class="adm-form" style="margin-top:14px"><div class="adm-two">' + ui.field('amount', '', 'Cash received outside Stripe (£)', { ph: '197', extra: ' inputmode="decimal"', help: 'Only money that has landed in the bank. Stripe payments are added by themselves.' }) + ui.field('note', '', 'From', { ph: 'Host name, bank reference' }) + '</div><button class="btn sm primary">Record cash</button></form>');
     const sched = ui.card('Today\'s blocks (UK time)', ['Sat', 'Sun'].includes(new Date(t).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short' })) ? 'Weekend: calls Sat 10am to 4pm only' : 'Customer-facing 8am to 6pm',
       '</section><section class="a-card a-flush">' + ui.table(['When', 'Who', 'What', 'SOP'], BLOCKS.map(b => '<tr><td><b>' + E(b[0]) + '</b></td><td>' + E(b[1]) + '</td><td class="wrap">' + E(b[2]) + '</td><td>' + E(b[3]) + '</td></tr>')));
+    const ef = await require('./email-finder')({ db }).stats();
+    const efCard = ui.card('Emails for the call list', ef.emails + ' found', '<p class="adm-help" style="margin:0">' + ef.scanned + ' of ' + ef.sites + ' host websites read so far; ' + ef.emails + ' public contact emails found. Research only: nothing is emailed. Most hosts are sole traders, so use these for follow-ups after a call, not cold emails.</p>');
     return page(res, { title: 'Sales today', heading: 'Sales today', sub: 'Priority order: new customers, follow-ups, sales conversations, closing, cash collection, referrals, then admin. Unpaid links are never counted as cash.', note, err,
-      body: CSS + tabs('today') + money + '<div class="adm-cols"><div class="adm-stack">' + board + mathCard + '</div><div class="adm-stack">' + flagCard + tally + '</div></div><div style="margin-top:16px">' + sched + '</div>' });
+      body: CSS + tabs('today') + money + '<div class="adm-cols"><div class="adm-stack">' + board + mathCard + '</div><div class="adm-stack">' + flagCard + tally + efCard + '</div></div><div style="margin-top:16px">' + sched + '</div>' });
   }
 
   async function pipelinePage(res, u) {
