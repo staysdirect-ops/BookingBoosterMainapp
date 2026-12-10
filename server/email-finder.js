@@ -9,7 +9,8 @@ const JUNK = /(example\.|sentry|wixpress|wix\.com|godaddy|domain\.com|yourdomain
 const GOOD = /^(info|hello|enquir|inquir|book|stay|reserv|contact|holiday|cottage|admin|office|mail|sales)/i;
 
 function decode(html) {
-  return String(html || '').replace(/&#64;|&#x40;|&commat;/gi, '@').replace(/&#46;|&#x2e;/gi, '.').replace(/%40/g, '@')
+  return String(html || '').replace(/&#(\d{2,4});/g, (m, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]{2,4});/gi, (m, n) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/&commat;/gi, '@').replace(/&period;/gi, '.').replace(/%40/g, '@')
     .replace(/\s*[[(]\s*at\s*[\])]\s*/gi, '@').replace(/\s*[[(]\s*dot\s*[\])]\s*/gi, '.');
 }
 const TLDS = new Set('uk com net org co info biz io me eu scot wales cymru london online site holiday holidays cottage travel group ltd plc ie de fr es it nl be ch at us ca au nz email live studio farm house rentals'.split(' '));

@@ -10,6 +10,7 @@ test('finds emails in pages, including written-out ones, and skips junk', () => 
   assert.deepEqual(F.emailsIn('<a href="mailto:Info@GullBarn.co.uk">mail</a> or bookings [at] gullbarn [dot] co.uk'), ['info@gullbarn.co.uk', 'bookings@gullbarn.co.uk']);
   assert.deepEqual(F.emailsIn('logo@2x.png user@example.com 1234@sentry.io name@domain.com'), []);
   assert.equal(F.emailsIn('hello&#64;wren.co.uk')[0], 'hello@wren.co.uk');
+  assert.equal(F.emailsIn('<a href="mailto:st&#97;&#121;@b&#114;a&#99;k&#101;nrigg.com">x</a>')[0], 'stay@brackenrigg.com', 'addresses hidden with HTML codes');
   assert.equal(F.pick(['jo@gmail.com', 'stay@wren.co.uk'], 'https://www.wren.co.uk'), 'stay@wren.co.uk', 'own domain first');
   assert.equal(F.pick(['jo@gmail.com'], 'https://www.wren.co.uk'), 'jo@gmail.com');
   assert.equal(F.pick(['info@latinotype.com'], 'https://www.wren.co.uk'), null, 'another business named in the text is not the host');
