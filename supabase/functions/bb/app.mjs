@@ -27972,7 +27972,7 @@ var require_email_finder = __commonJS({
     var JUNK = /(example\.|sentry|wixpress|wix\.com|godaddy|domain\.com|yourdomain|email\.com$|sentry\.io|\.png$|\.jpe?g$|\.gif$|\.webp$|\.svg$|noreply|no-reply|donotreply|privacy@|gdpr@|abuse@|postmaster@|webmaster@|hostmaster@|@\d|cloudflare|placeholder|user@|name@|test@|bootstrap|jquery|w3\.org|schema\.org)/i;
     var GOOD = /^(info|hello|enquir|inquir|book|stay|reserv|contact|holiday|cottage|admin|office|mail|sales)/i;
     function decode(html) {
-      return String(html || "").replace(/&#64;|&#x40;|&commat;/gi, "@").replace(/&#46;|&#x2e;/gi, ".").replace(/%40/g, "@").replace(/\s*[[(]\s*at\s*[\])]\s*/gi, "@").replace(/\s*[[(]\s*dot\s*[\])]\s*/gi, ".");
+      return String(html || "").replace(/&#(\d{2,4});/g, (m, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]{2,4});/gi, (m, n) => String.fromCharCode(parseInt(n, 16))).replace(/&commat;/gi, "@").replace(/&period;/gi, ".").replace(/%40/g, "@").replace(/\s*[[(]\s*at\s*[\])]\s*/gi, "@").replace(/\s*[[(]\s*dot\s*[\])]\s*/gi, ".");
     }
     var TLDS = new Set("uk com net org co info biz io me eu scot wales cymru london online site holiday holidays cottage travel group ltd plc ie de fr es it nl be ch at us ca au nz email live studio farm house rentals".split(" "));
     var FREE = /@(gmail|googlemail|hotmail|outlook|live|yahoo|ymail|aol|btinternet|btopenworld|icloud|me|mac|sky|talktalk|virginmedia|ntlworld|tiscali|blueyonder|protonmail|zoho)\./i;
