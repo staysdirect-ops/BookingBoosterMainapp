@@ -48,3 +48,31 @@ test('scans each host once, follows a contact link, and stores the email without
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM outbox').get()).n, 0, 'nothing is sent');
   srv.close(); await db.close();
 });
+
+test('spots a limited company on the host site, but not a web designer\'s company', async () => {
+  const c = (h, n, s) => F.companyIn(h, n || 'Gull Barn', s || 'https://www.gullbarn.co.uk');
+  assert.equal(c('<footer>Gull Barn Holidays Ltd. Company No: 08123456</footer>').number, '08123456');
+  assert.equal(c('<p>Registered in England and Wales</p>').strength, 'registered');
+  assert.equal(c('<p>&copy; 2025 Gull Barn Holidays Limited</p>').strength, 'name');
+  assert.equal(c('<p>Website by Pixel Ltd</p>').state, 'unknown', 'a designer credit is not the host');
+  assert.equal(c('<p>Book through Sykes Holiday Cottages Ltd</p>').state, 'unknown', 'another company named on the page');
+  assert.equal(c('<script>var x="Company No 01234567"</script><p>Welcome</p>').state, 'unknown', 'scripts are ignored');
+  assert.equal(c('<p>Website designed by Foo, company number 07654321</p>').state, 'unknown');
+
+  const pages = { '/a/': '<p>Gull Barn</p><footer>Gull Barn Ltd, company number 08123456</footer>', '/b/': '<p>Heron Hut, family run</p>' };
+  const srv = http.createServer((q, s) => { const b = pages[q.url]; s.writeHead(b ? 200 : 404, { 'content-type': 'text/html' }); s.end(b || ''); }).listen(0);
+  test.after(() => srv.close());
+  const base = 'http://localhost:' + srv.address().port;
+  const db = DB.open({}); await db.ready; const t = Date.now();
+  const ins = (name, email, site) => db.prepare('INSERT INTO leads (kind, email, name, data, created_at) VALUES (?, ?, ?, ?, ?)').run('import', email, name, JSON.stringify({ Website: site, 'Business / property name': name, 'Entity type (PECR)': 'Assume sole trader: no cold email until checked' }), t);
+  await ins('Gull Barn', 'stay@gullbarn.co.uk', base + '/a/'); await ins('Heron Hut', 'info@heronhut.co.uk', base + '/b/'); await ins('Wren', 'wren@gmail.com', base + '/a/');
+  const f = F({ db });
+  assert.deepEqual(await f.companies(10, 3), { checked: 2, found: 1 }, 'personal addresses are not checked');
+  const rows = Object.fromEntries((await db.prepare('SELECT name, data FROM leads').all()).map(x => [x.name, JSON.parse(x.data)]));
+  assert.equal(rows['Gull Barn'].company_check.number, '08123456');
+  assert.equal(rows['Heron Hut'].company_check.state, 'unknown');
+  assert.equal(rows['Gull Barn']['Entity type (PECR)'], 'Assume sole trader: no cold email until checked', 'the PECR column is left for a person to change');
+  assert.equal((await f.companies(10, 3)).checked, 0, 'each host is checked once');
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM outbox').get()).n, 0, 'nothing is sent');
+  srv.close(); await db.close();
+});

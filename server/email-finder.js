@@ -68,6 +68,26 @@ function robotsBlocks(txt) {
   return block;
 }
 
+// Proof on the host's own site that the business is a limited company or LLP, which PECR allows us to email with an
+// opt-out (sole traders need consent first). Strong: a company number or "registered in England". Otherwise a
+// "<name> Ltd" that shares a word with the property or domain, so a web designer's "Site by Foo Ltd" doesn't count.
+const STOP = new Set('the and holiday holidays cottage cottages lets let farm house barn self catering uk co com www ltd limited llp'.split(' '));
+const words = s => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !STOP.has(w));
+function companyIn(html, name, site) {
+  const t = decode(visible(html)).replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&amp;/g, ' ').replace(/\s+/g, ' ');
+  const num = t.match(/(?:company|registration|reg\.?|registered)\s*(?:registration\s*)?(?:no\.?|number|num\.?)\s*[:.#-]?\s*((?:SC|NI|OC|SO|NC)?\d{6,8})\b/i);
+  if (num && !/designed|website by|powered by|site by|built by/i.test(t.slice(Math.max(0, num.index - 80), num.index))) return { state: 'company', strength: 'number', number: num[1].toUpperCase(), evidence: t.slice(Math.max(0, num.index - 60), num.index + num[0].length).trim() };
+  const reg = t.match(/registered (?:company )?in (?:england|wales|scotland|northern ireland)/i);
+  if (reg) return { state: 'company', strength: 'registered', evidence: t.slice(Math.max(0, reg.index - 80), reg.index + reg[0].length).trim() };
+  const own = new Set(words(name).concat(words(hostOf(site).split('.')[0].replace(/-/g, ' ')), [hostOf(site).split('.')[0]]));
+  for (const m of t.matchAll(/((?:[A-Z][\w'&-]*\s+){1,5})(Ltd\.?|Limited|LLP)\b/g)) {
+    const before = t.slice(Math.max(0, m.index - 30), m.index);
+    if (/designed|website by|powered by|site by|built by|hosted by|copyright of/i.test(before)) continue;
+    const ws = words(m[1]); if (ws.some(w => own.has(w)) || own.has(m[1].toLowerCase().replace(/[^a-z0-9]/g, ''))) return { state: 'company', strength: 'name', evidence: (m[1] + m[2]).trim() };
+  }
+  return { state: 'unknown' };
+}
+
 module.exports = function ({ db, log, fetch: fx, now }) {
   fx = fx || ((...a) => fetch(...a));
   now = now || (() => Date.now());
@@ -126,6 +146,31 @@ module.exports = function ({ db, log, fetch: fx, now }) {
     const r = await db.prepare("SELECT COUNT(*) FILTER (WHERE data LIKE '%\"Website\":\"http%') AS sites, COUNT(*) FILTER (WHERE data LIKE '%\"email_scan\"%') AS scanned, COUNT(*) FILTER (WHERE COALESCE(email, '') <> '') AS emails FROM leads WHERE kind = 'import'").get();
     return { sites: Number(r.sites), scanned: Number(r.scanned), emails: Number(r.emails) };
   }
-  return { run, stats, scanOne };
+  // For hosts with an email on their own domain: look for proof of a limited company on the home page and the page
+  // the email came from. Research only. Kept in data.company_check; the 'Entity type (PECR)' column is left alone.
+  async function companies(limit, conc) {
+    limit = limit || 15; conc = conc || 5;
+    const rows = (await db.prepare("SELECT id, name, email, data FROM leads WHERE kind = 'import' AND COALESCE(email, '') <> '' AND data NOT LIKE '%\"company_check\"%' ORDER BY id LIMIT ?").all(limit * 3))
+      .filter(r => !FREE.test(r.email)).slice(0, limit);
+    let done = 0, found = 0;
+    const work = rows.map(r => async () => {
+      let d = {}; try { d = JSON.parse(r.data || '{}') || {}; } catch (_) { return; }
+      const site = d.Website, name = d['Business / property name'] || r.name;
+      let res = { state: 'no site' };
+      if (/^https?:\/\//i.test(site || '')) {
+        const pages = [site]; if (d['Email source'] && d['Email source'] !== site) pages.push(d['Email source']);
+        res = { state: 'unknown' };
+        for (const u of pages) { const p = await get(u); if (!p.text) { if (u === site) res = { state: p.err || 'no page (' + p.status + ')' }; continue; } const c = companyIn(p.text, name, site); if (c.state === 'company') { res = Object.assign(c, { from: u }); break; } }
+      }
+      if (res.state === 'company') found++;
+      const cur = await db.prepare('SELECT data FROM leads WHERE id = ?').get(r.id); let c = {}; try { c = JSON.parse((cur && cur.data) || '{}') || {}; } catch (_) {}
+      c.company_check = Object.assign({ at: now() }, res);
+      await db.prepare('UPDATE leads SET data = ? WHERE id = ?').run(JSON.stringify(c), r.id); done++;
+    });
+    for (let i = 0; i < work.length; i += conc) await Promise.all(work.slice(i, i + conc).map(f => f().catch(e => log('company check', e.message))));
+    if (done) log('company check', 'checked', done, 'company', found);
+    return { checked: done, found };
+  }
+  return { run, stats, scanOne, companies };
 };
-Object.assign(module.exports, { emailsIn, pick, contactLinks, robotsBlocks, decode });
+Object.assign(module.exports, { emailsIn, pick, contactLinks, robotsBlocks, decode, companyIn });
