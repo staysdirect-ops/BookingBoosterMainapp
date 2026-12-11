@@ -28045,6 +28045,11 @@ var require_email_finder = __commonJS({
       }
       return block;
     }
+    var ENGINES = /(supercontrol|freetobook|bookalet|lodgify|eviivo|beds24|smoobu|hostfully|guesty|ownerrez|bookingsync|checkfront|sirvoy|littlehotelier|siteminder|cottage-?manager|anytimebooking|bookingcenter|holidayfuture|ubookb|bookingbutton|cloudbeds|newbook|hostaway|uplisting|kigo|rentalsunited|avantio|planyo|elinaholidays|bookinglayer)/i;
+    var engineIn = (html) => {
+      const m = String(html || "").match(ENGINES);
+      return m ? m[1].toLowerCase() : null;
+    };
     var STOP = new Set("the and holiday holidays cottage cottages lets let farm house barn self catering uk co com www ltd limited llp".split(" "));
     var words = (s) => String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w));
     function companyIn(html, name, site) {
@@ -28176,13 +28181,14 @@ var require_email_finder = __commonJS({
             res = { state: "unknown" };
             for (const u of pages) {
               const p = await get(u);
+              if (u === site && p.text) res.booking = engineIn(p.text);
               if (!p.text) {
                 if (u === site) res = { state: p.err || "no page (" + p.status + ")" };
                 continue;
               }
               const c2 = companyIn(p.text, name, site);
               if (c2.state === "company") {
-                res = Object.assign(c2, { from: u });
+                res = Object.assign(c2, { from: u, booking: res.booking });
                 break;
               }
             }
@@ -28204,7 +28210,7 @@ var require_email_finder = __commonJS({
       }
       return { run, stats, scanOne, companies };
     };
-    Object.assign(module.exports, { emailsIn, pick, contactLinks, robotsBlocks, decode, companyIn });
+    Object.assign(module.exports, { emailsIn, pick, contactLinks, robotsBlocks, decode, companyIn, engineIn });
   }
 });
 
