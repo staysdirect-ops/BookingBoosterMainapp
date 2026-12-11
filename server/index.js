@@ -1537,7 +1537,7 @@ async function runTick(t) {
   bg('flows', flows.run(t));
   if (last.domains === t) bg('tps', dialler(null).screen(25)); // TPS and CTPS screening before anyone calls (only with an API key, within the monthly cap)
   if (last.domains === t) bg('sales', sales(null).nextSteps(t));
-  if (!process.env.TEST_SQL || process.env.EMAIL_FINDER === '1') bg('email finder', emailFinder.run(15, 5)); // public contact emails for the call list, from hosts' own websites (research only, sends nothing) // every open deal keeps a next step (every 10 minutes)
+  if (!process.env.TEST_SQL || process.env.EMAIL_FINDER === '1') bg('email finder', emailFinder.run(15, 5).then(() => emailFinder.companies(15, 5))); // public contact emails for the call list, from hosts' own websites (research only, sends nothing) // every open deal keeps a next step (every 10 minutes)
   bg('stripe', stripeAuto.ensure(t)); // creates the Stripe prices and webhooks once a key is set
   await emailOps.load();
   bg('email retry', msg.retryDue(t)); // emails that hit a temporary error
