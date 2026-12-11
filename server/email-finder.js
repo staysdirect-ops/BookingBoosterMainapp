@@ -71,6 +71,9 @@ function robotsBlocks(txt) {
 // Proof on the host's own site that the business is a limited company or LLP, which PECR allows us to email with an
 // opt-out (sole traders need consent first). Strong: a company number or "registered in England". Otherwise a
 // "<name> Ltd" that shares a word with the property or domain, so a web designer's "Site by Foo Ltd" doesn't count.
+// An online booking system already on the host's site (so a pitch about "enquire and wait" wouldn't fit).
+const ENGINES = /(supercontrol|freetobook|bookalet|lodgify|eviivo|beds24|smoobu|hostfully|guesty|ownerrez|bookingsync|checkfront|sirvoy|littlehotelier|siteminder|cottage-?manager|anytimebooking|bookingcenter|holidayfuture|ubookb|bookingbutton|cloudbeds|newbook|hostaway|uplisting|kigo|rentalsunited|avantio|planyo|elinaholidays|bookinglayer)/i;
+const engineIn = html => { const m = String(html || '').match(ENGINES); return m ? m[1].toLowerCase() : null; };
 const STOP = new Set('the and holiday holidays cottage cottages lets let farm house barn self catering uk co com www ltd limited llp'.split(' '));
 const words = s => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !STOP.has(w));
 function companyIn(html, name, site) {
@@ -160,7 +163,7 @@ module.exports = function ({ db, log, fetch: fx, now }) {
       if (/^https?:\/\//i.test(site || '')) {
         const pages = [site]; if (d['Email source'] && d['Email source'] !== site) pages.push(d['Email source']);
         res = { state: 'unknown' };
-        for (const u of pages) { const p = await get(u); if (!p.text) { if (u === site) res = { state: p.err || 'no page (' + p.status + ')' }; continue; } const c = companyIn(p.text, name, site); if (c.state === 'company') { res = Object.assign(c, { from: u }); break; } }
+        for (const u of pages) { const p = await get(u); if (u === site && p.text) res.booking = engineIn(p.text); if (!p.text) { if (u === site) res = { state: p.err || 'no page (' + p.status + ')' }; continue; } const c = companyIn(p.text, name, site); if (c.state === 'company') { res = Object.assign(c, { from: u, booking: res.booking }); break; } }
       }
       if (res.state === 'company') found++;
       const cur = await db.prepare('SELECT data FROM leads WHERE id = ?').get(r.id); let c = {}; try { c = JSON.parse((cur && cur.data) || '{}') || {}; } catch (_) {}
@@ -173,4 +176,4 @@ module.exports = function ({ db, log, fetch: fx, now }) {
   }
   return { run, stats, scanOne, companies };
 };
-Object.assign(module.exports, { emailsIn, pick, contactLinks, robotsBlocks, decode, companyIn });
+Object.assign(module.exports, { emailsIn, pick, contactLinks, robotsBlocks, decode, companyIn, engineIn });

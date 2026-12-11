@@ -59,7 +59,7 @@ test('spots a limited company on the host site, but not a web designer\'s compan
   assert.equal(c('<script>var x="Company No 01234567"</script><p>Welcome</p>').state, 'unknown', 'scripts are ignored');
   assert.equal(c('<p>Website designed by Foo, company number 07654321</p>').state, 'unknown');
 
-  const pages = { '/a/': '<p>Gull Barn</p><footer>Gull Barn Ltd, company number 08123456</footer>', '/b/': '<p>Heron Hut, family run</p>' };
+  const pages = { '/a/': '<p>Gull Barn</p><script src="https://secure.supercontrol.co.uk/x.js"></script><footer>Gull Barn Ltd, company number 08123456</footer>', '/b/': '<p>Heron Hut, family run</p>' };
   const srv = http.createServer((q, s) => { const b = pages[q.url]; s.writeHead(b ? 200 : 404, { 'content-type': 'text/html' }); s.end(b || ''); }).listen(0);
   test.after(() => srv.close());
   const base = 'http://localhost:' + srv.address().port;
@@ -71,6 +71,8 @@ test('spots a limited company on the host site, but not a web designer\'s compan
   const rows = Object.fromEntries((await db.prepare('SELECT name, data FROM leads').all()).map(x => [x.name, JSON.parse(x.data)]));
   assert.equal(rows['Gull Barn'].company_check.number, '08123456');
   assert.equal(rows['Heron Hut'].company_check.state, 'unknown');
+  assert.equal(rows['Gull Barn'].company_check.booking, 'supercontrol', 'an online booking system on the site is noted');
+  assert.equal(rows['Heron Hut'].company_check.booking, null);
   assert.equal(rows['Gull Barn']['Entity type (PECR)'], 'Assume sole trader: no cold email until checked', 'the PECR column is left for a person to change');
   assert.equal((await f.companies(10, 3)).checked, 0, 'each host is checked once');
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM outbox').get()).n, 0, 'nothing is sent');
