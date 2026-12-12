@@ -67,14 +67,16 @@ test('spots a limited company on the host site, but not a web designer\'s compan
   const ins = (name, email, site) => db.prepare('INSERT INTO leads (kind, email, name, data, created_at) VALUES (?, ?, ?, ?, ?)').run('import', email, name, JSON.stringify({ Website: site, 'Business / property name': name, 'Entity type (PECR)': 'Assume sole trader: no cold email until checked' }), t);
   await ins('Gull Barn', 'stay@gullbarn.co.uk', base + '/a/'); await ins('Heron Hut', 'info@heronhut.co.uk', base + '/b/'); await ins('Wren', 'wren@gmail.com', base + '/a/');
   const f = F({ db });
-  assert.deepEqual(await f.companies(10, 3), { checked: 2, found: 1 }, 'personal addresses are not checked');
+  for (let i = 0; i < 12; i++) await db.prepare('INSERT INTO leads (kind, email, name, data, created_at) VALUES (?, ?, ?, ?, ?)').run('import', 'p' + i + '@gmail.com', 'P' + i, '{}', t);
+  assert.deepEqual(await f.companies(20, 3), { checked: 15, found: 1 }, 'a run of personal addresses does not stall the queue');
+  assert.equal((await f.companies(20, 3)).checked, 0);
   const rows = Object.fromEntries((await db.prepare('SELECT name, data FROM leads').all()).map(x => [x.name, JSON.parse(x.data)]));
   assert.equal(rows['Gull Barn'].company_check.number, '08123456');
   assert.equal(rows['Heron Hut'].company_check.state, 'unknown');
   assert.equal(rows['Gull Barn'].company_check.booking, 'supercontrol', 'an online booking system on the site is noted');
   assert.equal(rows['Heron Hut'].company_check.booking, null);
   assert.equal(rows['Gull Barn']['Entity type (PECR)'], 'Assume sole trader: no cold email until checked', 'the PECR column is left for a person to change');
-  assert.equal((await f.companies(10, 3)).checked, 0, 'each host is checked once');
+  assert.equal(rows['Wren'].company_check.state, 'personal address', 'personal addresses are not visited');
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM outbox').get()).n, 0, 'nothing is sent');
   srv.close(); await db.close();
 });
