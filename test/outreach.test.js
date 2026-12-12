@@ -16,8 +16,10 @@ const runAt = (t, at) => t.call('/admin/leads/run', { body: { at } });
 const idOf = async (t, email) => (await t.sql('SELECT id FROM leads WHERE email = ?', email))[0].id;
 
 test('both sequences are inactive drafts in the code', () => {
-  assert.deepEqual(Object.keys(OUT.series), ['outreach-a', 'outreach-b']);
-  for (const s of Object.values(OUT.series)) assert.strictEqual(s.active, false, s.name + ' must ship switched off');
+  assert.deepEqual(Object.keys(OUT.series), ['outreach-a', 'outreach-b', 'company-test-a', 'company-test-b']);
+  for (const k of ['outreach-a', 'outreach-b']) assert.strictEqual(OUT.series[k].active, false, OUT.series[k].name + ' must ship switched off');
+  for (const k of ['company-test-a', 'company-test-b']) { const S = OUT.series[k]; assert.deepEqual(S.sources, [], k + ' takes no one by source'); assert.ok(S.leads.length && S.startAt, k + ' is a fixed list with a start time'); }
+  assert.equal(OUT.series['company-test-a'].leads.length + OUT.series['company-test-b'].leads.length, 17, 'the 17 hosts the owner approved');
 });
 
 test('sequence A is 4 emails for scraped leads, B is 3 for Stays Direct and Contractor Stop, with the approved copy', () => {
@@ -113,4 +115,26 @@ test('phone-only leads and website leads cannot be enrolled', async () => {
   assert.equal((await enroll(on, pid)).body.error, 'No email address');
   await fetch(on.base + '/api/leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'site@example.co.uk', page: 'contact' }) });
   assert.equal((await enroll(on, await idOf(on, 'site@example.co.uk'))).body.error, 'No outreach series for this source');
+});
+
+test('the approved company test: only the listed hosts, not before Monday 8am, weekdays 8am to 6pm, one email each', async () => {
+  const A = OUT.series['company-test-a'], B = OUT.series['company-test-b'], a = A.leads[0], b = B.leads[0];
+  const ins = (id, name, email) => on.sql("INSERT INTO leads (id, kind, email, name, source, data, created_at) VALUES (?, 'import', ?, ?, 'scraped', ?, 1)", id, email, name, JSON.stringify({ 'Business / property name': name, Town: 'Bude' }));
+  await ins(a, 'Wheelwrights', 'enquiries@wheelwrights.example.co.uk'); await ins(b, 'Treworgans', 'enquiry@treworgans.example.co.uk'); await ins(99001, 'Not Listed', 'nope@example.co.uk');
+  const n = () => mails.filter(m => /wheelwrights|treworgans|nope@/.test([].concat(m.to).join())).length;
+  await runAt(on, A.startAt - 2 * 36e5); assert.equal((await on.sql('SELECT count(*)::int AS n FROM lead_seq WHERE lead_id IN (?, ?)', a, b))[0].n, 0, 'nobody enrolled early');
+  await runAt(on, A.startAt - 30 * 6e4); await new Promise(r => setTimeout(r, 200)); assert.equal(n(), 0, 'nothing before 8am Monday');
+  await runAt(on, A.startAt + 6e4);
+  const m = await on.until(async () => to('enquiries@wheelwrights.example.co.uk')[0]);
+  assert.equal(m.subject, 'Wheelwrights: can guests book you in one go?');
+  assert.match(m.text, /^Hello,\n\nI was looking at Wheelwrights in Bude\./);
+  assert.match(m.text, /Unsubscribe: \S+\/u\/lead\//); assert.doesNotMatch(m.text + m.subject, /\{[a-z_]+\}/);
+  assert.equal(to('enquiry@treworgans.example.co.uk').length, 0, 'group B starts at 9:30');
+  await runAt(on, B.startAt + 9 * 36e5); await new Promise(r => setTimeout(r, 200)); // 6:30pm: after hours
+  assert.equal(to('enquiry@treworgans.example.co.uk').length, 0, 'not after 6pm');
+  await runAt(on, B.startAt + 24 * 36e5);
+  assert.equal((await on.until(async () => to('enquiry@treworgans.example.co.uk')[0])).subject, 'Treworgans: more direct bookings from Google and AI search');
+  await runAt(on, B.startAt + 26 * 36e5); await new Promise(r => setTimeout(r, 200));
+  assert.equal(to('enquiries@wheelwrights.example.co.uk').length + to('enquiry@treworgans.example.co.uk').length, 2, 'one email each, no follow-ups');
+  assert.equal(to('nope@example.co.uk').length, 0, 'hosts not on the list get nothing');
 });
