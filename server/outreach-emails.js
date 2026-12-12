@@ -105,6 +105,45 @@ If you want it, start here: {link}. If you have a question first, just reply to 
 {sender_name}` },
     ],
   },
+  // One-off test, approved by the owner on 12 Dec 2026 (decision card in the sales thread): one email each to 17 hosts
+  // whose own site shows they are a limited company or LLP (PECR allows business email to companies, with an opt-out).
+  // Only the listed lead ids can ever be enrolled; nothing goes before `startAt`, and only through a real email provider.
+  'company-test-a': {
+    name: 'Company test A: hosts without online booking',
+    active: true, sources: [], leads: [51, 309, 144, 121, 440, 462, 451, 263, 437, 755, 69], startAt: Date.UTC(2026, 11, 14, 8, 0), spacingMin: 8,
+    steps: [{ key: 'CA1', day: 1, subject: '{property_name}: can guests book you in one go?', body: `Hello,
+
+I was looking at {property_name} in {town}. You have a lovely site, but a guest who wants to book has to send an enquiry and wait for a reply. Plenty of them move on to a listing site while they wait, and you pay commission when they book there.
+
+Booking Booster adds live availability and instant booking to your own domain. Guests pay you directly by card, and we take no commission. We also publish local pages each month so you show up on Google and in ChatGPT-style searches.
+
+It is £197 a month including VAT. There's no setup fee and no contract.
+
+Would it be useful if I sent over a two-minute look at what it would look like for {property_name}? Just reply "yes".
+
+{sender_name}
+Booking Booster
+
+You're getting this because {property_name} lists this address publicly for business enquiries. If you'd rather not hear from us, reply "no thanks" or use the unsubscribe link below and we won't email again.` }],
+  },
+  'company-test-b': {
+    name: 'Company test B: hosts with a booking system',
+    active: true, sources: [], leads: [202, 226, 120, 718, 154, 264], startAt: Date.UTC(2026, 11, 14, 9, 30), spacingMin: 8,
+    steps: [{ key: 'CB1', day: 1, subject: '{property_name}: more direct bookings from Google and AI search', body: `Hello,
+
+I was looking at {property_name} in {town}. You already take bookings online, which puts you ahead of most. The harder part is getting guests to find you before they find you on a listing site that charges commission.
+
+Booking Booster publishes local pages for your area each month and sets your site up so Google, ChatGPT and other AI search tools can read and recommend it. Guests who find you that way book with you directly. We take no commission.
+
+It is £197 a month including VAT. There's no setup fee and no contract.
+
+Would a two-minute look at what we'd do for {property_name} be useful? Just reply "yes".
+
+{sender_name}
+Booking Booster
+
+You're getting this because {property_name} lists this address publicly for business enquiries. If you'd rather not hear from us, reply "no thanks" or use the unsubscribe link below and we won't email again.` }],
+  },
 };
 
 const BRANDS = { 'stays-direct': 'Stays Direct', 'contractor-stop': 'Contractor Stop' };

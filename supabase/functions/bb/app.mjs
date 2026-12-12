@@ -18679,6 +18679,53 @@ If you want it, start here: {link}. If you have a question first, just reply to 
 
 {sender_name}` }
         ]
+      },
+      // One-off test, approved by the owner on 12 Dec 2026 (decision card in the sales thread): one email each to 17 hosts
+      // whose own site shows they are a limited company or LLP (PECR allows business email to companies, with an opt-out).
+      // Only the listed lead ids can ever be enrolled; nothing goes before `startAt`, and only through a real email provider.
+      "company-test-a": {
+        name: "Company test A: hosts without online booking",
+        active: true,
+        sources: [],
+        leads: [51, 309, 144, 121, 440, 462, 451, 263, 437, 755, 69],
+        startAt: Date.UTC(2026, 11, 14, 8, 0),
+        spacingMin: 8,
+        steps: [{ key: "CA1", day: 1, subject: "{property_name}: can guests book you in one go?", body: `Hello,
+
+I was looking at {property_name} in {town}. You have a lovely site, but a guest who wants to book has to send an enquiry and wait for a reply. Plenty of them move on to a listing site while they wait, and you pay commission when they book there.
+
+Booking Booster adds live availability and instant booking to your own domain. Guests pay you directly by card, and we take no commission. We also publish local pages each month so you show up on Google and in ChatGPT-style searches.
+
+It is \xA3197 a month including VAT. There's no setup fee and no contract.
+
+Would it be useful if I sent over a two-minute look at what it would look like for {property_name}? Just reply "yes".
+
+{sender_name}
+Booking Booster
+
+You're getting this because {property_name} lists this address publicly for business enquiries. If you'd rather not hear from us, reply "no thanks" or use the unsubscribe link below and we won't email again.` }]
+      },
+      "company-test-b": {
+        name: "Company test B: hosts with a booking system",
+        active: true,
+        sources: [],
+        leads: [202, 226, 120, 718, 154, 264],
+        startAt: Date.UTC(2026, 11, 14, 9, 30),
+        spacingMin: 8,
+        steps: [{ key: "CB1", day: 1, subject: "{property_name}: more direct bookings from Google and AI search", body: `Hello,
+
+I was looking at {property_name} in {town}. You already take bookings online, which puts you ahead of most. The harder part is getting guests to find you before they find you on a listing site that charges commission.
+
+Booking Booster publishes local pages for your area each month and sets your site up so Google, ChatGPT and other AI search tools can read and recommend it. Guests who find you that way book with you directly. We take no commission.
+
+It is \xA3197 a month including VAT. There's no setup fee and no contract.
+
+Would a two-minute look at what we'd do for {property_name} be useful? Just reply "yes".
+
+{sender_name}
+Booking Booster
+
+You're getting this because {property_name} lists this address publicly for business enquiries. If you'd rather not hear from us, reply "no thanks" or use the unsubscribe link below and we won't email again.` }]
       }
     };
     var BRANDS = { "stays-direct": "Stays Direct", "contractor-stop": "Contractor Stop" };
@@ -18758,6 +18805,21 @@ var require_leads = __commonJS({
       const OUT = require_outreach_emails();
       const outActive = (k) => !!(OUT.series[k] && (OUT.series[k].active === true || cfg.testClock && (cfg.outreachTestOn || []).includes(k)));
       const OUT_DEFAULTS = { link: "", sender_name: "", company_footer: "" };
+      async function outEnrollListed(now) {
+        now = now || Date.now();
+        let n = 0;
+        for (const [seq, S] of Object.entries(OUT.series)) {
+          if (!S.leads || !outActive(seq) || now < S.startAt - 36e5) continue;
+          for (let i = 0; i < S.leads.length; i++) {
+            const lead = await oq.lead.get(S.leads[i]);
+            if (!lead || !lead.email || lead.kind !== "import") continue;
+            if (await q.optedOut.get(lead.email) || await q.hasUser.get(lead.email)) continue;
+            const r = await q.ins.run(lead.id, seq, "active", S.startAt + i * (S.spacingMin || 0) * 6e4, "{}", JSON.stringify({ enrolled_at: S.startAt + i * (S.spacingMin || 0) * 6e4 }), now);
+            if (r.changes) n++;
+          }
+        }
+        return n;
+      }
       const outSettings = async () => Object.assign({}, OUT_DEFAULTS, await kv("outreach-settings"));
       const oq = {
         lead: db.prepare("SELECT * FROM leads WHERE id = ?"),
@@ -18796,10 +18858,11 @@ var require_leads = __commonJS({
           if (lines.every((l) => /^- /.test(l))) return '<ul style="margin:0 0 16px;padding-left:20px">' + lines.map((l) => '<li style="margin:0 0 6px">' + link(l.slice(2)) + "</li>").join("") + "</ul>";
           return '<p style="margin:0 0 16px">' + lines.map(link).join("<br>") + "</p>";
         }).join("");
-        const foot = '<p style="margin:0 0 6px">Sent by ' + esc(OUT.SENDER) + '.</p><p style="margin:0 0 6px">' + link(footer) + '</p><p style="margin:0"><a href="' + esc(unsub) + '" style="color:#8A90A6">Unsubscribe in one click</a> and we will not email you again.</p>';
+        const footShown = footer === "{company_footer}" && OUT.series[seqKey] && OUT.series[seqKey].leads ? "" : footer;
+        const foot = '<p style="margin:0 0 6px">Sent by ' + esc(OUT.SENDER) + ".</p>" + (footShown ? '<p style="margin:0 0 6px">' + link(footShown) + "</p>" : "") + '<p style="margin:0"><a href="' + esc(unsub) + '" style="color:#8A90A6">Unsubscribe in one click</a> and we will not email you again.</p>';
         const html = '<!doctype html><html><body style="margin:0;background:#ffffff;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#141A33"><div style="max-width:560px;margin:0 auto;padding:24px 16px;font-size:16px;line-height:1.55">' + paras + '<div style="margin-top:24px;padding-top:16px;border-top:1px solid #E6E8F0;color:#8A90A6;font-size:12px;line-height:1.5">' + foot + "</div></div></body></html>";
-        const text = body + "\n\n--\nSent by " + OUT.SENDER + ".\n" + footer + "\n\nUnsubscribe: " + unsub;
-        return { subject, html, text, unsub, missing: fieldsIn(subject + "\n" + body + "\n" + footer) };
+        const text = body + "\n\n--\nSent by " + OUT.SENDER + ".\n" + (footShown ? footShown + "\n" : "") + "\nUnsubscribe: " + unsub;
+        return { subject, html, text, unsub, missing: fieldsIn(subject + "\n" + body + (OUT.series[seqKey] && OUT.series[seqKey].leads && footer === "{company_footer}" ? "" : "\n" + footer)) };
       }
       async function outEnroll(leadId, now) {
         now = now || Date.now();
@@ -18828,6 +18891,20 @@ var require_leads = __commonJS({
         }
         const S = OUT.series[row.seq], vars = JSON.parse(row.vars || "{}"), sent = JSON.parse(row.sent || "{}"), base = vars.enrolled_at || row.start;
         const v = outVars(await oq.lead2.get(row.lead_id), await outSettings()), out = [];
+        if (S.leads) {
+          if (!S.leads.includes(row.lead_id)) {
+            await stop2("not listed");
+            return [];
+          }
+          if (now < S.startAt) return [];
+          const uk = new Date(new Date(now).toLocaleString("en-US", { timeZone: "Europe/London" }));
+          if (uk.getDay() === 0 || uk.getDay() === 6 || uk.getHours() < 8 || uk.getHours() >= 18) return [];
+          if (!cfg.email.provider && !cfg.testClock) {
+            await q.save.run(row.idx, "waiting", null, row.sent, JSON.stringify(Object.assign(vars, { missing: ["email provider"] })), now, row.lead_id);
+            return [];
+          }
+          v.sender_name = v.sender_name || "The Booking Booster team";
+        }
         let idx = row.idx, nextAt = null, status = "active";
         while (idx < S.steps.length) {
           const step = S.steps[idx], due = step.day <= 1 ? base : dayAt(base, step.day - 1);
@@ -18868,6 +18945,7 @@ var require_leads = __commonJS({
         series: OUT.series,
         active: outActive,
         enroll: outEnroll,
+        enrollListed: outEnrollListed,
         settings: outSettings,
         saveSettings: async (s) => setKv("outreach-settings", Object.assign(await outSettings(), s)),
         sample: (seq, key) => {
@@ -30468,6 +30546,7 @@ Disallow: /
         }
         if (p === "/admin/leads/run" && cfg.testClock && await isAdmin(req)) {
           const b = await jsonBody(req, 1e3);
+          await leads.outreach.enrollListed(+b.at || Date.now());
           return json(res, { sent: await leads.run(+b.at || Date.now()) });
         }
         if (p === "/admin/leads/import") return await leadImportPost(req, res);
@@ -31241,7 +31320,7 @@ Disallow: /
       } catch (e) {
         log("visits", e.message);
       }
-      bg("leads", leads.run(t));
+      bg("leads", leads.outreach.enrollListed(t).then(() => leads.run(t)));
       bg("host email", hostMail.run(t));
       bg("campaigns", campaigns.run(t));
       bg("flows", flows.run(t));

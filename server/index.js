@@ -963,7 +963,7 @@ async function route(req, res) {
   if (p.startsWith('/admin/') && m === 'POST') {
     if (p === '/admin/hostmail/run' && cfg.testClock && await isAdmin(req)) { const b = await jsonBody(req, 1e3); return json(res, { sent: await hostMail.run(+b.at || Date.now()) }); } // test servers only
     if (p === '/admin/leads/outreach/enroll' && cfg.testClock && await isAdmin(req)) { const b = await jsonBody(req, 1e3); return json(res, await leads.outreach.enroll(+b.id, +b.at || undefined)); } // test servers only, until the outreach series are switched on
-    if (p === '/admin/leads/run' && cfg.testClock && await isAdmin(req)) { const b = await jsonBody(req, 1e3); return json(res, { sent: await leads.run(+b.at || Date.now()) }); } // test servers only: run the clock forward
+    if (p === '/admin/leads/run' && cfg.testClock && await isAdmin(req)) { const b = await jsonBody(req, 1e3); await leads.outreach.enrollListed(+b.at || Date.now()); return json(res, { sent: await leads.run(+b.at || Date.now()) }); } // test servers only: run the clock forward
     if (p === '/admin/leads/import') return await leadImportPost(req, res);
     return await adminPost(req, res, p);
   }
@@ -1531,7 +1531,7 @@ async function runTick(t) {
   if (daily) last.daily = t;
   await kvSet.run('jobs:last', JSON.stringify(last)); // claim this run first, so a second caller does not repeat it
   try { await visits.flush(ws); } catch (e) { log('visits', e.message); }
-  bg('leads', leads.run(t));
+  bg('leads', leads.outreach.enrollListed(t).then(() => leads.run(t))); // the owner-approved one-off company test emails enrol at their start time
   bg('host email', hostMail.run(t));
   bg('campaigns', campaigns.run(t));
   bg('flows', flows.run(t));

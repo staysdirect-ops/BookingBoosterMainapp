@@ -66,6 +66,20 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
   const OUT = require('./outreach-emails');
   const outActive = k => !!(OUT.series[k] && (OUT.series[k].active === true || (cfg.testClock && (cfg.outreachTestOn || []).includes(k))));
   const OUT_DEFAULTS = { link: '', sender_name: '', company_footer: '' };
+  // A listed one-off series (company-test-a/b): enrols exactly its lead ids, spaced from startAt. Returns how many were added.
+  async function outEnrollListed(now) {
+    now = now || Date.now(); let n = 0;
+    for (const [seq, S] of Object.entries(OUT.series)) {
+      if (!S.leads || !outActive(seq) || now < S.startAt - 36e5) continue;
+      for (let i = 0; i < S.leads.length; i++) {
+        const lead = await oq.lead.get(S.leads[i]); if (!lead || !lead.email || lead.kind !== 'import') continue;
+        if (await q.optedOut.get(lead.email) || await q.hasUser.get(lead.email)) continue;
+        const r = await q.ins.run(lead.id, seq, 'active', S.startAt + i * (S.spacingMin || 0) * 6e4, '{}', JSON.stringify({ enrolled_at: S.startAt + i * (S.spacingMin || 0) * 6e4 }), now);
+        if (r.changes) n++;
+      }
+    }
+    return n;
+  }
   const outSettings = async () => Object.assign({}, OUT_DEFAULTS, await kv('outreach-settings'));
   const oq = {
     lead: db.prepare('SELECT * FROM leads WHERE id = ?'),
@@ -92,12 +106,13 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
       if (lines.every(l => /^- /.test(l))) return '<ul style="margin:0 0 16px;padding-left:20px">' + lines.map(l => '<li style="margin:0 0 6px">' + link(l.slice(2)) + '</li>').join('') + '</ul>';
       return '<p style="margin:0 0 16px">' + lines.map(link).join('<br>') + '</p>';
     }).join('');
-    const foot = '<p style="margin:0 0 6px">Sent by ' + esc(OUT.SENDER) + '.</p><p style="margin:0 0 6px">' + link(footer) + '</p><p style="margin:0"><a href="' + esc(unsub) + '" style="color:#8A90A6">Unsubscribe in one click</a> and we will not email you again.</p>';
+    const footShown = footer === '{company_footer}' && OUT.series[seqKey] && OUT.series[seqKey].leads ? '' : footer;
+    const foot = '<p style="margin:0 0 6px">Sent by ' + esc(OUT.SENDER) + '.</p>' + (footShown ? '<p style="margin:0 0 6px">' + link(footShown) + '</p>' : '') + '<p style="margin:0"><a href="' + esc(unsub) + '" style="color:#8A90A6">Unsubscribe in one click</a> and we will not email you again.</p>';
     const html = '<!doctype html><html><body style="margin:0;background:#ffffff;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#141A33">' +
       '<div style="max-width:560px;margin:0 auto;padding:24px 16px;font-size:16px;line-height:1.55">' + paras +
       '<div style="margin-top:24px;padding-top:16px;border-top:1px solid #E6E8F0;color:#8A90A6;font-size:12px;line-height:1.5">' + foot + '</div></div></body></html>';
-    const text = body + '\n\n--\nSent by ' + OUT.SENDER + '.\n' + footer + '\n\nUnsubscribe: ' + unsub;
-    return { subject, html, text, unsub, missing: fieldsIn(subject + '\n' + body + '\n' + footer) };
+    const text = body + '\n\n--\nSent by ' + OUT.SENDER + '.\n' + (footShown ? footShown + '\n' : '') + '\nUnsubscribe: ' + unsub;
+    return { subject, html, text, unsub, missing: fieldsIn(subject + '\n' + body + (OUT.series[seqKey] && OUT.series[seqKey].leads && footer === '{company_footer}' ? '' : '\n' + footer)) };
   }
   // Puts an imported lead on the outreach series for its source tag. Refused while that series is inactive.
   async function outEnroll(leadId, now) {
@@ -119,6 +134,14 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
     if (await q.hasUser.get(row.email)) { await stop('converted'); return []; }
     const S = OUT.series[row.seq], vars = JSON.parse(row.vars || '{}'), sent = JSON.parse(row.sent || '{}'), base = vars.enrolled_at || row.start;
     const v = outVars(await oq.lead2.get(row.lead_id), await outSettings()), out = [];
+    if (S.leads) {
+      if (!S.leads.includes(row.lead_id)) { await stop('not listed'); return []; }
+      if (now < S.startAt) return [];
+      const uk = new Date(new Date(now).toLocaleString('en-US', { timeZone: 'Europe/London' }));
+      if (uk.getDay() === 0 || uk.getDay() === 6 || uk.getHours() < 8 || uk.getHours() >= 18) return []; // business hours only (UK, weekdays 8am to 6pm)
+      if (!cfg.email.provider && !cfg.testClock) { await q.save.run(row.idx, 'waiting', null, row.sent, JSON.stringify(Object.assign(vars, { missing: ['email provider'] })), now, row.lead_id); return []; } // no real sender: hold, never mark as sent
+      v.sender_name = v.sender_name || 'The Booking Booster team';
+    }
     let idx = row.idx, nextAt = null, status = 'active';
     while (idx < S.steps.length) {
       const step = S.steps[idx], due = step.day <= 1 ? base : dayAt(base, step.day - 1);
@@ -135,7 +158,7 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
     return out;
   }
   const outreach = {
-    series: OUT.series, active: outActive, enroll: outEnroll, settings: outSettings,
+    series: OUT.series, active: outActive, enroll: outEnroll, enrollListed: outEnrollListed, settings: outSettings,
     saveSettings: async s => setKv('outreach-settings', Object.assign(await outSettings(), s)),
     sample: (seq, key) => { const S = OUT.series[seq], step = S && S.steps.find(x => x.key === key); return step ? outRender(seq, step, {}, null) : null; },
   };
