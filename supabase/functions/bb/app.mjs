@@ -28164,7 +28164,7 @@ var require_email_finder = __commonJS({
       async function companies(limit, conc) {
         limit = limit || 15;
         conc = conc || 5;
-        const rows = (await db.prepare(`SELECT id, name, email, data FROM leads WHERE kind = 'import' AND COALESCE(email, '') <> '' AND data NOT LIKE '%"company_check"%' ORDER BY id LIMIT ?`).all(limit * 3)).filter((r) => !FREE.test(r.email)).slice(0, limit);
+        const rows = await db.prepare(`SELECT id, name, email, data FROM leads WHERE kind = 'import' AND COALESCE(email, '') <> '' AND data NOT LIKE '%"company_check"%' ORDER BY id LIMIT ?`).all(limit);
         let done = 0, found = 0;
         const work = rows.map((r) => async () => {
           let d = {};
@@ -28175,7 +28175,8 @@ var require_email_finder = __commonJS({
           }
           const site = d.Website, name = d["Business / property name"] || r.name;
           let res = { state: "no site" };
-          if (/^https?:\/\//i.test(site || "")) {
+          if (FREE.test(r.email)) res = { state: "personal address" };
+          else if (/^https?:\/\//i.test(site || "")) {
             const pages = [site];
             if (d["Email source"] && d["Email source"] !== site) pages.push(d["Email source"]);
             res = { state: "unknown" };

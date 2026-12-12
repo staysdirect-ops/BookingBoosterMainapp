@@ -153,14 +153,15 @@ module.exports = function ({ db, log, fetch: fx, now }) {
   // the email came from. Research only. Kept in data.company_check; the 'Entity type (PECR)' column is left alone.
   async function companies(limit, conc) {
     limit = limit || 15; conc = conc || 5;
-    const rows = (await db.prepare("SELECT id, name, email, data FROM leads WHERE kind = 'import' AND COALESCE(email, '') <> '' AND data NOT LIKE '%\"company_check\"%' ORDER BY id LIMIT ?").all(limit * 3))
-      .filter(r => !FREE.test(r.email)).slice(0, limit);
+    const rows = (await db.prepare("SELECT id, name, email, data FROM leads WHERE kind = 'import' AND COALESCE(email, '') <> '' AND data NOT LIKE '%\"company_check\"%' ORDER BY id LIMIT ?").all(limit));
     let done = 0, found = 0;
     const work = rows.map(r => async () => {
       let d = {}; try { d = JSON.parse(r.data || '{}') || {}; } catch (_) { return; }
       const site = d.Website, name = d['Business / property name'] || r.name;
       let res = { state: 'no site' };
-      if (/^https?:\/\//i.test(site || '')) {
+      // a personal address (Gmail, BT...) is marked without a visit, so it can't hold up the queue
+      if (FREE.test(r.email)) res = { state: 'personal address' };
+      else if (/^https?:\/\//i.test(site || '')) {
         const pages = [site]; if (d['Email source'] && d['Email source'] !== site) pages.push(d['Email source']);
         res = { state: 'unknown' };
         for (const u of pages) { const p = await get(u); if (u === site && p.text) res.booking = engineIn(p.text); if (!p.text) { if (u === site) res = { state: p.err || 'no page (' + p.status + ')' }; continue; } const c = companyIn(p.text, name, site); if (c.state === 'company') { res = Object.assign(c, { from: u, booking: res.booking }); break; } }
