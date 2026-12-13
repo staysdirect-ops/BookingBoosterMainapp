@@ -173,6 +173,7 @@ function comingSoon(res, w) { return send(res, 503, pages.plain({ title: 'Coming
 function sitemapOf(w, site) { return site.includes('/s/' + w.slug + '/') ? cfg.baseUrl + '/s/' + w.slug + '/sitemap.xml' : new URL(site).origin + '/sitemap.xml'; }
 async function autoIndex(w, o) {
   const s = w.state, out = [], now = new Date().toISOString();
+  if (s.account.internal) return out; // our own test accounts are never sent to search engines
   for (const prop of s.properties.filter(x => x.published !== false && !building(x))) {
     // The daily run waits for the host's own photos: a site still showing drawings is not worth a first crawl.
     // Submit now in the console still sends it straight away.
@@ -428,6 +429,7 @@ async function signup(req, res) {
   const uid = await auth.createUser({ email, name, password: pw, workspaceId: wid });
   if (b.property && b.property.name) await addFirstHome(wid, b, { name, email, business: a.business }, wantsBuy);
   // Pay first sends only the account: the plan choices still go to checkout.
+  if (!effects.channex.pub().sale) { b.addon = false; b.allChannels = ''; } // All channels is off sale: never bill for it
   if (b.addon || b.annual || b.allChannels) await ws.withWs(wid, BB => { const a = BB.store.get().account; if (b.addon) a.addon = true; if (b.annual) a.annual = true; if (b.allChannels) BB.act.joinAllChannels(b.allChannels === 'prices'); BB.store.commit({}); });
   await ws.setMeta(wid, { plan, billing_status: 'trial' });
   if (wantsFounding(req, b)) await kvSetQ.run('founding:' + wid, JSON.stringify({ at: Date.now() }));
@@ -920,7 +922,7 @@ async function route(req, res) {
     // Funnel checkouts hand off to /start?plan=Growth&annual=1&addon=1&email=…&name=…&business=… to prefill the sign-up.
     const q = k => String(u.searchParams.get(k) || '').trim().slice(0, 120);
     const pre = p === '/start' ? { plan: ['starter', 'growth', 'portfolio'].includes(q('plan').toLowerCase()) ? q('plan').toLowerCase() : undefined,
-      annual: q('annual') === '1', addon: q('addon') === '1', ref: aff.cookieCode(req), email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q('email')) ? q('email') : '', name: q('name'), business: q('business') } : {};
+      annual: q('annual') === '1', addon: q('addon') === '1' && effects.channex.pub().sale, ref: aff.cookieCode(req), email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q('email')) ? q('email') : '', name: q('name'), business: q('business') } : {};
     const co = publicCompany();
     // Founding offer: remembered for 30 days, so a host who comes back later from a call or a DM still gets it.
     const founding = p === '/start' && foundingOpen() && (u.searchParams.get('offer') === 'founding' || cookies(req).bb_offer === 'founding');
@@ -935,7 +937,7 @@ async function route(req, res) {
   if (p === '/sitemap.xml') {
     // Privacy and terms join the sitemap once a solicitor has reviewed them (LEGAL_REVIEWED); until then they say Draft and stay out of search.
     const list = [{ loc: cfg.baseUrl + '/' }, { loc: cfg.baseUrl + '/help' }, { loc: cfg.baseUrl + '/partners' }].concat(answers.list().map(x => ({ loc: cfg.baseUrl + x.path }))).concat(cfg.legalReviewed ? [{ loc: cfg.baseUrl + '/privacy' }, { loc: cfg.baseUrl + '/terms' }] : []);
-    for (const id of await ws.liveIds()) { const w = await ws.open(id); if (unpaid(w)) continue; for (const x of w.state.properties) if (x.published !== false && !building(x)) list.push({ loc: urls.site(w, x), lastmod: w.state.today }); }
+    for (const id of await ws.liveIds()) { const w = await ws.open(id); if (unpaid(w) || w.state.account.internal) continue; for (const x of w.state.properties) if (x.published !== false && !building(x)) list.push({ loc: urls.site(w, x), lastmod: w.state.today }); }
     return send(res, 200, seo.sitemap(list.filter(x => x.loc.startsWith(cfg.baseUrl))), 'application/xml');
   }
   if (p === '/llms.txt') return send(res, 200, mkt.llms(cfg.baseUrl, publicCompany()), 'text/plain; charset=utf-8');

@@ -19,7 +19,7 @@ test.before(async () => {
     else if (q.url.startsWith('/v1/subscriptions')) out = { data: [] };
     s.writeHead(200, { 'content-type': 'application/json' }); s.end(JSON.stringify(out));
   }); }).listen(0);
-  t = await start({ STRIPE_SECRET_KEY: 'sk_test_pf', STRIPE_WEBHOOK_SECRET: SECRET, STRIPE_API_BASE: 'http://localhost:' + mock.address().port,
+  t = await start({ CHANNEX_ON_SALE: '1', STRIPE_SECRET_KEY: 'sk_test_pf', STRIPE_WEBHOOK_SECRET: SECRET, STRIPE_API_BASE: 'http://localhost:' + mock.address().port,
     STRIPE_PRICE_GROWTH: 'price_g_m', STRIPE_PRICE_GROWTH_ANNUAL: 'price_g_y', STRIPE_PRICE_CALENDAR_SYNC: 'price_a_m', STRIPE_PRICE_CALENDAR_SYNC_ANNUAL: 'price_a_y' });
 });
 test.after(() => { t.stop(); mock.close(); });

@@ -15,9 +15,12 @@
   ];
   const ADDON = { name: 'All channels add-on', price: 15, all: 29 };
   // What the add-on adds a month: £15 for dates on every site, £29 with prices and minimum stays too (instead, not on top).
-  const addonP = ob => ob.addon ? (ob.allCh ? ADDON.all : ADDON.price) : 0;
+  const addonP = ob => ob.addon && SALE() ? (ob.allCh ? ADDON.all : ADDON.price) : 0;
   const hubWait = () => !!(BB.BOOT && BB.BOOT.mode === 'marketing' && BB.BOOT.hub && BB.BOOT.hub.need && !BB.BOOT.hub.live);
+  // All channels is off sale until our live channel account is in place (a server setting puts it back on sale).
+  const SALE = () => !!(BB.BOOT && BB.BOOT.hub && BB.BOOT.hub.sale);
   function addonCard(ob, u) {
+    if (!SALE()) return '';
     const opt = (v, t, price, d) => '<button type="button" class="s-allch' + (ob.addon && !!ob.allCh === (v === 'prices') ? ' on' : '') + '" data-act="allch" data-v="' + v + '" aria-pressed="' + (ob.addon && !!ob.allCh === (v === 'prices')) + '"><b>' + t + ' <em>£' + price + '/mo</em></b><small>' + d + '</small></button>';
     return '<div class="s-conn s-conn-addon' + (ob.addon ? ' on' : '') + '"><div class="s-conn-top"><span class="s-conn-ic">' + icon('sync') + '</span><span class="s-conn-t"><b>' + ADDON.name + '<span class="s-need">Optional · from £' + ADDON.price + ' a month</span></b><em>Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync. A booking anywhere closes the dates everywhere, and every booking lands in your console. No channel manager to pay for.</em></span>' +
       '<button type="button" class="switch" role="switch" id="s-addon-' + u + '" data-act="addon" aria-checked="' + !!ob.addon + '" aria-label="' + ADDON.name + '"></button></div>' +
@@ -37,7 +40,7 @@
   const ENGINES = [['chatgpt', 'ChatGPT'], ['gemini', 'Gemini'], ['perplexity', 'Perplexity'], ['claude', 'Claude'], ['google', 'Google AI Overviews']];
   const STAY_TYPES = [['cabin', 'Cabin or lodge'], ['cottage', 'Country cottage'], ['beach', 'Seaside cottage'], ['city', 'City apartment'], ['farm', 'Barn conversion'], ['hut', 'Shepherd’s hut']];
   const FAQ = [
-    ['Do I have to leave Airbnb or Vrbo?', 'No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, the optional All channels add-on (£15 a month) keeps your dates in step with Airbnb, Booking.com, Vrbo and 70+ other sites, so you never double book. For £29 a month instead, it also sends your prices and minimum stays to every site. We only change anything there if you switch it on.'],
+    ['Do I have to leave Airbnb or Vrbo?', 'No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, calendar links (included in your plan) keep your dates in step with Airbnb, Booking.com and Vrbo, so you never double book. We never change anything on those sites.'],
     ['How do guests pay?', 'By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. Security deposits are card holds that release on their own after checkout.'],
     ['What is AI visibility?', 'How often your holiday let shows up in ChatGPT, Gemini, Perplexity and Google when travellers ask where to stay. We check the questions guests ask about your area every week and fix the gaps.'],
     ['How long does setup take?', 'Paste your listing link and your site is live the same day on a free address. Connecting your own .co.uk domain, SEO pages and your guest list takes us about a week.'],
@@ -378,7 +381,7 @@
         '<p class="s-plan-bill">' + (an ? 'Billed ' + $(p.price * 10) + ' a year inc. VAT. You save ' + $(p.price * 2) + '.' : 'Billed monthly, inc. VAT. Cancel anytime.') + ' No setup fee.</p>' +
         '<ul>' + p.feats.map(f => '<li>' + icon('check') + f + '</li>').join('') + '</ul>' +
         '<button class="btn ' + (p.hot ? 'accent' : '') + ' block lg" data-act="start" data-plan="' + p.id + '">' + p.cta + '</button></article>').join('') + '</div>' +
-      '<div class="s-addon"><span class="s-addon-ic">' + icon('sync') + '</span><div><b>Optional: ' + ADDON.name + ' <em>+£' + ADDON.price + ' a month, or £' + ADDON.all + ' with price sync</em></b><p>Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync from your console. A booking anywhere closes the dates everywhere, so you never double book, and every booking lands in one calendar. With price sync, change your price once and every site updates. No channel manager to pay for.</p></div></div>' +
+      (!SALE() ? '' : '<div class="s-addon"><span class="s-addon-ic">' + icon('sync') + '</span><div><b>Optional: ' + ADDON.name + ' <em>+£' + ADDON.price + ' a month, or £' + ADDON.all + ' with price sync</em></b><p>Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync from your console. A booking anywhere closes the dates everywhere, so you never double book, and every booking lands in one calendar. With price sync, change your price once and every site updates. No channel manager to pay for.</p></div></div>') +
       '</div></section>';
   }
 
@@ -533,7 +536,8 @@
   function buildData(ob) {
     const d = ob.d, tn = town(d.area), beds = +d.bedrooms, sleeps = +d.sleeps;
     const first = d.name.trim().split(' ')[0];
-    const H = { cabin: 'Your fellside hideaway near ' + tn + '.', lake: 'Sea views and harbour mornings in ' + tn + '.', city: 'Georgian calm in the heart of ' + tn + '.' };
+    // Headlines state only what the host told us (the town): the theme is a look, not a fact about the home.
+    const H = { cabin: 'A cosy base for exploring ' + tn + '.', lake: 'Slow mornings and easy days in ' + tn + '.', city: 'A comfortable stay in ' + tn + '.' };
     const AM = { cabin: ['Hot tub', 'Wood burner', 'Fell views'], lake: ['Sea view', 'Harbour five minutes’ walk', 'Garden with fire pit'], city: ['King-size bed', 'Espresso machine', 'Washer-dryer'] }[ob.theme];
     return {
       name: d.name.trim(), short: d.name.trim().split(' ').slice(0, 2).join(' '), theme: ob.theme, domain: ob.domain, nightly: +d.nightly, maxGuests: sleeps, bedrooms: beds, baths: Math.max(1, Math.round(beds / 2)),

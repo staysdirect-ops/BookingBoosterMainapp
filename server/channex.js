@@ -53,7 +53,7 @@ module.exports = function ({ cfg, ws, db, log }) {
     gateCache = { at: Date.now(), ready: ready(), paying, need, live: ready() && (C.always || paying >= need) };
     return gateCache;
   }
-  const pub = () => { const g = gateCache || { ready: ready(), paying: 0, need: +C.minHosts || 0, live: false }; return { ready: g.ready, live: g.live, paying: g.paying, need: g.need, provider: 'Channex.io' }; }; // provider: the name Booking.com and Expedia list us under
+  const pub = () => { const g = gateCache || { ready: ready(), paying: 0, need: +C.minHosts || 0, live: false }; return { sale: !!C.onSale, ready: g.ready, live: g.live, paying: g.paying, need: g.need, provider: 'Channex.io' }; }; // provider: the name Booking.com and Expedia list us under
 
   /* ---------- property index: Channex property id -> workspace and home ---------- */
   const idx = async pid => { const r = await kvGet.get('channex:prop:' + pid); return r ? JSON.parse(r.v) : null; };
