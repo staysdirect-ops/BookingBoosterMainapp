@@ -764,27 +764,31 @@
   // Pay first: one screen with the plan and the account, then Stripe Checkout. Setting up the site comes after payment.
   function payStart(inst) {
     const ob = inst.st.ob, p = plan(ob.plan), total = perMonth(p, ob.annual) + addonP(ob), u = inst.uid;
+    // Founding host offer (from /founding): monthly only, the first month at the founding price, then the normal price.
+    const fo = ob.founding && !ob.annual, first = fo ? ob.offerPrice + addonP(ob) : total;
+    const banner = ob.founding ? '<p class="s-ob-sub" role="note"><b>Founding host offer: your first month is £' + ob.offerPrice + '</b>, then £' + p.price + ' a month. For the first 100 hosts only, on monthly billing. Cancel before your second month and you pay nothing more.</p>' : '';
     const tabs = '<div class="s-tabs s-dmode" role="tablist" aria-label="Billing">' + [['m', 'Monthly'], ['y', 'Yearly, 2 months free']].map(([k, t]) => '<button type="button" role="tab" aria-selected="' + (ob.annual === (k === 'y')) + '" data-obbill="' + k + '">' + t + '</button>').join('') + '</div>';
     return '<div class="s-ob s-ob-pay"><header class="s-ob-top"><div class="s-w s-ob-top-in"><button class="s-logo" data-act="home" aria-label="Back to the Bookingbooster home page">' + BB.lockup() + '</button>' +
       '<button class="btn ghost sm" data-act="home"><span class="s-exit-l">Back to the home page</span><span class="s-exit-s">Exit</span></button></div></header>' +
       '<div class="s-w s-ob-body"><main class="s-ob-main" id="s-ob-main-' + u + '">' +
         '<h1 class="s-ob-h">Start your booking site.</h1><p class="s-ob-sub">Create your account and pay your first ' + (ob.annual ? 'year' : 'month') + '. Straight after, we help you set up your site: import your listing, choose a look and pick a domain. It takes about five minutes.</p>' +
-        tabs +
+        banner + tabs +
         '<div class="s-obplans"><div class="s-obplan on"><span class="s-obplan-h"><b>' + p.name + '</b></span>' +
-          '<span class="s-amt"><b class="num">£' + perMonth(p, ob.annual) + '</b><span>/ month</span></span><span class="s-plan-tag">' + (ob.annual ? 'Billed ' + $(p.price * 10) + ' a year' : 'Billed monthly') + ', inc. VAT. No setup fee. Cancel anytime.</span>' +
+          (fo ? '<span class="s-amt"><b class="num">£' + ob.offerPrice + '</b><span>first month</span></span><span class="s-plan-tag">Then £' + p.price + ' a month, billed monthly, inc. VAT. No setup fee. Cancel anytime.</span>'
+            : '<span class="s-amt"><b class="num">£' + perMonth(p, ob.annual) + '</b><span>/ month</span></span><span class="s-plan-tag">' + (ob.annual ? 'Billed ' + $(p.price * 10) + ' a year' : 'Billed monthly') + ', inc. VAT. No setup fee. Cancel anytime.</span>') +
           '<ul>' + p.feats.map(f => '<li>' + icon('check') + f + '</li>').join('') + '</ul></div></div>' +
         addonCard(ob, u) +
         '<form data-form="pay" class="s-ob-form" novalidate>' + acctFields(inst) +
-          '<div class="s-ob-nav"><span></span><button class="btn primary lg s-glow" type="submit"' + (ob.paying ? ' disabled' : '') + '>' + icon('lock') + (ob.paying ? 'Opening Stripe…' : 'Pay £' + (ob.annual ? (p.price * 10 + addonP(ob) * 12).toLocaleString('en-GB') + ' and start' : total + ' and start')) + '</button></div>' +
-          '<p class="s-fine">' + icon('lock') + 'You pay securely with Stripe. ' + (ob.annual ? 'The plan renews every year.' : 'The plan renews every month.') + ' Prices include VAT.</p></form>' +
+          '<div class="s-ob-nav"><span></span><button class="btn primary lg s-glow" type="submit"' + (ob.paying ? ' disabled' : '') + '>' + icon('lock') + (ob.paying ? 'Opening Stripe…' : 'Pay £' + (ob.annual ? (p.price * 10 + addonP(ob) * 12).toLocaleString('en-GB') + ' and start' : first + ' and start')) + '</button></div>' +
+          '<p class="s-fine">' + icon('lock') + 'You pay securely with Stripe. ' + (ob.annual ? 'The plan renews every year.' : fo ? 'From your second month the plan is £' + total + ' a month.' : 'The plan renews every month.') + ' Prices include VAT.</p></form>' +
       '</main></div></div>';
   }
   function payNow(inst) {
     const ob = inst.st.ob, a = ob.acct || {}, e = acctError(a);
     if (e) { ob.acctErr = e; inst.render(); return; }
     ob.paying = true; inst.render();
-    BB.api.call(BB.BOOT.signupUrl, { account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon })
-      .then(j => { const to = j.redirect || '/app/pay', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); T('InitiateCheckout', { value: ob.annual ? 1970 : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
+    BB.api.call(BB.BOOT.signupUrl, { account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon, offer: ob.founding && !ob.annual ? 'founding' : '' })
+      .then(j => { const to = j.redirect || '/app/pay', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); T('InitiateCheckout', { value: ob.annual ? 1970 : ob.founding ? ob.offerPrice : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
   }
 
   function onboard(inst) {
@@ -823,7 +827,7 @@
     create(root, opts, inst) {
       inst.uid = Math.random().toString(36).slice(2, 7); inst.timers = []; inst.ref = opts.ref || '';
       Object.assign(inst.st, { view: opts.view || 'home', anim: true, menu: false, rev: 80000, share: 30, tour: 'console', annual: false, faq: 0,
-        ai: { town: 'Keswick', type: 'cabin', phase: 'idle', step: 0, err: '' }, ob: Object.assign(newOb(opts.plan), { annual: !!opts.annual, addon: !!opts.addon },
+        ai: { town: 'Keswick', type: 'cabin', phase: 'idle', step: 0, err: '' }, ob: Object.assign(newOb(opts.plan), { annual: !!opts.annual, addon: !!opts.addon, founding: opts.offer === 'founding', offerPrice: +opts.offerPrice || 1 },
           opts.email || opts.name || opts.business ? { acct: { name: opts.name || '', email: opts.email || '', password: '', business: opts.business || '', ref: opts.ref || '', terms: false } } : {}) });
       if (opts.view === 'pricing') inst.pendingScroll = 'pricing';
       root.classList.add('x-site');

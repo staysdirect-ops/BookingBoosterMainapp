@@ -93,14 +93,27 @@ module.exports = function (cfg) {
       for (const it of have) if (pid(it) !== want) await api('DELETE', '/subscription_items/' + it.id, { proration_behavior: 'create_prorations' });
       return { changed: true };
     },
-    async subscribe({ customer, customerEmail, plan, addon, tier, annual, successUrl, cancelUrl, meta }) {
+    // Founding-host coupon: takes the first monthly invoice down to the founding price (£1), once, for the first N hosts.
+    // Made on first use with a fixed id, so every server finds the same one. Returns the coupon id, or null if it is
+    // used up, expired or the offer is off.
+    async foundingCoupon() {
+      const F = cfg.founding; if (!F || !F.on) return null;
+      const off = Math.round(197 * 100 - F.price * 100), id = 'BB_FOUNDING_' + off + '_' + F.spots + '_' + String(F.until).replace(/-/g, '');
+      const redeemBy = Math.floor(Date.parse(F.until + 'T23:59:59Z') / 1000);
+      if (!(redeemBy > Date.now() / 1000)) return null;
+      let c = null;
+      try { c = await api('GET', '/coupons/' + id); } catch (e) { if (!e.stripe || e.stripe.code !== 'resource_missing') throw e; }
+      if (!c) c = await api('POST', '/coupons', { id, name: 'Founding host: first month £' + F.price, amount_off: off, currency: 'gbp', duration: 'once', max_redemptions: F.spots, redeem_by: redeemBy, metadata: { offer: 'founding' } });
+      return c && c.valid !== false ? c.id : null;
+    },
+    async subscribe({ customer, customerEmail, plan, addon, tier, annual, successUrl, cancelUrl, meta, coupon }) {
       // Annual billing (2 months free) uses the yearly prices; the add-on then bills yearly too, at 12 × £15.
       // No setup fee and no free month: the first month (or year) is paid at checkout, before the host sets anything up.
       const P = cfg.stripe.prices, yearly = annual && P[plan + 'Annual'];
       const price = yearly ? P[plan + 'Annual'] : P[plan]; if (!price) throw new Error('No Stripe price is set for the ' + plan + ' plan.');
       const add = tier === 'all' ? (yearly ? P.allChannelsAnnual : P.allChannels) || (yearly ? P.addonAnnual : P.addon) : yearly ? P.addonAnnual : P.addon;
       const items = [{ price, quantity: 1 }]; if (addon && add) items.push({ price: add, quantity: 1 });
-      const s = await api('POST', '/checkout/sessions', { mode: 'subscription', customer: customer || undefined, customer_email: customer ? undefined : customerEmail, line_items: items, success_url: successUrl, cancel_url: cancelUrl, subscription_data: { metadata: meta }, metadata: meta, allow_promotion_codes: true });
+      const s = await api('POST', '/checkout/sessions', Object.assign({ mode: 'subscription', customer: customer || undefined, customer_email: customer ? undefined : customerEmail, line_items: items, success_url: successUrl, cancel_url: cancelUrl, subscription_data: { metadata: meta }, metadata: meta }, coupon ? { discounts: [{ coupon }] } : { allow_promotion_codes: true }));
       return { id: s.id, url: s.url };
     },
     // AI credit top-up: a one-off card payment to Bookingbooster (not to the host's own Stripe account).

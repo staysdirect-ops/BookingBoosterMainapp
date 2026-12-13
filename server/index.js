@@ -430,6 +430,7 @@ async function signup(req, res) {
   // Pay first sends only the account: the plan choices still go to checkout.
   if (b.addon || b.annual || b.allChannels) await ws.withWs(wid, BB => { const a = BB.store.get().account; if (b.addon) a.addon = true; if (b.annual) a.annual = true; if (b.allChannels) BB.act.joinAllChannels(b.allChannels === 'prices'); BB.store.commit({}); });
   await ws.setMeta(wid, { plan, billing_status: 'trial' });
+  if (wantsFounding(req, b)) await kvSetQ.run('founding:' + wid, JSON.stringify({ at: Date.now() }));
   await aff.attach(wid, ref);
   const token = await auth.startSession(uid), set = { 'set-cookie': cookie('bb_s', token, 30 * 86400) };
   // Pay first: with card billing on, the new host goes straight to Stripe Checkout from the account form, and sets up
@@ -484,10 +485,25 @@ async function setupHome(req, res, w) {
 // Paid, live, and no home yet: setup is the only thing to do. The team can still look around.
 const needsSetup = async (req, w) => w.kind === 'live' && !w.state.properties.length && !await isAdmin(req);
 
+/* ---------------- founding-host offer (launch week) ----------------
+   /founding (or /start?offer=founding) opens the sign-up with the founding price: £1 for the first month, then £197 a
+   month, monthly only, for the first cfg.founding.spots hosts. The host is marked in kv as founding:<workspace id>; the
+   Stripe coupon does the discount, and server/credits.js keeps the £1 month's AI allowance small. */
+const foundingOpen = () => !!(cfg.founding && cfg.founding.on && Date.now() <= Date.parse(cfg.founding.until + 'T23:59:59Z'));
+const kvGetQ = db.prepare('SELECT v FROM kv WHERE k = ?'), kvSetQ = db.prepare('INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)'), kvDelQ = db.prepare('DELETE FROM kv WHERE k = ?');
+const isFounding = async wid => !!await kvGetQ.get('founding:' + wid);
+const wantsFounding = (req, b) => foundingOpen() && !(b && b.annual) && ((b && b.offer === 'founding') || cookies(req).bb_offer === 'founding');
 // Plan checkout: the first month (or year) is paid today. Back to /app/pay/done, which confirms it without waiting for the webhook.
 async function planCheckout(w) {
   const r = await ws.row(w.id), plan = r.plan || w.state.account.plan;
-  return stripe.subscribe({ customer: r.stripe_customer || undefined, customerEmail: w.state.account.email, plan, addon: !!w.state.account.addon, tier: w.state.account.tier, annual: !!w.state.account.annual, successUrl: cfg.baseUrl + '/app/pay/done?session={CHECKOUT_SESSION_ID}', cancelUrl: cfg.baseUrl + '/app/pay', meta: { workspace: w.id, kind: 'plan', plan } });
+  // Founding host: the coupon takes the first month to £1. If the offer has filled up or closed, the host is taken off it
+  // and sent back to /app/pay, which then shows the full price, so nobody reaches Stripe expecting £1 and sees £197.
+  let coupon = null;
+  if (!w.state.account.annual && offPlan(r.billing_status) && r.billing_status !== 'cancelled' && await isFounding(w.id)) {
+    try { coupon = await stripe.foundingCoupon(); } catch (e) { log('founding coupon', e.message); }
+    if (!coupon) { await kvDelQ.run('founding:' + w.id); return { url: '/app/pay?msg=founding-full' }; }
+  }
+  return stripe.subscribe({ customer: r.stripe_customer || undefined, customerEmail: w.state.account.email, plan, addon: !!w.state.account.addon, tier: w.state.account.tier, annual: !!w.state.account.annual, successUrl: cfg.baseUrl + '/app/pay/done?session={CHECKOUT_SESSION_ID}', cancelUrl: cfg.baseUrl + '/app/pay', meta: Object.assign({ workspace: w.id, kind: 'plan', plan }, coupon ? { offer: 'founding' } : {}), coupon });
 }
 // The plan is paid (from the webhook or the return from Checkout, whichever comes first): open the console and say welcome once.
 async function planPaid(wid, customer, plan) {
@@ -578,15 +594,16 @@ function addonLine(s) {
 // Back from paying for the plan (/app/pay/done adds paid=1): our Meta Pixel and GA4 count the sale, on that one view only.
 async function planPaidTags(w, u) {
   if (u.searchParams.get('paid') !== '1' || (w.row || {}).billing_status !== 'active') return '';
-  return tracking.tags(await ourTrack.ids(), [['Purchase', { value: w.state.account.annual ? 1970 : 197, currency: 'GBP', id: w.id }]]);
+  return tracking.tags(await ourTrack.ids(), [['Purchase', { value: w.state.account.annual ? 1970 : await isFounding(w.id) ? cfg.founding.price : 197, currency: 'GBP', id: w.id }]]);
 }
-function payPage(w, note) {
+function payPage(w, note, founding) {
   const s = w.state, price = 197, ended = (w.row || {}).billing_status === 'cancelled';
-  const due = s.account.annual ? '£' + price * 10 + (ended ? ' for the year' : ' for your first year') : '£' + price + (ended ? ' for the month' : ' for your first month');
+  founding = founding && !ended && !s.account.annual;
+  const due = founding ? '£' + cfg.founding.price + ' for your first month (founding host offer), then £' + price + ' a month,' : s.account.annual ? '£' + price * 10 + (ended ? ' for the year' : ' for your first year') : '£' + price + (ended ? ' for the month' : ' for your first month');
   return authPage(ended ? 'Restart your plan' : 'Start your plan', (ended ? '<h1>Your plan has ended</h1><p>Your booking site is offline to guests. Pay ' + due + ' to restart your plan. Everything you set up is still here.</p>'
     : '<h1>One step left</h1><p>Pay ' + due + ' to open your console and start setting up ' + E((s.properties[0] || {}).name || s.account.business) + '.</p>') +
     (note ? '<p class="ok" role="status">' + E(note) + '</p>' : '') +
-    '<div class="card"><b>' + E(s.account.plan) + ' plan · ' + (s.account.annual ? '£' + price * 10 + ' a year' : '£' + price + ' a month') + ' inc. VAT</b><p style="margin:6px 0 0">No setup fee. You pay ' + (s.account.annual ? 'the year' : 'the first month') + ' today, then it renews automatically. No commission on any booking. Guest card fees are passed on at Stripe’s cost (about 1.5% + 20p per payment), with nothing added. Cancel anytime.</p>' + addonLine(s) + '</div>' +
+    '<div class="card"><b>' + E(s.account.plan) + ' plan · ' + (s.account.annual ? '£' + price * 10 + ' a year' : '£' + price + ' a month') + ' inc. VAT</b><p style="margin:6px 0 0">No setup fee. ' + (founding ? 'Founding host offer: you pay £' + cfg.founding.price + ' today for your first month, then £' + price + ' a month from next month. Cancel before then and you pay nothing more.' : 'You pay ' + (s.account.annual ? 'the year' : 'the first month') + ' today, then it renews automatically.') + ' No commission on any booking. Guest card fees are passed on at Stripe’s cost (about 1.5% + 20p per payment), with nothing added. Cancel anytime.</p>' + addonLine(s) + '</div>' +
     '<form method="post" action="/app/billing/start"><button>Pay securely with Stripe</button></form>' +
     '<div class="links"><a href="mailto:' + E(cfg.company.support) + '">Questions? Email us</a><a href="/app/account">Your account</a></div>' +
     '<form method="post" action="/logout" style="margin-top:8px"><button class="link" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer">Sign out</button></form>');
@@ -897,6 +914,7 @@ async function route(req, res) {
 
   /* marketing site */
   if (p === '/signup' || p === '/register' || p === '/join') return redirect(res, '/start' + u.search);
+  if (p === '/founding') { const q = new URLSearchParams(u.search); q.set('offer', 'founding'); return redirect(res, '/start?' + q); }
   if (p === '/' || p === '/pricing' || p === '/start') {
     const view = p === '/start' ? 'onboard' : 'home';
     // Funnel checkouts hand off to /start?plan=Growth&annual=1&addon=1&email=…&name=…&business=… to prefill the sign-up.
@@ -904,9 +922,13 @@ async function route(req, res) {
     const pre = p === '/start' ? { plan: ['starter', 'growth', 'portfolio'].includes(q('plan').toLowerCase()) ? q('plan').toLowerCase() : undefined,
       annual: q('annual') === '1', addon: q('addon') === '1', ref: aff.cookieCode(req), email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q('email')) ? q('email') : '', name: q('name'), business: q('business') } : {};
     const co = publicCompany();
+    // Founding offer: remembered for 30 days, so a host who comes back later from a call or a DM still gets it.
+    const founding = p === '/start' && foundingOpen() && (u.searchParams.get('offer') === 'founding' || cookies(req).bb_offer === 'founding');
+    if (founding) { pre.offer = 'founding'; pre.offerPrice = cfg.founding.price; }
+    const offerCookie = founding && u.searchParams.get('offer') === 'founding' ? { 'set-cookie': cookie('bb_offer', 'founding', 30 * 86400) } : {};
     return send(res, 200, pages.page({ title: p === '/start' ? 'Start your booking site · Bookingbooster' : mkt.TITLE, description: mkt.DESCRIPTION,
       head: await ourTags() + mkt.head(cfg.baseUrl, p) + (p === '/' ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : '') + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : '') + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : '') : ''), content: p === '/' ? mkt.content(cfg.baseUrl, co) : '',
-      boot: { mode: 'marketing', state: marketing(), opts: Object.assign({ view }, pre), company: co, signupUrl: '/api/signup', hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', payFirst: stripe.enabled, loggedIn: !!await me(req) } }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' });
+      boot: { mode: 'marketing', state: marketing(), opts: Object.assign({ view }, pre), company: co, signupUrl: '/api/signup', hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', payFirst: stripe.enabled, loggedIn: !!await me(req) } }), 'text/html; charset=utf-8', Object.assign({ 'cache-control': 'no-cache' }, offerCookie));
   }
   if (m === 'GET' && Object.hasOwn(answers.PAGES, p)) { const a = answers.render(cfg.baseUrl, p); return send(res, 200, pages.plain({ title: a.title, head: await ourTags() + a.head, body: a.body, wide: 'read', index: true }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' }); }
   if (p === '/robots.txt') return send(res, 200, seo.robots(cfg.baseUrl + '/sitemap.xml'), 'text/plain; charset=utf-8');
@@ -1020,7 +1042,8 @@ async function route(req, res) {
     if (!s) return p.startsWith('/api/') ? json(res, { error: 'Sign in again' }, 401) : redirect(res, '/login?next=' + encodeURIComponent(p));
     const w = await ws.open(s.workspace_id); if (!w) return json(res, { error: 'Workspace missing' }, 500);
     if (!PAY_OPEN.includes(p) && !p.startsWith('/app/account/') && await mustPay(req, w)) return p.startsWith('/api/') ? json(res, { error: 'Start your plan to begin setting up.', redirect: '/app/pay' }, 402) : redirect(res, '/app/pay');
-    if (p === '/app/pay') { if (!await mustPay(req, w)) return redirect(res, '/app'); return send(res, 200, payPage(w, u.searchParams.get('msg') === 'pending' ? 'We are still confirming your payment with Stripe. Refresh this page in a minute.' : '')); }
+    if (p === '/app/pay') { if (!await mustPay(req, w)) return redirect(res, '/app'); const msgQ = u.searchParams.get('msg');
+      return send(res, 200, payPage(w, msgQ === 'pending' ? 'We are still confirming your payment with Stripe. Refresh this page in a minute.' : msgQ === 'founding-full' ? 'Sorry, the founding host offer has now closed, so the price below is our normal price. Questions? Email us before you pay.' : '', await isFounding(w.id))); }
     if (p === '/app/pay/done') {
       const sid = String(u.searchParams.get('session') || '');
       if (/^cs_[A-Za-z0-9_]+$/.test(sid) && stripe.enabled) {

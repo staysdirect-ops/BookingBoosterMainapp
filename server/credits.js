@@ -36,6 +36,7 @@ module.exports = function ({ cfg, db, log }) {
     recent: db.prepare('SELECT kind, amount, feature, model, tokens_in, tokens_out, created_at FROM ai_ledger WHERE workspace_id = ? ORDER BY created_at DESC, id DESC LIMIT ?'),
     usedSince: db.prepare("SELECT feature, count(*) AS n, coalesce(sum(amount), 0) AS total FROM ai_ledger WHERE workspace_id = ? AND kind = 'use' AND created_at >= ? GROUP BY feature"),
     ws: db.prepare('SELECT kind, billing_status, created_at FROM workspaces WHERE id = ?'),
+    founding: db.prepare('SELECT v FROM kv WHERE k = ?'),
   };
 
   // The billing month: counted from the day the plan started (the anchor), like Stripe counts it.
@@ -53,12 +54,16 @@ module.exports = function ({ cfg, db, log }) {
   }
   // How much the plan includes this month, by billing status. Paid plans get the full allowance; a host who has not
   // paid, or whose plan is cancelled, gets none (top-ups still work).
-  async function allowanceFor(wid) {
+  // A founding host's first (£1) month gets the smaller founding allowance (cfg.founding.ai, £5); full from month two.
+  async function allowanceFor(wid, period) {
     const r = await q.ws.get(wid); if (!r) return 0;
     if (r.kind !== 'live') return C.demo;
     if (!cfg.stripe.key) return C.monthly; // card billing off (local runs, self-hosting): treat as paid
     const st = r.billing_status;
-    if (st === 'active' || st === 'past_due') return C.monthly;
+    if (st === 'active' || st === 'past_due') {
+      if (cfg.founding && String(period || 0) === '0' && await q.founding.get('founding:' + wid)) return Math.min(C.monthly, cfg.founding.ai);
+      return C.monthly;
+    }
     return 0;
   }
   const units = pounds => Math.round(Number(pounds) * UNIT);
@@ -75,7 +80,7 @@ module.exports = function ({ cfg, db, log }) {
     }
     const p = periodOf(num(r.anchor), now);
     if (String(p.n) !== String(r.period)) {
-      const a = units(await allowanceFor(wid));
+      const a = units(await allowanceFor(wid, p.n));
       await q.roll.run(String(p.n), a, a, now, wid, String(p.n));
       r = await q.get.get(wid);
     }
@@ -161,6 +166,6 @@ module.exports = function ({ cfg, db, log }) {
     return n >= TOPUP_MIN && n <= TOPUP_MAX ? n : null;
   }
 
-  return { enabled: C.enabled, check, charge, meter, cost, topup, summary, recent, topupAmount, money, UNIT, TOPUP_MIN, TOPUP_MAX, TOPUP_PRESETS, FEATURES, PRICES, periodOf };
+  return { enabled: C.enabled, check, charge, meter, cost, topup, summary, recent, topupAmount, money, UNIT, TOPUP_MIN, TOPUP_MAX, TOPUP_PRESETS, FEATURES, PRICES, periodOf, allowanceFor };
 };
 module.exports.PRICES = PRICES;
