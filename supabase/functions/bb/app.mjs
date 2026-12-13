@@ -10875,27 +10875,31 @@ body.p-lock { overflow: hidden; }
   // Pay first: one screen with the plan and the account, then Stripe Checkout. Setting up the site comes after payment.
   function payStart(inst) {
     const ob = inst.st.ob, p = plan(ob.plan), total = perMonth(p, ob.annual) + addonP(ob), u = inst.uid;
+    // Founding host offer (from /founding): monthly only, the first month at the founding price, then the normal price.
+    const fo = ob.founding && !ob.annual, first = fo ? ob.offerPrice + addonP(ob) : total;
+    const banner = ob.founding ? '<p class="s-ob-sub" role="note"><b>Founding host offer: your first month is \xA3' + ob.offerPrice + '</b>, then \xA3' + p.price + ' a month. For the first 100 hosts only, on monthly billing. Cancel before your second month and you pay nothing more.</p>' : '';
     const tabs = '<div class="s-tabs s-dmode" role="tablist" aria-label="Billing">' + [['m', 'Monthly'], ['y', 'Yearly, 2 months free']].map(([k, t]) => '<button type="button" role="tab" aria-selected="' + (ob.annual === (k === 'y')) + '" data-obbill="' + k + '">' + t + '</button>').join('') + '</div>';
     return '<div class="s-ob s-ob-pay"><header class="s-ob-top"><div class="s-w s-ob-top-in"><button class="s-logo" data-act="home" aria-label="Back to the Bookingbooster home page">' + BB.lockup() + '</button>' +
       '<button class="btn ghost sm" data-act="home"><span class="s-exit-l">Back to the home page</span><span class="s-exit-s">Exit</span></button></div></header>' +
       '<div class="s-w s-ob-body"><main class="s-ob-main" id="s-ob-main-' + u + '">' +
         '<h1 class="s-ob-h">Start your booking site.</h1><p class="s-ob-sub">Create your account and pay your first ' + (ob.annual ? 'year' : 'month') + '. Straight after, we help you set up your site: import your listing, choose a look and pick a domain. It takes about five minutes.</p>' +
-        tabs +
+        banner + tabs +
         '<div class="s-obplans"><div class="s-obplan on"><span class="s-obplan-h"><b>' + p.name + '</b></span>' +
-          '<span class="s-amt"><b class="num">\xA3' + perMonth(p, ob.annual) + '</b><span>/ month</span></span><span class="s-plan-tag">' + (ob.annual ? 'Billed ' + $(p.price * 10) + ' a year' : 'Billed monthly') + ', inc. VAT. No setup fee. Cancel anytime.</span>' +
+          (fo ? '<span class="s-amt"><b class="num">\xA3' + ob.offerPrice + '</b><span>first month</span></span><span class="s-plan-tag">Then \xA3' + p.price + ' a month, billed monthly, inc. VAT. No setup fee. Cancel anytime.</span>'
+            : '<span class="s-amt"><b class="num">\xA3' + perMonth(p, ob.annual) + '</b><span>/ month</span></span><span class="s-plan-tag">' + (ob.annual ? 'Billed ' + $(p.price * 10) + ' a year' : 'Billed monthly') + ', inc. VAT. No setup fee. Cancel anytime.</span>') +
           '<ul>' + p.feats.map(f => '<li>' + icon('check') + f + '</li>').join('') + '</ul></div></div>' +
         addonCard(ob, u) +
         '<form data-form="pay" class="s-ob-form" novalidate>' + acctFields(inst) +
-          '<div class="s-ob-nav"><span></span><button class="btn primary lg s-glow" type="submit"' + (ob.paying ? ' disabled' : '') + '>' + icon('lock') + (ob.paying ? 'Opening Stripe\u2026' : 'Pay \xA3' + (ob.annual ? (p.price * 10 + addonP(ob) * 12).toLocaleString('en-GB') + ' and start' : total + ' and start')) + '</button></div>' +
-          '<p class="s-fine">' + icon('lock') + 'You pay securely with Stripe. ' + (ob.annual ? 'The plan renews every year.' : 'The plan renews every month.') + ' Prices include VAT.</p></form>' +
+          '<div class="s-ob-nav"><span></span><button class="btn primary lg s-glow" type="submit"' + (ob.paying ? ' disabled' : '') + '>' + icon('lock') + (ob.paying ? 'Opening Stripe\u2026' : 'Pay \xA3' + (ob.annual ? (p.price * 10 + addonP(ob) * 12).toLocaleString('en-GB') + ' and start' : first + ' and start')) + '</button></div>' +
+          '<p class="s-fine">' + icon('lock') + 'You pay securely with Stripe. ' + (ob.annual ? 'The plan renews every year.' : fo ? 'From your second month the plan is \xA3' + total + ' a month.' : 'The plan renews every month.') + ' Prices include VAT.</p></form>' +
       '</main></div></div>';
   }
   function payNow(inst) {
     const ob = inst.st.ob, a = ob.acct || {}, e = acctError(a);
     if (e) { ob.acctErr = e; inst.render(); return; }
     ob.paying = true; inst.render();
-    BB.api.call(BB.BOOT.signupUrl, { account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon })
-      .then(j => { const to = j.redirect || '/app/pay', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); T('InitiateCheckout', { value: ob.annual ? 1970 : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
+    BB.api.call(BB.BOOT.signupUrl, { account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon, offer: ob.founding && !ob.annual ? 'founding' : '' })
+      .then(j => { const to = j.redirect || '/app/pay', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); T('InitiateCheckout', { value: ob.annual ? 1970 : ob.founding ? ob.offerPrice : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
   }
 
   function onboard(inst) {
@@ -10934,7 +10938,7 @@ body.p-lock { overflow: hidden; }
     create(root, opts, inst) {
       inst.uid = Math.random().toString(36).slice(2, 7); inst.timers = []; inst.ref = opts.ref || '';
       Object.assign(inst.st, { view: opts.view || 'home', anim: true, menu: false, rev: 80000, share: 30, tour: 'console', annual: false, faq: 0,
-        ai: { town: 'Keswick', type: 'cabin', phase: 'idle', step: 0, err: '' }, ob: Object.assign(newOb(opts.plan), { annual: !!opts.annual, addon: !!opts.addon },
+        ai: { town: 'Keswick', type: 'cabin', phase: 'idle', step: 0, err: '' }, ob: Object.assign(newOb(opts.plan), { annual: !!opts.annual, addon: !!opts.addon, founding: opts.offer === 'founding', offerPrice: +opts.offerPrice || 1 },
           opts.email || opts.name || opts.business ? { acct: { name: opts.name || '', email: opts.email || '', password: '', business: opts.business || '', ref: opts.ref || '', terms: false } } : {}) });
       if (opts.view === 'pricing') inst.pendingScroll = 'pricing';
       root.classList.add('x-site');
@@ -15207,6 +15211,10 @@ var require_config = __commonJS({
       // Partner programme (server/affiliates.js): share of every payment, how long a link is remembered, how long commission
       // is held for refunds, and the smallest payout (pence).
       // The bonus is capped at £25: a referred host must never cost more than £25 to win (the target cost per customer).
+      // Founding-host offer (launch week): the first month is £1, then the normal £197 a month. Card taken at checkout.
+      // Monthly plan only, capped at FOUNDING_SPOTS hosts and closing at FOUNDING_UNTIL (end of that day, UK). The £1 month
+      // includes FOUNDING_AI_CREDIT of AI (not the full £50), so a host who leaves after it costs us a few pounds at most.
+      founding: { on: E.FOUNDING_OFFER !== "off", price: Math.max(0.3, +(E.FOUNDING_PRICE || 1)), spots: Math.max(1, +(E.FOUNDING_SPOTS || 100)), until: E.FOUNDING_UNTIL || "2026-12-31", ai: Math.max(0, +(E.FOUNDING_AI_CREDIT || 5)) },
       affiliate: { bonus: Math.round(Math.max(0, Math.min(25, +(E.AFFILIATE_BONUS || 25))) * 100), cookieDays: Math.max(1, +(E.AFFILIATE_COOKIE_DAYS || 90)), holdDays: Math.max(0, +(E.AFFILIATE_HOLD_DAYS || 30)), minPayout: Math.round(Math.max(0, +(E.AFFILIATE_MIN_PAYOUT || 25)) * 100) },
       icalEveryMin: +(E.ICAL_SYNC_MINUTES || 10),
       googleVr: { partner: E.GOOGLE_VR_PARTNER || "bookingbooster" },
@@ -17082,14 +17090,32 @@ var require_stripe = __commonJS({
           for (const it of have) if (pid(it) !== want) await api("DELETE", "/subscription_items/" + it.id, { proration_behavior: "create_prorations" });
           return { changed: true };
         },
-        async subscribe({ customer, customerEmail, plan, addon, tier, annual, successUrl, cancelUrl, meta }) {
+        // Founding-host coupon: takes the first monthly invoice down to the founding price (£1), once, for the first N hosts.
+        // Made on first use with a fixed id, so every server finds the same one. Returns the coupon id, or null if it is
+        // used up, expired or the offer is off.
+        async foundingCoupon() {
+          const F = cfg.founding;
+          if (!F || !F.on) return null;
+          const off = Math.round(197 * 100 - F.price * 100), id = "BB_FOUNDING_" + off + "_" + F.spots + "_" + String(F.until).replace(/-/g, "");
+          const redeemBy = Math.floor(Date.parse(F.until + "T23:59:59Z") / 1e3);
+          if (!(redeemBy > Date.now() / 1e3)) return null;
+          let c = null;
+          try {
+            c = await api("GET", "/coupons/" + id);
+          } catch (e) {
+            if (!e.stripe || e.stripe.code !== "resource_missing") throw e;
+          }
+          if (!c) c = await api("POST", "/coupons", { id, name: "Founding host: first month \xA3" + F.price, amount_off: off, currency: "gbp", duration: "once", max_redemptions: F.spots, redeem_by: redeemBy, metadata: { offer: "founding" } });
+          return c && c.valid !== false ? c.id : null;
+        },
+        async subscribe({ customer, customerEmail, plan, addon, tier, annual, successUrl, cancelUrl, meta, coupon }) {
           const P = cfg.stripe.prices, yearly = annual && P[plan + "Annual"];
           const price = yearly ? P[plan + "Annual"] : P[plan];
           if (!price) throw new Error("No Stripe price is set for the " + plan + " plan.");
           const add = tier === "all" ? (yearly ? P.allChannelsAnnual : P.allChannels) || (yearly ? P.addonAnnual : P.addon) : yearly ? P.addonAnnual : P.addon;
           const items = [{ price, quantity: 1 }];
           if (addon && add) items.push({ price: add, quantity: 1 });
-          const s = await api("POST", "/checkout/sessions", { mode: "subscription", customer: customer || void 0, customer_email: customer ? void 0 : customerEmail, line_items: items, success_url: successUrl, cancel_url: cancelUrl, subscription_data: { metadata: meta }, metadata: meta, allow_promotion_codes: true });
+          const s = await api("POST", "/checkout/sessions", Object.assign({ mode: "subscription", customer: customer || void 0, customer_email: customer ? void 0 : customerEmail, line_items: items, success_url: successUrl, cancel_url: cancelUrl, subscription_data: { metadata: meta }, metadata: meta }, coupon ? { discounts: [{ coupon }] } : { allow_promotion_codes: true }));
           return { id: s.id, url: s.url };
         },
         // AI credit top-up: a one-off card payment to Bookingbooster (not to the host's own Stripe account).
@@ -17921,7 +17947,8 @@ var require_credits = __commonJS({
         hasRef: db.prepare("SELECT id FROM ai_ledger WHERE ref = ?"),
         recent: db.prepare("SELECT kind, amount, feature, model, tokens_in, tokens_out, created_at FROM ai_ledger WHERE workspace_id = ? ORDER BY created_at DESC, id DESC LIMIT ?"),
         usedSince: db.prepare("SELECT feature, count(*) AS n, coalesce(sum(amount), 0) AS total FROM ai_ledger WHERE workspace_id = ? AND kind = 'use' AND created_at >= ? GROUP BY feature"),
-        ws: db.prepare("SELECT kind, billing_status, created_at FROM workspaces WHERE id = ?")
+        ws: db.prepare("SELECT kind, billing_status, created_at FROM workspaces WHERE id = ?"),
+        founding: db.prepare("SELECT v FROM kv WHERE k = ?")
       };
       function monthStart(anchor, n) {
         const a = /* @__PURE__ */ new Date(+anchor), y = a.getUTCFullYear(), m = a.getUTCMonth() + n;
@@ -17935,13 +17962,16 @@ var require_credits = __commonJS({
         n = Math.max(0, n);
         return { n, start: monthStart(anchor, n), end: monthStart(anchor, n + 1) };
       }
-      async function allowanceFor(wid) {
+      async function allowanceFor(wid, period) {
         const r = await q.ws.get(wid);
         if (!r) return 0;
         if (r.kind !== "live") return C.demo;
         if (!cfg.stripe.key) return C.monthly;
         const st = r.billing_status;
-        if (st === "active" || st === "past_due") return C.monthly;
+        if (st === "active" || st === "past_due") {
+          if (cfg.founding && String(period || 0) === "0" && await q.founding.get("founding:" + wid)) return Math.min(C.monthly, cfg.founding.ai);
+          return C.monthly;
+        }
         return 0;
       }
       const units = (pounds) => Math.round(Number(pounds) * UNIT);
@@ -17956,7 +17986,7 @@ var require_credits = __commonJS({
         }
         const p = periodOf(num(r.anchor), now);
         if (String(p.n) !== String(r.period)) {
-          const a = units(await allowanceFor(wid));
+          const a = units(await allowanceFor(wid, p.n));
           await q.roll.run(String(p.n), a, a, now, wid, String(p.n));
           r = await q.get.get(wid);
         }
@@ -18045,7 +18075,7 @@ var require_credits = __commonJS({
         if (!Number.isFinite(n) || n !== Math.floor(n)) return null;
         return n >= TOPUP_MIN && n <= TOPUP_MAX ? n : null;
       }
-      return { enabled: C.enabled, check, charge, meter, cost, topup, summary, recent, topupAmount, money, UNIT, TOPUP_MIN, TOPUP_MAX, TOPUP_PRESETS, FEATURES, PRICES, periodOf };
+      return { enabled: C.enabled, check, charge, meter, cost, topup, summary, recent, topupAmount, money, UNIT, TOPUP_MIN, TOPUP_MAX, TOPUP_PRESETS, FEATURES, PRICES, periodOf, allowanceFor };
     };
     module.exports.PRICES = PRICES;
   }
@@ -27694,7 +27724,7 @@ var require_dialler = __commonJS({
           const hist = ui.card("Call history", history.length + " call" + (history.length === 1 ? "" : "s"), '<div class="dl-hist">' + (history.length ? history.map((h) => "<div><b>" + E(OUT[h.outcome] ? OUT[h.outcome].label : h.mode === "note" ? "Note" : "Not finished") + "</b> \xB7 " + E(nm(h.agent)) + " \xB7 " + E(when(h.started_at)) + (h.duration ? " \xB7 " + mmss(h.duration) : "") + (h.notes ? "<small>" + E(h.notes) + "</small>" : "") + (h.follow_up_at ? "<small>Follow-up " + E(when(h.follow_up_at)) + (+h.follow_up_done ? " (done)" : "") + "</small>" : "") + "</div>").join("") : "<div><small>No calls yet." + (d.Response ? " Earlier note: " + E(d.Response) : "") + "</small></div>") + "</div>");
           const fu2 = q.get("fu") || ukInput(t + DAY).slice(0, 11) + "10:00";
           const outForm = ui.card("How did it go?", "", '<form method="post" action="/admin/dialler/save" class="adm-form" id="dl-form"><input type="hidden" name="lead" value="' + r.id + '"><input type="hidden" name="call" id="dl-callid" value="' + E(callId) + '"><div class="dl-outs" role="radiogroup" aria-label="Call result">' + OUTCOMES.map((o) => '<label><input type="radio" name="outcome" value="' + o[0] + '" required>' + E(o[1]) + "</label>").join("") + "</div>" + ui.field("notes", "", "Notes", { area: true, ph: "What they said, who to ask for, best time\u2026" }) + '<div class="adm-two">' + ui.field("follow_up", "", "Follow-up (UK time)", { type: "datetime-local", extra: ' id="dl-fu" data-default="' + E(fu2) + '"', help: "Needed for \u201CCall back later\u201D. It comes back to you when it is due." }) + ui.field("duration", "", "Talk time (m:ss)", { ph: "Filled in by the timer", extra: ' id="dl-dur" inputmode="numeric"' }) + '</div><div class="adm-inline"><button class="btn primary" name="go" value="next">Save and next host</button><button class="btn ghost" name="go" value="stop">Save and stop</button></div></form>');
-          const script = ui.card("Call guide", "", '<ol class="dl-script"><li>\u201CHi, is that ' + E(d["Contact name"] || "the owner") + "? It's " + E(agent.name) + " from Bookingbooster. Have you got two minutes?\u201D</li>" + (dc.record ? "<li>\u201CJust so you know, this call is recorded for training.\u201D</li>" : "") + "<li>Why we called: " + E(d["Pitch angle"] || "direct bookings without the OTA fees") + '.</li><li>Ask: how many of your bookings come direct today? What do Airbnb and Booking.com fees cost you a year?</li><li>Offer a 15-minute demo. Book it while you are on the call.</li><li>Never end without a next step. \u201CInterested\u201D with no date gets the next cadence follow-up by itself.</li><li>If they ask not to be called again, choose <b>Do not call again</b>. That is final.</li></ol><p class="adm-help" style="margin:8px 0 0"><a href="/admin/sales/scripts">Full scripts: voicemail, discovery, close, payment, referrals</a></p>');
+          const script = ui.card("Call guide", "", '<ol class="dl-script"><li>\u201CHi, is that ' + E(d["Contact name"] || "the owner") + "? It's " + E(agent.name) + " from Bookingbooster. Have you got two minutes?\u201D</li>" + (dc.record ? "<li>\u201CJust so you know, this call is recorded for training.\u201D</li>" : "") + "<li>Why we called: " + E(d["Pitch angle"] || "direct bookings without the OTA fees") + ".</li><li>Ask: how many of your bookings come direct today? What do Airbnb and Booking.com fees cost you a year?</li>" + (cfg.founding && cfg.founding.on && Date.now() <= Date.parse(cfg.founding.until + "T23:59:59Z") ? "<li>Founding offer (first " + cfg.founding.spots + " hosts): first month \xA3" + cfg.founding.price + ", then \xA3197 a month, cancel anytime. Send them <b>" + E(cfg.baseUrl.replace(/^https?:\/\//, "")) + "/founding</b> by text while you are on the call.</li>" : "") + '<li>Or offer a 15-minute demo. Book it while you are on the call.</li><li>Never end without a next step. \u201CInterested\u201D with no date gets the next cadence follow-up by itself.</li><li>If they ask not to be called again, choose <b>Do not call again</b>. That is final.</li></ol><p class="adm-help" style="margin:8px 0 0"><a href="/admin/sales/scripts">Full scripts: voicemail, discovery, close, payment, referrals</a></p>');
           body = '<div class="dl-grid"><div class="adm-stack">' + hostCard + hist + '</div><div class="adm-stack">' + outForm + script + "</div></div>" + JS(tw, callId);
         }
         const fu = (await openFollowUps()).filter((f) => f.agent === me), all = fu.length ? await leads() : [];
@@ -29823,6 +29853,7 @@ var require_server = __commonJS({
         BB.store.commit({});
       });
       await ws.setMeta(wid, { plan, billing_status: "trial" });
+      if (wantsFounding(req, b)) await kvSetQ.run("founding:" + wid, JSON.stringify({ at: Date.now() }));
       await aff.attach(wid, ref);
       const token = await auth.startSession(uid), set = { "set-cookie": cookie("bb_s", token, 30 * 86400) };
       if (stripe.enabled) {
@@ -29888,9 +29919,27 @@ var require_server = __commonJS({
       json(res, { ok: true, redirect: "/app?welcome=1" });
     }
     var needsSetup = async (req, w) => w.kind === "live" && !w.state.properties.length && !await isAdmin(req);
+    var foundingOpen = () => !!(cfg.founding && cfg.founding.on && Date.now() <= Date.parse(cfg.founding.until + "T23:59:59Z"));
+    var kvGetQ = db.prepare("SELECT v FROM kv WHERE k = ?");
+    var kvSetQ = db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)");
+    var kvDelQ = db.prepare("DELETE FROM kv WHERE k = ?");
+    var isFounding = async (wid) => !!await kvGetQ.get("founding:" + wid);
+    var wantsFounding = (req, b) => foundingOpen() && !(b && b.annual) && (b && b.offer === "founding" || cookies(req).bb_offer === "founding");
     async function planCheckout(w) {
       const r = await ws.row(w.id), plan = r.plan || w.state.account.plan;
-      return stripe.subscribe({ customer: r.stripe_customer || void 0, customerEmail: w.state.account.email, plan, addon: !!w.state.account.addon, tier: w.state.account.tier, annual: !!w.state.account.annual, successUrl: cfg.baseUrl + "/app/pay/done?session={CHECKOUT_SESSION_ID}", cancelUrl: cfg.baseUrl + "/app/pay", meta: { workspace: w.id, kind: "plan", plan } });
+      let coupon = null;
+      if (!w.state.account.annual && offPlan(r.billing_status) && r.billing_status !== "cancelled" && await isFounding(w.id)) {
+        try {
+          coupon = await stripe.foundingCoupon();
+        } catch (e) {
+          log("founding coupon", e.message);
+        }
+        if (!coupon) {
+          await kvDelQ.run("founding:" + w.id);
+          return { url: "/app/pay?msg=founding-full" };
+        }
+      }
+      return stripe.subscribe({ customer: r.stripe_customer || void 0, customerEmail: w.state.account.email, plan, addon: !!w.state.account.addon, tier: w.state.account.tier, annual: !!w.state.account.annual, successUrl: cfg.baseUrl + "/app/pay/done?session={CHECKOUT_SESSION_ID}", cancelUrl: cfg.baseUrl + "/app/pay", meta: Object.assign({ workspace: w.id, kind: "plan", plan }, coupon ? { offer: "founding" } : {}), coupon });
     }
     async function planPaid(wid, customer, plan) {
       const r = await ws.row(wid);
@@ -30004,12 +30053,13 @@ var require_server = __commonJS({
     }
     async function planPaidTags(w, u) {
       if (u.searchParams.get("paid") !== "1" || (w.row || {}).billing_status !== "active") return "";
-      return tracking.tags(await ourTrack.ids(), [["Purchase", { value: w.state.account.annual ? 1970 : 197, currency: "GBP", id: w.id }]]);
+      return tracking.tags(await ourTrack.ids(), [["Purchase", { value: w.state.account.annual ? 1970 : await isFounding(w.id) ? cfg.founding.price : 197, currency: "GBP", id: w.id }]]);
     }
-    function payPage(w, note) {
+    function payPage(w, note, founding) {
       const s = w.state, price = 197, ended = (w.row || {}).billing_status === "cancelled";
-      const due = s.account.annual ? "\xA3" + price * 10 + (ended ? " for the year" : " for your first year") : "\xA3" + price + (ended ? " for the month" : " for your first month");
-      return authPage(ended ? "Restart your plan" : "Start your plan", (ended ? "<h1>Your plan has ended</h1><p>Your booking site is offline to guests. Pay " + due + " to restart your plan. Everything you set up is still here.</p>" : "<h1>One step left</h1><p>Pay " + due + " to open your console and start setting up " + E((s.properties[0] || {}).name || s.account.business) + ".</p>") + (note ? '<p class="ok" role="status">' + E(note) + "</p>" : "") + '<div class="card"><b>' + E(s.account.plan) + " plan \xB7 " + (s.account.annual ? "\xA3" + price * 10 + " a year" : "\xA3" + price + " a month") + ' inc. VAT</b><p style="margin:6px 0 0">No setup fee. You pay ' + (s.account.annual ? "the year" : "the first month") + " today, then it renews automatically. No commission on any booking. Guest card fees are passed on at Stripe\u2019s cost (about 1.5% + 20p per payment), with nothing added. Cancel anytime.</p>" + addonLine(s) + '</div><form method="post" action="/app/billing/start"><button>Pay securely with Stripe</button></form><div class="links"><a href="mailto:' + E(cfg.company.support) + '">Questions? Email us</a><a href="/app/account">Your account</a></div><form method="post" action="/logout" style="margin-top:8px"><button class="link" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer">Sign out</button></form>');
+      founding = founding && !ended && !s.account.annual;
+      const due = founding ? "\xA3" + cfg.founding.price + " for your first month (founding host offer), then \xA3" + price + " a month," : s.account.annual ? "\xA3" + price * 10 + (ended ? " for the year" : " for your first year") : "\xA3" + price + (ended ? " for the month" : " for your first month");
+      return authPage(ended ? "Restart your plan" : "Start your plan", (ended ? "<h1>Your plan has ended</h1><p>Your booking site is offline to guests. Pay " + due + " to restart your plan. Everything you set up is still here.</p>" : "<h1>One step left</h1><p>Pay " + due + " to open your console and start setting up " + E((s.properties[0] || {}).name || s.account.business) + ".</p>") + (note ? '<p class="ok" role="status">' + E(note) + "</p>" : "") + '<div class="card"><b>' + E(s.account.plan) + " plan \xB7 " + (s.account.annual ? "\xA3" + price * 10 + " a year" : "\xA3" + price + " a month") + ' inc. VAT</b><p style="margin:6px 0 0">No setup fee. ' + (founding ? "Founding host offer: you pay \xA3" + cfg.founding.price + " today for your first month, then \xA3" + price + " a month from next month. Cancel before then and you pay nothing more." : "You pay " + (s.account.annual ? "the year" : "the first month") + " today, then it renews automatically.") + " No commission on any booking. Guest card fees are passed on at Stripe\u2019s cost (about 1.5% + 20p per payment), with nothing added. Cancel anytime.</p>" + addonLine(s) + '</div><form method="post" action="/app/billing/start"><button>Pay securely with Stripe</button></form><div class="links"><a href="mailto:' + E(cfg.company.support) + '">Questions? Email us</a><a href="/app/account">Your account</a></div><form method="post" action="/logout" style="margin-top:8px"><button class="link" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer">Sign out</button></form>');
     }
     async function welcome(wid) {
       const w = await ws.open(wid);
@@ -30407,6 +30457,11 @@ Disallow: /
       }
       if (await aff.route(req, res, u, p, m)) return;
       if (p === "/signup" || p === "/register" || p === "/join") return redirect(res, "/start" + u.search);
+      if (p === "/founding") {
+        const q = new URLSearchParams(u.search);
+        q.set("offer", "founding");
+        return redirect(res, "/start?" + q);
+      }
       if (p === "/" || p === "/pricing" || p === "/start") {
         const view = p === "/start" ? "onboard" : "home";
         const q = (k) => String(u.searchParams.get(k) || "").trim().slice(0, 120);
@@ -30420,13 +30475,19 @@ Disallow: /
           business: q("business")
         } : {};
         const co = publicCompany();
+        const founding = p === "/start" && foundingOpen() && (u.searchParams.get("offer") === "founding" || cookies(req).bb_offer === "founding");
+        if (founding) {
+          pre.offer = "founding";
+          pre.offerPrice = cfg.founding.price;
+        }
+        const offerCookie = founding && u.searchParams.get("offer") === "founding" ? { "set-cookie": cookie("bb_offer", "founding", 30 * 86400) } : {};
         return send(res, 200, pages.page({
           title: p === "/start" ? "Start your booking site \xB7 Bookingbooster" : mkt.TITLE,
           description: mkt.DESCRIPTION,
           head: await ourTags() + mkt.head(cfg.baseUrl, p) + (p === "/" ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : "") + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : "") + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : "") : ""),
           content: p === "/" ? mkt.content(cfg.baseUrl, co) : "",
           boot: { mode: "marketing", state: marketing(), opts: Object.assign({ view }, pre), company: co, signupUrl: "/api/signup", hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: "/api/domains/search", payFirst: stripe.enabled, loggedIn: !!await me(req) }
-        }), "text/html; charset=utf-8", { "cache-control": "no-cache" });
+        }), "text/html; charset=utf-8", Object.assign({ "cache-control": "no-cache" }, offerCookie));
       }
       if (m === "GET" && Object.hasOwn(answers.PAGES, p)) {
         const a = answers.render(cfg.baseUrl, p);
@@ -30643,7 +30704,8 @@ Disallow: /
         if (!PAY_OPEN.includes(p) && !p.startsWith("/app/account/") && await mustPay(req, w)) return p.startsWith("/api/") ? json(res, { error: "Start your plan to begin setting up.", redirect: "/app/pay" }, 402) : redirect(res, "/app/pay");
         if (p === "/app/pay") {
           if (!await mustPay(req, w)) return redirect(res, "/app");
-          return send(res, 200, payPage(w, u.searchParams.get("msg") === "pending" ? "We are still confirming your payment with Stripe. Refresh this page in a minute." : ""));
+          const msgQ = u.searchParams.get("msg");
+          return send(res, 200, payPage(w, msgQ === "pending" ? "We are still confirming your payment with Stripe. Refresh this page in a minute." : msgQ === "founding-full" ? "Sorry, the founding host offer has now closed, so the price below is our normal price. Questions? Email us before you pay." : "", await isFounding(w.id)));
         }
         if (p === "/app/pay/done") {
           const sid = String(u.searchParams.get("session") || "");

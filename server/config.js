@@ -91,6 +91,10 @@ module.exports = {
   // Partner programme (server/affiliates.js): share of every payment, how long a link is remembered, how long commission
   // is held for refunds, and the smallest payout (pence).
   // The bonus is capped at £25: a referred host must never cost more than £25 to win (the target cost per customer).
+  // Founding-host offer (launch week): the first month is £1, then the normal £197 a month. Card taken at checkout.
+  // Monthly plan only, capped at FOUNDING_SPOTS hosts and closing at FOUNDING_UNTIL (end of that day, UK). The £1 month
+  // includes FOUNDING_AI_CREDIT of AI (not the full £50), so a host who leaves after it costs us a few pounds at most.
+  founding: { on: E.FOUNDING_OFFER !== 'off', price: Math.max(0.3, +(E.FOUNDING_PRICE || 1)), spots: Math.max(1, +(E.FOUNDING_SPOTS || 100)), until: E.FOUNDING_UNTIL || '2026-12-31', ai: Math.max(0, +(E.FOUNDING_AI_CREDIT || 5)) },
   affiliate: { bonus: Math.round(Math.max(0, Math.min(25, +(E.AFFILIATE_BONUS || 25))) * 100), cookieDays: Math.max(1, +(E.AFFILIATE_COOKIE_DAYS || 90)), holdDays: Math.max(0, +(E.AFFILIATE_HOLD_DAYS || 30)), minPayout: Math.round(Math.max(0, +(E.AFFILIATE_MIN_PAYOUT || 25)) * 100) },
   icalEveryMin: +(E.ICAL_SYNC_MINUTES || 10),
   googleVr: { partner: E.GOOGLE_VR_PARTNER || 'bookingbooster' }, // the partner name Google gives us in Hotel Center
