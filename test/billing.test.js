@@ -12,7 +12,7 @@ test.before(async () => {
   mock = http.createServer((q, s) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => { s.writeHead(200, { 'content-type': 'application/json' });
     if (q.url.startsWith('/v1/checkout/sessions/')) return s.end(JSON.stringify(sessions[q.url.split('/').pop()] || { status: 'open', metadata: {} }));
     if (q.url === '/v1/checkout/sessions') bodies.push(new URLSearchParams(raw)); s.end('{"id":"cs_1","url":"https://checkout.stripe.test/cs_1"}'); }); }).listen(0);
-  t = await start({ STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_API_BASE: 'http://localhost:' + mock.address().port,
+  t = await start({ CHANNEX_ON_SALE: '1', STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_API_BASE: 'http://localhost:' + mock.address().port,
     STRIPE_PRICE_GROWTH: 'price_g_m', STRIPE_PRICE_GROWTH_ANNUAL: 'price_g_y', STRIPE_PRICE_CALENDAR_SYNC: 'price_a_m', STRIPE_PRICE_CALENDAR_SYNC_ANNUAL: 'price_a_y', STRIPE_PRICE_SETUP: 'price_setup_ignored', STRIPE_WEBHOOK_SECRET: 'whsec_b' });
   signedUp = await t.signup({ annual: true, addon: true });
 });

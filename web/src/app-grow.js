@@ -1009,6 +1009,7 @@
       // All channels: the headline add-on. Everything a host gets, in plain words, then the switch.
       const hub = inst => {
         const i = BB.q.integration('hub'); if (!i) return '';
+        if (S().live && !i.connected && !(BB.BOOT && BB.BOOT.hub && BB.BOOT.hub.sale)) return ''; // off sale until the live channel account is in place
         const g = (BB.BOOT && BB.BOOT.hub) || null; const live = S().live; const waiting = live && (!g || !g.live);
         const tier = S().account.tier === 'all' ? 'prices' : 'dates'; const on = i.connected;
         const pros = [

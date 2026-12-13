@@ -466,6 +466,7 @@
   // All channels on the dashboard: what it is doing for the host when on, and what they would get when off.
   function allChannels(setupLeft) {
     const s = S(), i = BB.q.integration('hub'); if (!i) return '';
+    if (s.live && !i.connected && !(BB.BOOT && BB.BOOT.hub && BB.BOOT.hub.sale)) return ''; // off sale until the live channel account is in place
     if (setupLeft && !i.connected) return ''; // finish the basics first; it is always in Connections
     const g = (BB.BOOT && BB.BOOT.hub) || null, waiting = s.live && (!g || !g.live);
     if (!i.connected) {

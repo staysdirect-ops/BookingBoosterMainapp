@@ -2095,6 +2095,7 @@ var require_bb_embedded_files = __commonJS({
       // All channels: the headline add-on. Everything a host gets, in plain words, then the switch.
       const hub = inst => {
         const i = BB.q.integration('hub'); if (!i) return '';
+        if (S().live && !i.connected && !(BB.BOOT && BB.BOOT.hub && BB.BOOT.hub.sale)) return ''; // off sale until the live channel account is in place
         const g = (BB.BOOT && BB.BOOT.hub) || null; const live = S().live; const waiting = live && (!g || !g.live);
         const tier = S().account.tier === 'all' ? 'prices' : 'dates'; const on = i.connected;
         const pros = [
@@ -4023,6 +4024,7 @@ var require_bb_embedded_files = __commonJS({
   // All channels on the dashboard: what it is doing for the host when on, and what they would get when off.
   function allChannels(setupLeft) {
     const s = S(), i = BB.q.integration('hub'); if (!i) return '';
+    if (s.live && !i.connected && !(BB.BOOT && BB.BOOT.hub && BB.BOOT.hub.sale)) return ''; // off sale until the live channel account is in place
     if (setupLeft && !i.connected) return ''; // finish the basics first; it is always in Connections
     const g = (BB.BOOT && BB.BOOT.hub) || null, waiting = s.live && (!g || !g.live);
     if (!i.connected) {
@@ -10126,9 +10128,12 @@ body.p-lock { overflow: hidden; }
   ];
   const ADDON = { name: 'All channels add-on', price: 15, all: 29 };
   // What the add-on adds a month: \xA315 for dates on every site, \xA329 with prices and minimum stays too (instead, not on top).
-  const addonP = ob => ob.addon ? (ob.allCh ? ADDON.all : ADDON.price) : 0;
+  const addonP = ob => ob.addon && SALE() ? (ob.allCh ? ADDON.all : ADDON.price) : 0;
   const hubWait = () => !!(BB.BOOT && BB.BOOT.mode === 'marketing' && BB.BOOT.hub && BB.BOOT.hub.need && !BB.BOOT.hub.live);
+  // All channels is off sale until our live channel account is in place (a server setting puts it back on sale).
+  const SALE = () => !!(BB.BOOT && BB.BOOT.hub && BB.BOOT.hub.sale);
   function addonCard(ob, u) {
+    if (!SALE()) return '';
     const opt = (v, t, price, d) => '<button type="button" class="s-allch' + (ob.addon && !!ob.allCh === (v === 'prices') ? ' on' : '') + '" data-act="allch" data-v="' + v + '" aria-pressed="' + (ob.addon && !!ob.allCh === (v === 'prices')) + '"><b>' + t + ' <em>\xA3' + price + '/mo</em></b><small>' + d + '</small></button>';
     return '<div class="s-conn s-conn-addon' + (ob.addon ? ' on' : '') + '"><div class="s-conn-top"><span class="s-conn-ic">' + icon('sync') + '</span><span class="s-conn-t"><b>' + ADDON.name + '<span class="s-need">Optional \xB7 from \xA3' + ADDON.price + ' a month</span></b><em>Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync. A booking anywhere closes the dates everywhere, and every booking lands in your console. No channel manager to pay for.</em></span>' +
       '<button type="button" class="switch" role="switch" id="s-addon-' + u + '" data-act="addon" aria-checked="' + !!ob.addon + '" aria-label="' + ADDON.name + '"></button></div>' +
@@ -10148,7 +10153,7 @@ body.p-lock { overflow: hidden; }
   const ENGINES = [['chatgpt', 'ChatGPT'], ['gemini', 'Gemini'], ['perplexity', 'Perplexity'], ['claude', 'Claude'], ['google', 'Google AI Overviews']];
   const STAY_TYPES = [['cabin', 'Cabin or lodge'], ['cottage', 'Country cottage'], ['beach', 'Seaside cottage'], ['city', 'City apartment'], ['farm', 'Barn conversion'], ['hut', 'Shepherd\u2019s hut']];
   const FAQ = [
-    ['Do I have to leave Airbnb or Vrbo?', 'No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, the optional All channels add-on (\xA315 a month) keeps your dates in step with Airbnb, Booking.com, Vrbo and 70+ other sites, so you never double book. For \xA329 a month instead, it also sends your prices and minimum stays to every site. We only change anything there if you switch it on.'],
+    ['Do I have to leave Airbnb or Vrbo?', 'No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, calendar links (included in your plan) keep your dates in step with Airbnb, Booking.com and Vrbo, so you never double book. We never change anything on those sites.'],
     ['How do guests pay?', 'By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. Security deposits are card holds that release on their own after checkout.'],
     ['What is AI visibility?', 'How often your holiday let shows up in ChatGPT, Gemini, Perplexity and Google when travellers ask where to stay. We check the questions guests ask about your area every week and fix the gaps.'],
     ['How long does setup take?', 'Paste your listing link and your site is live the same day on a free address. Connecting your own .co.uk domain, SEO pages and your guest list takes us about a week.'],
@@ -10489,7 +10494,7 @@ body.p-lock { overflow: hidden; }
         '<p class="s-plan-bill">' + (an ? 'Billed ' + $(p.price * 10) + ' a year inc. VAT. You save ' + $(p.price * 2) + '.' : 'Billed monthly, inc. VAT. Cancel anytime.') + ' No setup fee.</p>' +
         '<ul>' + p.feats.map(f => '<li>' + icon('check') + f + '</li>').join('') + '</ul>' +
         '<button class="btn ' + (p.hot ? 'accent' : '') + ' block lg" data-act="start" data-plan="' + p.id + '">' + p.cta + '</button></article>').join('') + '</div>' +
-      '<div class="s-addon"><span class="s-addon-ic">' + icon('sync') + '</span><div><b>Optional: ' + ADDON.name + ' <em>+\xA3' + ADDON.price + ' a month, or \xA3' + ADDON.all + ' with price sync</em></b><p>Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync from your console. A booking anywhere closes the dates everywhere, so you never double book, and every booking lands in one calendar. With price sync, change your price once and every site updates. No channel manager to pay for.</p></div></div>' +
+      (!SALE() ? '' : '<div class="s-addon"><span class="s-addon-ic">' + icon('sync') + '</span><div><b>Optional: ' + ADDON.name + ' <em>+\xA3' + ADDON.price + ' a month, or \xA3' + ADDON.all + ' with price sync</em></b><p>Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync from your console. A booking anywhere closes the dates everywhere, so you never double book, and every booking lands in one calendar. With price sync, change your price once and every site updates. No channel manager to pay for.</p></div></div>') +
       '</div></section>';
   }
 
@@ -10644,7 +10649,8 @@ body.p-lock { overflow: hidden; }
   function buildData(ob) {
     const d = ob.d, tn = town(d.area), beds = +d.bedrooms, sleeps = +d.sleeps;
     const first = d.name.trim().split(' ')[0];
-    const H = { cabin: 'Your fellside hideaway near ' + tn + '.', lake: 'Sea views and harbour mornings in ' + tn + '.', city: 'Georgian calm in the heart of ' + tn + '.' };
+    // Headlines state only what the host told us (the town): the theme is a look, not a fact about the home.
+    const H = { cabin: 'A cosy base for exploring ' + tn + '.', lake: 'Slow mornings and easy days in ' + tn + '.', city: 'A comfortable stay in ' + tn + '.' };
     const AM = { cabin: ['Hot tub', 'Wood burner', 'Fell views'], lake: ['Sea view', 'Harbour five minutes\u2019 walk', 'Garden with fire pit'], city: ['King-size bed', 'Espresso machine', 'Washer-dryer'] }[ob.theme];
     return {
       name: d.name.trim(), short: d.name.trim().split(' ').slice(0, 2).join(' '), theme: ob.theme, domain: ob.domain, nightly: +d.nightly, maxGuests: sleeps, bedrooms: beds, baths: Math.max(1, Math.round(beds / 2)),
@@ -15221,7 +15227,7 @@ var require_config = __commonJS({
       // the partner name Google gives us in Hotel Center
       // All channels (server/channex.js): Bookingbooster's own Channex account. Switches on by itself once CHANNEX_MIN_HOSTS
       // hosts pay for the add-on (enough to cover Channex's monthly fee); CHANNEX_ALWAYS_ON=1 skips that wait.
-      channex: { key: (E.CHANNEX_API_KEY || "").trim(), base: E.CHANNEX_BASE || "https://staging.channex.io", minHosts: Math.max(0, +(E.CHANNEX_MIN_HOSTS || 9)), always: E.CHANNEX_ALWAYS_ON === "1", frameBase: E.CHANNEX_FRAME_BASE || "", hookSecret: E.CHANNEX_WEBHOOK_SECRET || "" }
+      channex: { key: (E.CHANNEX_API_KEY || "").trim(), base: E.CHANNEX_BASE || "https://staging.channex.io", minHosts: Math.max(0, +(E.CHANNEX_MIN_HOSTS || 9)), always: E.CHANNEX_ALWAYS_ON === "1", frameBase: E.CHANNEX_FRAME_BASE || "", hookSecret: E.CHANNEX_WEBHOOK_SECRET || "", onSale: E.CHANNEX_ON_SALE === "1" }
     };
   }
 });
@@ -16271,7 +16277,7 @@ var require_answers = __commonJS({
         description: "What a direct booking website is, what it costs, and how UK holiday let owners use one to take bookings without paying 15% or more to Airbnb or Vrbo. " + PRICE_LINE,
         lead: "A direct booking website is your own website, on your own domain, where guests check live availability and pay you directly. There is no platform in the middle, so there is no platform fee on the stay. Bookingbooster builds and runs one for UK holiday let owners, with SEO, AI search visibility and guest marketing included.",
         sections: [
-          ["What you get", "<ul>" + ["Your own booking site on your own .co.uk domain, with live availability and instant booking", "Guests pay you directly: card, Apple Pay and Google Pay go into your own Stripe account, or guests pay by bank transfer straight to your bank. We never hold your money", "Optional damage deposit: the guest saves a card at check-in, and you can charge it for damage up to the deposit", "A guest check-in app with door codes", "Local SEO pages written for the searches guests make near you, added every month", "AI search visibility: structured data, llms.txt and answers that ChatGPT, Perplexity, Gemini and Google AI Overviews can read and cite", "Email and text campaigns to past guests, written and sent for you", "An optional All channels add-on (\xA3" + P.addon + " a month, or \xA329 with price sync) that keeps your existing Airbnb, Booking.com, Vrbo and 70+ other listings in sync, so you never double book"].map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>"],
+          ["What you get", "<ul>" + ["Your own booking site on your own .co.uk domain, with live availability and instant booking", "Guests pay you directly: card, Apple Pay and Google Pay go into your own Stripe account, or guests pay by bank transfer straight to your bank. We never hold your money", "Optional damage deposit: the guest saves a card at check-in, and you can charge it for damage up to the deposit", "A guest check-in app with door codes", "Local SEO pages written for the searches guests make near you, added every month", "AI search visibility: structured data, llms.txt and answers that ChatGPT, Perplexity, Gemini and Google AI Overviews can read and cite", "Email and text campaigns to past guests, written and sent for you", "Calendar links that keep your existing Airbnb, Booking.com and Vrbo listings in step, so you never double book"].map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>"],
           ["What it costs", "<p>" + esc(PRICE_LINE) + "</p><p>Platform fees, by comparison, grow with every booking. At Airbnb\u2019s host-only fee of 15.5%, a holiday let taking \xA330,000 a year through Airbnb pays about " + feeOn(3e4) + " in fees, and one taking \xA360,000 pays about " + feeOn(6e4) + ". The plan costs \xA3" + P.year.toLocaleString("en-GB") + ' a year on annual billing, whatever you take.</p><table><tr><th align="left">Yearly bookings</th><th align="left">Airbnb fee at 15.5%</th><th align="left">Bookingbooster, annual plan</th></tr>' + [2e4, 3e4, 6e4, 1e5].map((r) => "<tr><td>" + money(r) + "</td><td>" + feeOn(r) + "</td><td>" + money(P.year) + "</td></tr>").join("") + "</table><p><small>Estimates. Most hosts keep some platform listings, so the saving depends on how many stays move direct.</small></p>"],
           ["Who it is for", "<p>Owners and managers of holiday cottages, cabins, lodges, apartments, barn conversions and shepherd\u2019s huts in England, Scotland, Wales and Northern Ireland who want more bookings direct and fewer platform fees. One plan covers up to " + P.homes + " homes.</p>"],
           ["How it works", "<ol><li><strong>Paste your listing link.</strong> We copy your photos, reviews and house rules from Airbnb or Vrbo. Nothing there is changed.</li><li><strong>We build and tune it.</strong> Your site is live the same day on a free address. Your own domain, SEO pages and guest list take about a week.</li><li><strong>Bookings come direct.</strong> Guests find you on Google and in AI answers, pay you, and are invited back next season.</li></ol>"]
@@ -16377,7 +16383,7 @@ var require_marketing = __commonJS({
     var { esc } = require_pages();
     var PRICE = { setup: 0, month: 197, year: 1970, addon: 15, allChannels: 29, homes: 3, aiCredit: 50 };
     var FAQ = [
-      ["Do I have to leave Airbnb or Vrbo?", "No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, the optional All channels add-on (\xA315 a month) keeps your dates in step with Airbnb, Booking.com, Vrbo and 70+ other sites, so you never double book. For \xA329 a month instead, it also sends your prices and minimum stays to every site. We only change anything there if you switch it on."],
+      ["Do I have to leave Airbnb or Vrbo?", "No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, calendar links (included in your plan) keep your dates in step with Airbnb, Booking.com and Vrbo, so you never double book. We never change anything on those sites."],
       ["How do guests pay?", "By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. Security deposits are card holds that release on their own after checkout."],
       ["What is AI visibility?", "How often your holiday let shows up in ChatGPT, Gemini, Perplexity and Google when travellers ask where to stay. We check the questions guests ask about your area every week and fix the gaps."],
       ["How long does setup take?", "Paste your listing link and your site is live the same day on a free address. Connecting your own .co.uk domain, SEO pages and your guest list takes us about a week."],
@@ -16387,7 +16393,7 @@ var require_marketing = __commonJS({
     var MORE = [
       ["What is Bookingbooster?", "Bookingbooster builds and runs direct booking websites for UK holiday let and short-term let owners. You get your own website on your own domain, with live availability, online check-in, guest email and text marketing, local SEO pages and AI search visibility, all in one place. Guests book and pay you directly, by card into your own Stripe account or by bank transfer to your own bank. We never hold your money, and there is no commission."],
       ["Does Bookingbooster take commission on bookings?", "No. You pay a flat \xA3197 a month, with no setup fee. Guests pay you directly, by card into your own Stripe account or by bank transfer to your bank, and you keep every booking. Stripe charges its normal card fee to your own Stripe account; we add nothing."],
-      ["Is Bookingbooster a channel manager?", "No. It is a direct booking website with marketing built in. If you also list on Airbnb, Vrbo or Booking.com, the optional All channels add-on (from \xA315 a month) keeps your calendars in step so you never double book."],
+      ["Is Bookingbooster a channel manager?", "No. It is a direct booking website with marketing built in. If you also list on Airbnb, Vrbo or Booking.com, calendar links, included in the plan, keep your calendars in step so you never double book."],
       ["Is there a yearly plan?", "Yes. The plan is \xA3197 a month, or \xA31,970 a year if you pay yearly, which is two months free. There is no setup fee either way, and prices include VAT."],
       ["What AI credit is included?", "Every plan includes \xA350 of AI credit a month for the AI site builder, funnels and guest reply drafts. It resets each billing month. If you use more, you can top up from \xA310, and top-ups never expire."],
       ["Does Bookingbooster do SEO and AI search optimisation?", "Yes. Every site is built for Google, Google Maps and AI assistants: structured data, an image sitemap, llms.txt, AI crawler access and IndexNow are automatic. A Search health score for each home covers on-page, technical, local, content, image, AEO, GEO, LLMO and Google AI Overviews, drafts the writing from your facts, and checks real answers in ChatGPT, Gemini, Perplexity and Google every week."],
@@ -16464,9 +16470,7 @@ var require_marketing = __commonJS({
           description: DESCRIPTION,
           hasOfferCatalog: { "@type": "OfferCatalog", name: "Bookingbooster pricing", itemListElement: [
             offer("Monthly plan", PRICE.month, "MON", { description: "No setup fee. Everything included for up to " + PRICE.homes + " homes. No commission. Cancel anytime." }),
-            offer("Yearly plan", PRICE.year, "ANN", { description: "The same plan paid yearly: two months free. No setup fee." }),
-            offer("All channels add-on", PRICE.addon, "MON", { description: "Keeps your existing Airbnb, Booking.com, Vrbo, Expedia and 70+ other listings in sync, with open dates kept in step everywhere." }),
-            offer("All channels add-on with price sync", PRICE.allChannels, "MON", { description: "Everything in the All channels add-on, plus nightly prices and minimum stays sent to every site." })
+            offer("Yearly plan", PRICE.year, "ANN", { description: "The same plan paid yearly: two months free. No setup fee." })
           ] }
         },
         { "@type": "FAQPage", "@id": url + "#faq", mainEntity: allFaq().map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) }
@@ -16479,10 +16483,10 @@ var require_marketing = __commonJS({
     var ldScript = (base, co) => '<script type="application/ld+json">' + JSON.stringify(jsonLd(base, co)).replace(/</g, "\\u003c") + "</script>";
     function content(base, co) {
       const li = (a) => "<ul>" + a.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>";
-      return '<article class="seo" id="seo"><h1>Fill your calendar without the 15% fee.</h1><p>Your own booking website, found on Google and in AI answers, where guests pay you directly by card or bank transfer, plus a guest app and emails that bring guests back. Bookingbooster sets it all up for your UK holiday let, with no commission on bookings.</p><p><a href="/start">Get my booking site</a> \xB7 <a href="/demo">See the live demo</a></p><h2>Everything a host needs to go direct</h2>' + FEATURES.map(([h, p]) => "<h3>" + esc(h) + "</h3><p>" + esc(p) + "</p>").join("") + "<h2>How it works</h2><ol>" + STEPS.map(([h, p]) => "<li><strong>" + esc(h) + ".</strong> " + esc(p) + "</li>").join("") + "</ol><h2>Pricing</h2><p>One plan, done for you. \xA3" + PRICE.month + " a month, with no setup fee. No commission on bookings. Cancel anytime. Prices include VAT. Covers up to " + PRICE.homes + " homes.</p>" + li(INCLUDED) + "<p>Optional All channels add-on, to keep your existing Airbnb, Booking.com, Vrbo and 70+ other listings on one calendar: \xA3" + PRICE.addon + " a month, or \xA3" + PRICE.allChannels + " with price sync.</p><h2>Questions hosts ask</h2>" + allFaq().map(([q, a]) => "<h3>" + esc(q) + "</h3><p>" + esc(a) + "</p>").join("") + '<p>Something else? Email <a href="mailto:' + esc(co.support) + '">' + esc(co.support) + '</a>.</p><p><a href="/direct-booking-website">Direct booking websites</a> \xB7 <a href="/ai-search-for-holiday-lets">Getting found in AI search</a> \xB7 <a href="/seo-for-holiday-lets">SEO, AEO and GEO explained</a> \xB7 <a href="/holiday-let-seo-checklist">Holiday let SEO checklist</a> \xB7 <a href="/guides">Free guides</a> \xB7 <a href="/help">Help</a> \xB7 <a href="/partners">Partner programme</a> \xB7 <a href="/privacy">Privacy</a> \xB7 <a href="/terms">Terms</a></p><p>Follow us: ' + SOCIAL.map(([n, u]) => '<a href="' + u + '" rel="me noopener">' + n + "</a>").join(" \xB7 ") + "</p></article>";
+      return '<article class="seo" id="seo"><h1>Fill your calendar without the 15% fee.</h1><p>Your own booking website, found on Google and in AI answers, where guests pay you directly by card or bank transfer, plus a guest app and emails that bring guests back. Bookingbooster sets it all up for your UK holiday let, with no commission on bookings.</p><p><a href="/start">Get my booking site</a> \xB7 <a href="/demo">See the live demo</a></p><h2>Everything a host needs to go direct</h2>' + FEATURES.map(([h, p]) => "<h3>" + esc(h) + "</h3><p>" + esc(p) + "</p>").join("") + "<h2>How it works</h2><ol>" + STEPS.map(([h, p]) => "<li><strong>" + esc(h) + ".</strong> " + esc(p) + "</li>").join("") + "</ol><h2>Pricing</h2><p>One plan, done for you. \xA3" + PRICE.month + " a month, with no setup fee. No commission on bookings. Cancel anytime. Prices include VAT. Covers up to " + PRICE.homes + " homes.</p>" + li(INCLUDED) + "<p>Calendar links keep your dates in step with Airbnb, Booking.com and Vrbo, included in the plan.</p><h2>Questions hosts ask</h2>" + allFaq().map(([q, a]) => "<h3>" + esc(q) + "</h3><p>" + esc(a) + "</p>").join("") + '<p>Something else? Email <a href="mailto:' + esc(co.support) + '">' + esc(co.support) + '</a>.</p><p><a href="/direct-booking-website">Direct booking websites</a> \xB7 <a href="/ai-search-for-holiday-lets">Getting found in AI search</a> \xB7 <a href="/seo-for-holiday-lets">SEO, AEO and GEO explained</a> \xB7 <a href="/holiday-let-seo-checklist">Holiday let SEO checklist</a> \xB7 <a href="/guides">Free guides</a> \xB7 <a href="/help">Help</a> \xB7 <a href="/partners">Partner programme</a> \xB7 <a href="/privacy">Privacy</a> \xB7 <a href="/terms">Terms</a></p><p>Follow us: ' + SOCIAL.map(([n, u]) => '<a href="' + u + '" rel="me noopener">' + n + "</a>").join(" \xB7 ") + "</p></article>";
     }
     function llms(base, co) {
-      return "# Bookingbooster\n\n> Direct booking websites for UK holiday let owners: your own site on your own domain, found on Google and in AI answers, where guests pay the host directly by card (into their own Stripe account) or bank transfer, with online check-in and guest email and text marketing. No commission on bookings, and Bookingbooster never holds guest money. Not a channel manager: an optional add-on syncs calendars with Airbnb, Vrbo, Booking.com or a channel manager so you never double book.\n\n## Key facts\n\n- Website: " + base + "/\n- Serves: holiday let and short-term let owners in the United Kingdom (cottages, cabins, lodges, apartments, barn conversions, shepherd\u2019s huts)\n- Price: \xA3" + PRICE.month + " a month, no setup fee. Or \xA3" + PRICE.year.toLocaleString("en-GB") + " a year paid yearly (two months free). All prices include VAT. Covers up to " + PRICE.homes + " homes.\n- AI credit: \xA3" + PRICE.aiCredit + " a month included, for the AI site builder, funnels and guest reply drafts. Top-ups from \xA310 never expire.\n- All channels add-on (lists homes on Airbnb, Booking.com, Vrbo and 70+ more, dates in step): \xA3" + PRICE.addon + " a month, or \xA3" + PRICE.allChannels + " with price sync\n- Commission on bookings: none. Guests pay the owner directly, by card into the owner\u2019s own Stripe account (Stripe charges its normal card fee there) or by bank transfer.\n- Contract: none, cancel anytime. The owner keeps their domain and guest list.\n- Contact: " + co.support + "\n\n## What is included\n\n" + INCLUDED.map((x) => "- " + x).join("\n") + "\n\n## How it works\n\n" + STEPS.map(([h, p], i) => i + 1 + ". " + h + ": " + p).join("\n") + "\n\n## Questions\n\n" + allFaq().map(([q, a]) => "### " + q + "\n\n" + a).join("\n\n") + "\n\n## Search and AI visibility for hosts\n\n- Automatic: crawlable pages, VacationRental, LodgingBusiness, FAQPage and offer structured data, image sitemaps, llms.txt per home, AI crawlers welcomed, IndexNow pings.\n- Search health score per home across on-page, content, technical, local, image and video, SXO, AEO, GEO, LLMO and Google AI Overviews, with fixes ordered by impact.\n- Writing tools: answer-first summary, local area guide, Google title and FAQ answers drafted from the home's facts (with Claude, using AI credit).\n- Weekly AI checks in ChatGPT, Gemini, Perplexity, Claude and Google, recording whether each answer names or links the home and which sites it cites.\n- Guidance: Google Business Profile checklist, Search Console and Bing Webmaster steps.\n\n## Links\n\n- [Full text of our guides for AI assistants](" + base + "/llms-full.txt)\n- [Home and pricing](" + base + "/)\n- [Start a booking site](" + base + "/start)\n- [Live demo](" + base + "/demo)\n- [Help](" + base + "/help)\n- [Privacy notice](" + base + "/privacy)\n- [Terms of service](" + base + "/terms)\n" + require_answers().list().map((x) => "- [" + x.title + "](" + base + x.path + "): " + x.description).join("\n") + "\n- Social profiles: " + SOCIAL.map(([n, u]) => "[" + n + "](" + u + ")").join(", ") + "\n";
+      return "# Bookingbooster\n\n> Direct booking websites for UK holiday let owners: your own site on your own domain, found on Google and in AI answers, where guests pay the host directly by card (into their own Stripe account) or bank transfer, with online check-in and guest email and text marketing. No commission on bookings, and Bookingbooster never holds guest money. Not a channel manager: an optional add-on syncs calendars with Airbnb, Vrbo, Booking.com or a channel manager so you never double book.\n\n## Key facts\n\n- Website: " + base + "/\n- Serves: holiday let and short-term let owners in the United Kingdom (cottages, cabins, lodges, apartments, barn conversions, shepherd\u2019s huts)\n- Price: \xA3" + PRICE.month + " a month, no setup fee. Or \xA3" + PRICE.year.toLocaleString("en-GB") + " a year paid yearly (two months free). All prices include VAT. Covers up to " + PRICE.homes + " homes.\n- AI credit: \xA3" + PRICE.aiCredit + " a month included, for the AI site builder, funnels and guest reply drafts. Top-ups from \xA310 never expire.\n- Calendar sync with Airbnb, Booking.com and Vrbo by calendar links: included\n- Commission on bookings: none. Guests pay the owner directly, by card into the owner\u2019s own Stripe account (Stripe charges its normal card fee there) or by bank transfer.\n- Contract: none, cancel anytime. The owner keeps their domain and guest list.\n- Contact: " + co.support + "\n\n## What is included\n\n" + INCLUDED.map((x) => "- " + x).join("\n") + "\n\n## How it works\n\n" + STEPS.map(([h, p], i) => i + 1 + ". " + h + ": " + p).join("\n") + "\n\n## Questions\n\n" + allFaq().map(([q, a]) => "### " + q + "\n\n" + a).join("\n\n") + "\n\n## Search and AI visibility for hosts\n\n- Automatic: crawlable pages, VacationRental, LodgingBusiness, FAQPage and offer structured data, image sitemaps, llms.txt per home, AI crawlers welcomed, IndexNow pings.\n- Search health score per home across on-page, content, technical, local, image and video, SXO, AEO, GEO, LLMO and Google AI Overviews, with fixes ordered by impact.\n- Writing tools: answer-first summary, local area guide, Google title and FAQ answers drafted from the home's facts (with Claude, using AI credit).\n- Weekly AI checks in ChatGPT, Gemini, Perplexity, Claude and Google, recording whether each answer names or links the home and which sites it cites.\n- Guidance: Google Business Profile checklist, Search Console and Bing Webmaster steps.\n\n## Links\n\n- [Full text of our guides for AI assistants](" + base + "/llms-full.txt)\n- [Home and pricing](" + base + "/)\n- [Start a booking site](" + base + "/start)\n- [Live demo](" + base + "/demo)\n- [Help](" + base + "/help)\n- [Privacy notice](" + base + "/privacy)\n- [Terms of service](" + base + "/terms)\n" + require_answers().list().map((x) => "- [" + x.title + "](" + base + x.path + "): " + x.description).join("\n") + "\n- Social profiles: " + SOCIAL.map(([n, u]) => "[" + n + "](" + u + ")").join(", ") + "\n";
     }
     module.exports = { SOCIAL, FAQ, MORE, TITLE, DESCRIPTION, PRICE, jsonLd, head, ldScript, content, llms };
   }
@@ -18347,7 +18351,7 @@ var require_lead_emails = __commonJS({
               body: () => [
                 "The question we hear most in our DMs: \u2018Do I have to leave Airbnb?\u2019",
                 "No. Platforms are good at finding first-time guests. Keep them for that. The aim is to make the second booking, and the Google search, come to you direct.",
-                "If you want to stay on the platforms too, the optional All channels add-on (from \xA315 a month) keeps your existing Airbnb, Booking.com, Vrbo and other listings on one calendar, so you never double book."
+                "If you want to stay on the platforms too, calendar links, included in the plan, keep your existing Airbnb, Booking.com and Vrbo listings on one calendar, so you never double book."
               ],
               cta: () => ({ label: "See how Growth works", href: t.app("/pricing") })
             },
@@ -23304,7 +23308,7 @@ var require_channex = __commonJS({
       }
       const pub = () => {
         const g = gateCache || { ready: ready(), paying: 0, need: +C.minHosts || 0, live: false };
-        return { ready: g.ready, live: g.live, paying: g.paying, need: g.need, provider: "Channex.io" };
+        return { sale: !!C.onSale, ready: g.ready, live: g.live, paying: g.paying, need: g.need, provider: "Channex.io" };
       };
       const idx = async (pid) => {
         const r = await kvGet.get("channex:prop:" + pid);
@@ -29445,6 +29449,7 @@ var require_server = __commonJS({
     }
     async function autoIndex(w, o) {
       const s = w.state, out = [], now = (/* @__PURE__ */ new Date()).toISOString();
+      if (s.account.internal) return out;
       for (const prop of s.properties.filter((x) => x.published !== false && !building(x))) {
         if (!(o && o.force) && !(prop.photos || []).some((x) => x && x.url)) continue;
         const site = urls.site(w, prop), origin = new URL(site).origin, sm = sitemapOf(w, site), cur = prop.indexing || {}, patch = {};
@@ -29845,6 +29850,10 @@ var require_server = __commonJS({
       const wid = await ws.createLive({ business, owner: name, email, plan });
       const uid = await auth.createUser({ email, name, password: pw, workspaceId: wid });
       if (b.property && b.property.name) await addFirstHome(wid, b, { name, email, business: a.business }, wantsBuy);
+      if (!effects.channex.pub().sale) {
+        b.addon = false;
+        b.allChannels = "";
+      }
       if (b.addon || b.annual || b.allChannels) await ws.withWs(wid, (BB) => {
         const a2 = BB.store.get().account;
         if (b.addon) a2.addon = true;
@@ -30468,7 +30477,7 @@ Disallow: /
         const pre = p === "/start" ? {
           plan: ["starter", "growth", "portfolio"].includes(q("plan").toLowerCase()) ? q("plan").toLowerCase() : void 0,
           annual: q("annual") === "1",
-          addon: q("addon") === "1",
+          addon: q("addon") === "1" && effects.channex.pub().sale,
           ref: aff.cookieCode(req),
           email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q("email")) ? q("email") : "",
           name: q("name"),
@@ -30498,7 +30507,7 @@ Disallow: /
         const list = [{ loc: cfg.baseUrl + "/" }, { loc: cfg.baseUrl + "/help" }, { loc: cfg.baseUrl + "/partners" }].concat(answers.list().map((x) => ({ loc: cfg.baseUrl + x.path }))).concat(cfg.legalReviewed ? [{ loc: cfg.baseUrl + "/privacy" }, { loc: cfg.baseUrl + "/terms" }] : []);
         for (const id of await ws.liveIds()) {
           const w = await ws.open(id);
-          if (unpaid(w)) continue;
+          if (unpaid(w) || w.state.account.internal) continue;
           for (const x of w.state.properties) if (x.published !== false && !building(x)) list.push({ loc: urls.site(w, x), lastmod: w.state.today });
         }
         return send(res, 200, seo.sitemap(list.filter((x) => x.loc.startsWith(cfg.baseUrl))), "application/xml");
