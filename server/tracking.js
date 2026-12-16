@@ -9,7 +9,7 @@
 //
 // UK PECR: analytics and ad cookies need consent. Nothing loads until the visitor presses Accept on the small
 // banner. The choice is kept in localStorage on that site (bb_consent), and "Cookie settings" links reopen it.
-// Conversions (Lead, CompleteRegistration, InitiateCheckout, Purchase) go through window.bbTrack, which queues
+// Conversions (Lead, Schedule, CompleteRegistration, InitiateCheckout, Purchase) go through window.bbTrack, which queues
 // them until consent and drops them if the visitor said no.
 'use strict';
 
@@ -20,7 +20,7 @@ const clean = o => ({ pixel: cleanPixel(o && o.pixel), ga: cleanGa(o && o.ga) })
 const has = ids => !!(ids && (ids.pixel || ids.ga));
 
 // Standard event names (Meta's) and their GA4 equivalents.
-const GA_NAME = { Lead: 'generate_lead', CompleteRegistration: 'sign_up', InitiateCheckout: 'begin_checkout', Purchase: 'purchase', Contact: 'contact', Subscribe: 'sign_up' };
+const GA_NAME = { Lead: 'generate_lead', CompleteRegistration: 'sign_up', InitiateCheckout: 'begin_checkout', Purchase: 'purchase', Contact: 'contact', Subscribe: 'sign_up', Schedule: 'book_call' };
 const EVENTS = Object.keys(GA_NAME);
 const cleanEvents = list => (Array.isArray(list) ? list : []).filter(e => Array.isArray(e) && EVENTS.includes(e[0])).map(([n, d]) => {
   const o = {}; d = d || {};
