@@ -17,7 +17,8 @@ test('the tags wait for consent and map conversions to Meta and GA4', () => {
   assert.match(s, /^<script data-bb-track>/); assert.match(s, /"p":"123456789012345"/); assert.match(s, /"g":"G-AB12CD34"/);
   assert.match(s, /\["Purchase",\{"value":412.5,"currency":"GBP","id":"b1"\}\]/); assert.doesNotMatch(s, /Nope/);
   assert.match(s, /bb_consent/); assert.match(s, /connect\.facebook\.net\/en_US\/fbevents\.js/); assert.match(s, /googletagmanager\.com\/gtag\/js/);
-  assert.match(s, /generate_lead/);
+  assert.match(s, /generate_lead/); assert.match(s, /"Schedule":"book_call"/);
+  assert.match(tracking.tags({ ga: 'G-AB12CD34' }, [['Schedule', {}]]), /\["Schedule",\{\}\]/, 'a booked call is a conversion');
   assert.equal(tracking.tags({ pixel: '<script>', ga: 'UA-1' }), '', 'bad IDs are dropped');
   assert.equal(tracking.inject('<html><head></head></html>', '<x>'), '<html><head><x></head></html>');
 });
@@ -26,7 +27,7 @@ test('our pixel is on the marketing pages and the form script, from the server s
   const home = await fetch(t.base + '/', { headers: UA }).then(r => r.text());
   assert.match(home, /data-bb-track/); assert.match(home, /"p":"1111111111111111"/);
   const forms = await fetch(t.base + '/embed/forms.js').then(r => r.text());
-  assert.match(forms, /bbTrack\('Lead'/); assert.match(forms, /"p":"1111111111111111"/); assert.doesNotMatch(forms, /<script data-bb-track|<\/script>\s*;?\s*$/);
+  assert.match(forms, /bbTrack\('Lead'/); assert.match(forms, /bbTrack\('Schedule'/); assert.match(forms, /"p":"1111111111111111"/); assert.doesNotMatch(forms, /<script data-bb-track|<\/script>\s*;?\s*$/);
 });
 
 test('the team can set our IDs in admin settings, and bad IDs are refused', async () => {
