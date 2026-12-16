@@ -12629,6 +12629,7 @@ body.p-lock { overflow: hidden; }
       var q = new URLSearchParams(location.search); ['utm_source', 'utm_medium', 'utm_campaign'].forEach(function (k) { if (q.get(k)) d[k] = q.get(k); });
       var body = JSON.stringify(d);
       if (window.bbTrack) window.bbTrack('Lead', {}); // our Meta Pixel and GA4, added below this script by the server
+      if (window.bbTrack && (String(d.sequence || '').toLowerCase() === 'call' || /book-call|walkthrough/i.test(d.page + ' ' + d.form))) window.bbTrack('Schedule', {}); // a walkthrough call booked: Meta Schedule, GA4 book_call
       try { fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body, keepalive: true, mode: 'cors' }).catch(function () {}); } catch (_) {}
     }, 0);
   }, true); // capture: read the answers before the page's own handler can reset the form
@@ -17757,7 +17758,7 @@ var require_tracking = __commonJS({
     };
     var clean = (o) => ({ pixel: cleanPixel(o && o.pixel), ga: cleanGa(o && o.ga) });
     var has = (ids) => !!(ids && (ids.pixel || ids.ga));
-    var GA_NAME = { Lead: "generate_lead", CompleteRegistration: "sign_up", InitiateCheckout: "begin_checkout", Purchase: "purchase", Contact: "contact", Subscribe: "sign_up" };
+    var GA_NAME = { Lead: "generate_lead", CompleteRegistration: "sign_up", InitiateCheckout: "begin_checkout", Purchase: "purchase", Contact: "contact", Subscribe: "sign_up", Schedule: "book_call" };
     var EVENTS = Object.keys(GA_NAME);
     var cleanEvents = (list) => (Array.isArray(list) ? list : []).filter((e) => Array.isArray(e) && EVENTS.includes(e[0])).map(([n, d]) => {
       const o = {};
