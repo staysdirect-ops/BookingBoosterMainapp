@@ -11,7 +11,7 @@
   /* ---------- static content ---------- */
   const PLANS = [
     // One plan: a monthly price including VAT. No setup fee.
-    { id: 'growth', name: 'Growth', price: 197, setup: 0, tag: 'Done for you', hot: true, blurb: 'We set it up and keep growing it.', feats: ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you', 'Text message outreach'], cta: 'Start with Growth' },
+    { id: 'growth', name: 'Growth', price: 197, setup: 0, tag: 'Done for you', hot: true, blurb: 'We set it up and keep growing it.', feats: ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you'], cta: 'Start with Growth' },
   ];
   const ADDON = { name: 'All channels add-on', price: 15, all: 29 };
   // What the add-on adds a month: £15 for dates on every site, £29 with prices and minimum stays too (instead, not on top).
@@ -155,7 +155,7 @@
   }
 
   function logos() {
-    const names = ['Stripe', 'Apple Pay', 'Google Pay', 'Nuki', 'Google Business Profile', 'Google Search Console', 'Email', 'Text messages'];
+    const names = ['Stripe', 'Apple Pay', 'Google Pay', 'Nuki', 'Google Business Profile', 'Google Search Console', 'Email'];
     return '<section class="s-logos" aria-label="Tools we run for you"><div class="s-w"><p class="eyebrow">Runs on tools you can trust</p><ul>' +
       names.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div></section>';
   }
@@ -191,7 +191,7 @@
         vis: phoneF('phone-guest', 's-fv-p1') + phoneF('phone-inbox', 's-fv-p2') + ncard('Check-in done', 'Door code sent', 'key', 's-fv-nc'),
         cta: ['Open the guest app', go('guest', { bookingId: (BB.q.upcoming()[0] || {}).id })] },
       { t: 't-cobalt', pill: 'Guest outreach', h: 'Quiet week? <span class="s-hl">Text your regulars.</span>',
-        p: 'Past guests are your best guests. We bring them back with emails and texts sent in your name: gap-night offers, next-season reminders and a welcome-back note that pays for itself.',
+        p: 'Past guests are your best guests. We bring them back with emails sent in your name: gap-night offers, next-season reminders and a welcome-back note that pays for itself.',
         pts: ['Import past guests from your platform exports', 'Ready-made campaigns for gap nights and next season', 'See opens, clicks and bookings from every send'],
         alt: 'The campaigns screen in the host console',
         vis: frame('shot-campaigns', 'booking-booster.co.uk/app', 's-fv-main') + ncard('Example campaign', '23 rebooked from one email', 'good', 'dark s-fv-nc'),
@@ -748,7 +748,7 @@
       ['web', 'Hosts your booking site on ' + p.domain + ' with a live calendar and instant booking', true],
       ['search', 'Publishes local pages so guests searching ' + town(p.area) + ' find you on Google', true],
       ['card', on('stripe') ? 'Takes payments and deposit holds through Stripe' : 'Payments start when you connect Stripe', on('stripe')],
-      ['mail', 'Emails the confirmation and texts the check-in link after every booking', true],
+      ['mail', 'Emails the confirmation and the check-in link after every booking', true],
       ['key', on('lock') ? 'Creates a unique door code when a guest finishes check-in' : 'Door codes start when you connect your lock', on('lock')],
       ['spark', 'Checks ChatGPT, Gemini, Perplexity and Google for ' + town(p.area) + ' every week', true, 'ai'],
       ['users', 'Adds every guest to your list after checkout and invites them back', true],

@@ -27,9 +27,9 @@ const FEATURES = [
   ['Your own booking website', 'Your domain, live availability and instant booking. Guests pay you directly, by card into your own Stripe account or by bank transfer, so the money goes straight to you. Guests skip the platform service fee, so they pick you.'],
   ['Found on Google', 'Local pages for the searches guests really make near you, written and published every month.'],
   ['Recommended by AI', 'Structured so your holiday let shows up in ChatGPT, Gemini, Perplexity and Google AI answers, with a link that books direct.'],
-  ['Guests who return', 'A check-in app, door codes, emails and texts that turn one stay into three, sent from your own name.'],
+  ['Guests who return', 'A check-in app, door codes and emails that turn one stay into three, sent from your own name.'],
 ];
-const INCLUDED = ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you', 'Text message outreach'];
+const INCLUDED = ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you'];
 const STEPS = [
   ['Paste your listing link', 'We copy your photos, reviews and house rules from an Airbnb or Vrbo listing in about a minute. Nothing is connected or changed there.'],
   ['We build and tune it', 'Your booking site, local SEO pages, AI-ready answers and your guest list, set up and kept up for you.'],
