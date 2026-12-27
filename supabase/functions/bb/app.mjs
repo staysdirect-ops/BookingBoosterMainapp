@@ -20967,8 +20967,8 @@ var require_admin_shell = __commonJS({
     var MARK = '<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2747F5"/><path d="M22 54 L50 28 L78 54" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 74 L50 57 L68 74" fill="none" stroke="#FFC42E" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     var NAV = [
       ["Team", [["overview", "/admin", "dash", "Overview"], ["sales", "/admin/sales", "check", "Sales today"], ["leads", "/admin/leads", "users", "Leads"], ["outreach", "/admin/outreach", "phone", "Outreach"], ["dialler", "/admin/dialler", "phone", "Dialler"], ["hosts", "/admin/hosts", "home", "Users"], ["sites", "/admin/sites", "check", "Sites to finish"], ["partners", "/admin/affiliates", "share", "Partners"]]],
-      ["Marketing", [["flows", "/admin/flows", "spark", "Sales flows"], ["campaigns", "/admin/campaigns", "mail", "Email campaigns"], ["emails", "/admin/emails", "doc", "Email templates"], ["social", "/admin/social", "share", "Social posts"]]],
-      ["Settings", [["manychat", "/admin/manychat", "share", "ManyChat"], ["sending", "/admin/sending", "mail", "Email sending"], ["settings", "/admin/settings", "gear", "Stripe, links and backups"]]]
+      ["Marketing", [["flows", "/admin/flows", "spark", "Sales flows"], ["sending", "/admin/sending", "mail", "Emails sent"], ["campaigns", "/admin/campaigns", "mail", "Email campaigns"], ["emails", "/admin/emails", "doc", "Email templates"], ["social", "/admin/social", "share", "Social posts"]]],
+      ["Settings", [["manychat", "/admin/manychat", "share", "ManyChat"], ["settings", "/admin/settings", "gear", "Stripe, links and backups"]]]
     ];
     var CSS = `
 .x-app a.a-nav,.x-app a.a-tab,.x-app a.a-biz,.x-app a.a-side-foot{text-decoration:none}
@@ -22757,6 +22757,7 @@ var require_email_ops = __commonJS({
           const held = await db.prepare("SELECT id, recipient, subject, meta, created_at FROM outbox WHERE channel = 'email' AND status = 'test' ORDER BY id DESC LIMIT 60").all();
           const problems = await db.prepare("SELECT id, recipient, subject, status, error, created_at FROM outbox WHERE channel = 'email' AND status IN ('failed', 'bounced', 'complained', 'retry') ORDER BY id DESC LIMIT 25").all();
           const sup = await db.prepare("SELECT email, reason, detail, source, at FROM email_suppress ORDER BY at DESC LIMIT 200").all().catch(() => null);
+          const recent = await db.prepare("SELECT id, recipient, subject, status, meta, created_at FROM outbox WHERE channel = 'email' AND status <> 'test' ORDER BY id DESC LIMIT 50").all();
           const kpis = '<div class="adm-kpis">' + ui.kpi("Emails sent, 30 days", st.out + st.failed, "", st.delivered + " confirmed delivered") + ui.kpi("Bounce rate", pct(st.bounceRate), "", st.bounceRate > 0.04 ? "Too high: clean the list now" : st.bounceRate > 0.02 ? "Watch this: keep it under 2%" : "Healthy: under 2%") + ui.kpi("Spam complaints", pct(st.complaintRate), "", st.complaintRate >= 3e-3 ? "Over Gmail's 0.3% limit" : st.complaintRate > 1e-3 ? "Keep it under 0.1%" : "Healthy: under 0.1%") + ui.kpi("Waiting to retry", st.retry, "", st.failed + " failed for good") + ui.kpi("Held, not sent", held.length, "", on ? "made before sending was on" : "sending is off") + "</div>";
           const conn = ui.card(
             "Connection",
@@ -22785,6 +22786,21 @@ var require_email_ops = __commonJS({
             ui.table(["To", "Subject", "What happened", "When"], problems.map((r) => "<tr><td>" + E(r.recipient) + "</td><td>" + E(r.subject || "") + "</td><td>" + ui.pill(r.status === "retry" ? "warn" : "bad", { retry: "Retrying", failed: "Failed", bounced: "Bounced", complained: "Spam complaint" }[r.status] || r.status) + ' <small class="adm-help">' + E(r.error || "") + '</small></td><td class="num">' + when(r.created_at) + "</td></tr>"), "No failed, bounced or complained emails."),
             "a-flush"
           );
+          const RS = { sending: ["muted", "Sending"], sent: ["muted", "Sent"], delivered: ["good", "Delivered"], retry: ["warn", "Retrying"], failed: ["bad", "Failed"], bounced: ["bad", "Bounced"], complained: ["bad", "Spam complaint"], suppressed: ["muted", "Not sent: do-not-email list"] };
+          const recentCard = ui.card(
+            "Recent emails",
+            recent.length ? "latest " + recent.length : "",
+            ui.table(["To", "Subject", "Status", "Opened", "Clicked", "When"], recent.map((r) => {
+              let m = {};
+              try {
+                m = JSON.parse(r.meta || "{}") || {};
+              } catch (_) {
+              }
+              const st2 = RS[r.status] || ["muted", r.status];
+              return "<tr><td>" + E(r.recipient) + "</td><td>" + E(r.subject || "") + "</td><td>" + ui.pill(st2[0], st2[1]) + (m.delayed && r.status !== "delivered" ? ' <small class="adm-help">delayed</small>' : "") + "</td><td>" + (m.opened ? when(m.opened) + (m.opens > 1 ? ' <small class="adm-help">(' + m.opens + ")</small>" : "") : "") + "</td><td>" + (m.clicked ? when(m.clicked) + (m.clicks > 1 ? ' <small class="adm-help">(' + m.clicks + ")</small>" : "") : "") + '</td><td class="num">' + when(r.created_at) + "</td></tr>";
+            }), "No emails sent yet.") + `<p class="adm-help" style="margin:10px 0 0">Delivered, opened and clicked come from Resend's webhook, usually within a minute. Opens and clicks only show if tracking is on for the domain in Resend.</p>`,
+            "a-flush"
+          );
           const supCard = ui.card(
             "Do-not-email list",
             sup ? sup.length + " address" + (sup.length === 1 ? "" : "es") : "needs a database update",
@@ -22797,7 +22813,7 @@ var require_email_ops = __commonJS({
             note,
             err,
             sub: "Whether email is going out, whether it is landing, and who must not be emailed.",
-            body: kpis + '<div class="a-grid adm-top"><div class="a-s8 adm-stack">' + conn + doms + '</div><div class="a-s4 adm-stack">' + heldCard + '</div></div><div class="adm-stack" style="margin-top:16px">' + probCard + supCard + "</div>"
+            body: kpis + '<div class="a-grid adm-top"><div class="a-s8 adm-stack">' + conn + doms + '</div><div class="a-s4 adm-stack">' + heldCard + '</div></div><div class="adm-stack" style="margin-top:16px">' + recentCard + probCard + supCard + "</div>"
           }), "text/html; charset=utf-8", { "cache-control": "no-store" });
         }
         return async function(req, res, p, m) {
