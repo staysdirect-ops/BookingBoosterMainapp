@@ -112,7 +112,7 @@
      HOME
      ===================================================================== */
   function nav(inst) {
-    const u = inst.uid, links = [['product', 'Product'], ['ai', 'AI search'], ['pricing', 'Pricing'], LIVE() ? ['faq', 'FAQ'] : ['customers', 'Customers']];
+    const u = inst.uid, links = [['product', 'Product'], ['ai', 'AI search'], ['pricing', 'Pricing'], ['faq', 'FAQ']];
     return '<header class="s-nav"><div class="s-w s-nav-in">' +
       '<button class="s-logo" data-scroll="top" aria-label="Bookingbooster home">' + BB.lockup() + '</button>' +
       '<nav class="s-links" aria-label="Main">' + links.map(([k, t]) => '<button data-scroll="' + k + '">' + t + '</button>').join('') + '</nav>' +
@@ -263,40 +263,35 @@
     q('pay').innerHTML = payLine(v);
   }
 
-  /* AI checker */
-  function competitors(townName, type) {
-    const h = hash(townName.toLowerCase() + type);
-    const pre = ['Bracken', 'Heather', 'Sloe', 'Rowan', 'Mill Beck', 'Holly', 'Bramble', 'Hawthorn', 'Ash Ghyll', 'Foxglove'];
-    const suf = { cabin: ['Lodge', 'Cabin', 'Hideaway'], cottage: ['Cottage', 'Farmhouse', 'Coach House'], beach: ['Beach House', 'Fisherman’s Cottage', 'Harbour View'], city: ['Apartment', 'Townhouse', 'Mews'], farm: ['Barn', 'Granary', 'Hayloft'], hut: ['Shepherd’s Hut', 'Cabin', 'Treehouse'] }[type] || ['Lodge', 'Cabin', 'Hideaway'];
-    const perks = { cabin: ['hot tub and fell views', 'wood burner, sleeps 6', 'riverside, dogs welcome'], cottage: ['inglenook fireplace', 'walled garden, sleeps 6', 'pub at the end of the lane'], beach: ['two minutes to the sand', 'sea-view terrace', 'surfboards and wetsuits'], city: ['walk to everything', 'roof terrace', 'quiet street, fast Wi-Fi'], farm: ['vaulted beams and a log burner', 'open fields, dark skies', 'restored barn, sleeps 8'], hut: ['wood-fired hot tub', 'hidden in an orchard', 'fire pit and stargazing'] }[type] || [];
-    const src = ['airbnb.co.uk', 'sykescottages.co.uk', 'vrbo.com'];
-    return [0, 1, 2].map(i => ({ name: (i === 1 ? 'The ' + townName + ' ' : pre[((h >>> (i * 3)) + i * 3) % pre.length] + ' ') + suf[i], perk: perks[i], src: src[i] }));
-  }
-  function aiResult(st) {
-    const h = hash(st.town.toLowerCase() + st.type);
-    const weak = ENGINES[h % 4][0];
-    return { score: 8 + (h % 21), weak, engines: ENGINES.map(([k, t]) => ({ k, t, hit: k === weak })) };
-  }
+  /* AI checker: only real answers. With AI keys on the server it asks the assistants (BOOT.aiCheck.live); without them it
+     is a self-check: links that open each assistant with the question, so the host sees the real answer themselves. */
+  const AI_LIVE = () => !!(BB.BOOT && BB.BOOT.aiCheck && BB.BOOT.aiCheck.live);
+  const SELF = [['chatgpt', 'ChatGPT', q => 'https://chatgpt.com/?q=' + encodeURIComponent(q)], ['perplexity', 'Perplexity', q => 'https://www.perplexity.ai/search?q=' + encodeURIComponent(q)],
+    ['claude', 'Claude', q => 'https://claude.ai/new?q=' + encodeURIComponent(q)], ['google', 'Google AI Overviews', q => 'https://www.google.co.uk/search?q=' + encodeURIComponent(q)]];
   function aiSection(inst) {
     const a = inst.st.ai, u = inst.uid, typeLabel = (STAY_TYPES.find(t => t[0] === a.type) || STAY_TYPES[0])[1];
     const question = 'Best ' + typeLabel.toLowerCase() + ' to rent in ' + (a.town || 'your town') + ' for a weekend?';
     let panel;
-    if (a.phase === 'idle') {
+    if (!AI_LIVE() && a.phase === 'done') {
+      panel = '<div class="s-chat"><div class="s-q">' + esc(question) + '</div>' +
+        '<p class="s-ai-hint">Ask it yourself: each button opens the assistant with this question, so you see the real answer. Look for your home’s name and a link to your own site.</p>' +
+        '<div class="s-ai-self">' + SELF.map(([k, t, url]) => '<a class="btn sm s-ghost-inv" href="' + esc(url(question)) + '" target="_blank" rel="noopener nofollow">' + BB.aiName(k, t) + icon('arrow') + '</a>').join('') +
+        '<button class="btn sm s-ghost-inv" type="button" data-act="ai-copy">Copy the question</button></div>' +
+        '<p class="s-ai-hint">Not named, or only through Airbnb? That is what we fix: a booking site assistants can read, with your own link.</p>' +
+        '<div class="s-ai-cta"><button class="btn accent" data-act="start">Fix my AI visibility' + icon('arrow') + '</button></div></div>';
+    } else if (a.phase === 'idle' || (!AI_LIVE() && a.phase !== 'done')) {
       panel = '<div class="s-chat"><div class="s-q">' + esc(question) + '</div>' +
         '<div class="s-ai-idle">' + ENGINES.map(([k, t]) => '<span>' + BB.aiName(k, t) + '</span>').join('') + '</div>' +
-        '<p class="s-ai-hint">Press <b>Check</b> and we ask ChatGPT, Gemini, Perplexity and Google what a traveller would ask about your area.</p></div>';
+        '<p class="s-ai-hint">' + (AI_LIVE() ? 'Press <b>Check</b> and we ask the AI assistants this question now and show you exactly what they say.' : 'Press <b>Check</b> to get the question travellers ask about your area, with links that put it to each assistant.') + '</p></div>';
     } else if (a.phase === 'scan') {
-      panel = '<div class="s-chat"><div class="s-q">' + esc(question) + '</div><ul class="s-scan">' + ENGINES.map(([k, t], i) =>
-        '<li class="' + (i < a.step ? 'done' : i === a.step ? 'on' : '') + '"><span class="s-scan-ic">' + (i < a.step ? icon('check') : i === a.step ? '<i class="s-spin"></i>' : '') + '</span>' + BB.aiName(k, t) + '<em>' + (i < a.step ? 'Answer read' : i === a.step ? 'Asking…' : 'Waiting') + '</em></li>').join('') + '</ul>' +
-        '<div class="s-prog"><i style="width:' + (a.step * 25) + '%"></i></div></div>';
+      panel = '<div class="s-chat"><div class="s-q">' + esc(question) + '</div><p class="s-ai-hint"><i class="s-spin"></i> Asking the assistants. This takes up to a minute.</p></div>';
     } else {
-      const R = aiResult(a), comp = competitors(a.town, a.type);
-      panel = '<div class="s-ai-res">' +
-        '<div class="s-ai-score"><div class="s-ring" style="--v:' + R.score + '"><b class="num">' + R.score + '</b><span>of 100</span></div>' +
-          '<div><p class="s-ai-verdict">AI assistants rarely recommend holiday lets like yours in ' + esc(a.town) + '.</p><ul class="s-eng">' + R.engines.map(e => '<li>' + BB.aiName(e.k, e.t) + (e.hit ? '<em class="warn">Listed 4th, no link</em>' : '<em class="bad">Not mentioned</em>') + '</li>').join('') + '</ul></div></div>' +
-        '<div class="s-chat s-chat-a"><div class="s-q">' + esc(question) + '</div><div class="s-a"><small>Sample answer</small><p>Travellers to ' + esc(a.town) + ' rate these highly:</p><ol>' +
-          comp.map(c => '<li><b>' + esc(c.name) + '</b>: ' + esc(c.perk) + '. <span class="s-src">' + c.src + '</span></li>').join('') + '</ol><p class="s-miss">' + icon('x') + 'Your holiday let is not in this answer.</p></div></div>' +
-        '<div class="s-ai-cta"><button class="btn accent" data-act="start">Fix my AI visibility' + icon('arrow') + '</button><button class="btn s-ghost-inv"' + go('app', { view: 'ai' }) + '>See the weekly AI report</button></div>' +
+      const r = a.res || {}, names = Object.fromEntries(ENGINES);
+      panel = '<div class="s-ai-res"><div class="s-chat s-chat-a"><div class="s-q">' + esc(r.question || question) + '</div>' +
+        (r.keys || []).map(k => { const x = (r.answers || {})[k] || {}; return '<div class="s-a"><small>' + BB.aiName(k, names[k] || k) + '</small>' +
+          (x.ok && x.text ? '<p>' + esc(x.text) + '</p>' + (x.sources && x.sources.length ? '<p class="s-src">Sources: ' + x.sources.map(esc).join(', ') + '</p>' : '') : '<p>No answer this time.</p>') + '</div>'; }).join('') +
+        '<p class="s-ai-hint">These are the real answers' + (r.at ? ', checked ' + new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '') + '. Is your home named, with a link to your own site?</p></div>' +
+        '<div class="s-ai-cta"><button class="btn accent" data-act="start">Fix my AI visibility' + icon('arrow') + '</button></div>' +
       '</div>';
     }
     const ok = icon('check');
@@ -326,14 +321,14 @@
       '<div class="s-ai2-shot"><div>' + pill('Your weekly AI report') + '<h3>Mentioned in 6 of 8 <span>AI answers.</span></h3><p>See which questions name you, which name a competitor, and the fixes that win you the next one. Example report with sample data.</p></div>' +
         '<div role="img" aria-label="The AI visibility report in the host console">' + frame('shot-ai', 'booking-booster.co.uk/app') + '</div></div>' +
       '<div class="s-ai2-check">' +
-        '<div class="s-ai2-form"><h3>Check your area now</h3><p>See what assistants say when a traveller asks about stays near you.</p>' +
+        '<div class="s-ai2-form"><h3>Check your area now</h3><p>See what assistants really say when a traveller asks about stays near you.</p>' +
           '<form class="s-ai-form" data-form="ai" novalidate>' +
             '<label class="s-f"><span>Town or area</span><input id="s-ai-town-' + u + '" data-ai="town" value="' + esc(a.town) + '" maxlength="40" autocomplete="off" placeholder="Keswick"></label>' +
             '<label class="s-f"><span>Type of stay</span><select id="s-ai-type-' + u + '" data-ai="type">' + STAY_TYPES.map(([k, t]) => '<option value="' + k + '"' + (a.type === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>' +
             '<button class="btn primary lg" type="submit"' + (a.phase === 'scan' ? ' disabled' : '') + '>' + icon('search') + (a.phase === 'done' ? 'Check again' : a.phase === 'scan' ? 'Checking…' : 'Check my area') + '</button>' +
             (a.err ? '<p class="s-err" role="alert">' + esc(a.err) + '</p>' : '') +
           '</form>' +
-          '<p class="s-fine">This preview uses sample answers. The real check runs in your console every week.</p>' + BB.aiTm() +
+          '<p class="s-fine">' + (AI_LIVE() ? 'Real answers, saved for a week per town. A few free checks a day.' : 'Free. You see the real answers in each assistant; we never make them up.') + '</p>' + BB.aiTm() +
         '</div>' +
         '<div class="s-ai-r" aria-live="polite"><div class="s-ai2-win"><i></i><i></i><i></i><span>AI answer check</span></div><div class="s-ai2-body">' + panel + '</div></div>' +
       '</div>' +
@@ -342,9 +337,14 @@
   function runAi(inst) {
     const a = inst.st.ai; a.town = cap(String(a.town || '').trim()).slice(0, 40);
     if (!a.town) { a.err = 'Enter a town or area to check.'; inst.render(); return; }
-    a.err = ''; a.phase = 'scan'; a.step = 0; inst.render();
-    const tick = () => later(inst, 650, () => { a.step++; if (a.step >= 4) { a.phase = 'done'; } else tick(); inst.render(); });
-    tick();
+    a.err = ''; a.res = null;
+    if (!AI_LIVE()) { a.phase = 'done'; inst.render(); return; }
+    a.phase = 'scan'; inst.render();
+    BB.api.call(BB.BOOT.aiCheck.url, { town: a.town, type: a.type }).then(j => {
+      if (!j || !j.live) { BB.BOOT.aiCheck.live = false; a.phase = 'done'; }
+      else { a.res = j; a.phase = 'done'; }
+      if (inst.alive) inst.render();
+    }, e => { a.phase = 'idle'; a.err = e.message; if (inst.alive) inst.render(); });
   }
 
   function how(inst) {
@@ -362,7 +362,8 @@
   }
 
   function customers(inst) {
-    if (LIVE()) return '';
+    return ''; // no customer stories until we have real ones: the old sample story and figures were invented
+    // eslint-disable-next-line no-unreachable
     return '<section class="s-sec s-cust" id="s-customers-' + inst.uid + '"><div class="s-w">' +
       '<figure class="s-quote"><div class="s-face" aria-hidden="true"><i></i></div><div><blockquote>“Our past guests were sitting in an inbox we never used. The first email brought back twenty-three bookings.”</blockquote>' +
         '<figcaption><b>Dana Whitfield</b><span>Fell &amp; Harbour Stays, 3 holiday lets in Cumbria, Cornwall and Bath</span><small>Sample customer story</small></figcaption></div></figure>' +
@@ -849,6 +850,7 @@
       BB.on(root, 'click', '[data-act]', (el, ev) => {
         const a = el.dataset.act, ob = inst.st.ob;
         if (a === 'start') { inst.st.menu = false; startOnboarding(inst, el.dataset.plan); }
+        else if (a === 'ai-copy') { const t = inst.st.ai, lab = (STAY_TYPES.find(x => x[0] === t.type) || STAY_TYPES[0])[1]; BB.copy('Best ' + lab.toLowerCase() + ' to rent in ' + t.town + ' for a weekend?', el); }
         else if (a === 'menu') inst.set({ menu: !inst.st.menu });
         else if (a === 'home' && SETUP()) return; // after payment there is no marketing page to go back to
         else if (a === 'home') { clearTimers(inst); if (ob.launchN >= 0 && ob.step === 7) ob.launchN = -1; BB.go('site', { view: 'home' }); }

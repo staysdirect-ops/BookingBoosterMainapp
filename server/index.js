@@ -930,7 +930,7 @@ async function route(req, res) {
     const offerCookie = founding && u.searchParams.get('offer') === 'founding' ? { 'set-cookie': cookie('bb_offer', 'founding', 30 * 86400) } : {};
     return send(res, 200, pages.page({ title: p === '/start' ? 'Start your booking site · Bookingbooster' : mkt.TITLE, description: mkt.DESCRIPTION,
       head: await ourTags() + mkt.head(cfg.baseUrl, p) + (p === '/' ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : '') + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : '') + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : '') : ''), content: p === '/' ? mkt.content(cfg.baseUrl, co) : '',
-      boot: { mode: 'marketing', state: marketing(), opts: Object.assign({ view }, pre), company: co, signupUrl: '/api/signup', hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', payFirst: stripe.enabled, loggedIn: !!await me(req) } }), 'text/html; charset=utf-8', Object.assign({ 'cache-control': 'no-cache' }, offerCookie));
+      boot: { mode: 'marketing', state: marketing(), opts: Object.assign({ view }, pre), company: co, aiCheck: { live: ai.available().length > 0, url: '/api/ai-check' }, signupUrl: '/api/signup', hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', payFirst: stripe.enabled, loggedIn: !!await me(req) } }), 'text/html; charset=utf-8', Object.assign({ 'cache-control': 'no-cache' }, offerCookie));
   }
   if (m === 'GET' && Object.hasOwn(answers.PAGES, p)) { const a = answers.render(cfg.baseUrl, p); return send(res, 200, pages.plain({ title: a.title, head: await ourTags() + a.head, body: a.body, wide: 'read', index: true }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' }); }
   if (p === '/robots.txt') return send(res, 200, seo.robots(cfg.baseUrl + '/sitemap.xml'), 'text/plain; charset=utf-8');
@@ -998,6 +998,7 @@ async function route(req, res) {
     return await adminPost(req, res, p);
   }
   if (p === '/api/leads' && (m === 'POST' || m === 'OPTIONS')) return lead(req, res);
+  if (p === '/api/ai-check' && m === 'POST') return aiAreaCheck(req, res);
 
   /* demo */
   if (p === '/demo' || p.startsWith('/api/demo/') || p.startsWith('/demo/')) {
@@ -1432,6 +1433,29 @@ async function manychatLead(req, res) {
   if (await leads.start(leadId, l.kind, l.email, l.data)) ws.defer(leads.advance(leadId), 'leads');
   msg.sendEmail({ to: cfg.company.support, subject: (/non/i.test(l.data.techy || '') || l.data.callback ? 'HOT: call back, wants setup done for them. ' : '') + 'New ManyChat lead (' + (guide ? guide.title : l.data.topic || 'DM') + '): ' + l.email, text: JSON.stringify(Object.assign({ email: l.email, name: l.name }, l.data), null, 2), meta: { lead: l.kind } });
   reply(leadId);
+}
+// The home page's "Check your area" box. Only real answers are ever shown: with no AI key set, the page offers a
+// self-check (links that open each assistant with the question) and this route says so. With keys, every answer is
+// cached for 7 days per town and type, each visitor gets 3 checks an hour, and the whole site at most AI_CHECK_DAILY
+// fresh checks a day (default 25), so public visitors can't run up the bill.
+const AI_STAY = { cabin: 'cabin or lodge', cottage: 'country cottage', beach: 'seaside cottage', city: 'city apartment', farm: 'barn conversion', hut: 'shepherd’s hut' };
+const aiCount = db.prepare("INSERT INTO kv (k, v) VALUES (?, '1') ON CONFLICT (k) DO UPDATE SET v = (coalesce(nullif(kv.v, ''), '0')::int + 1)::text RETURNING v");
+async function aiAreaCheck(req, res) {
+  if (!ai.available().length) return json(res, { live: false });
+  const b = await jsonBody(req, 2e3);
+  const town = String(b.town || '').replace(/[^A-Za-z\u00C0-\u017F' .-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const type = AI_STAY[b.type] ? b.type : 'cottage';
+  if (town.length < 2) return json(res, { error: 'Enter a town or area to check.' }, 400);
+  const question = 'Best ' + AI_STAY[type] + ' to rent in ' + town + ' for a weekend?';
+  const key = 'aicheck:' + town.toLowerCase() + '|' + type;
+  const hit = await kvGet.get(key); let cached = null; try { cached = hit && JSON.parse(hit.v); } catch (_) {}
+  if (cached && cached.at > Date.now() - 7 * 864e5) return json(res, Object.assign({ live: true, question, cached: true }, cached));
+  if (!auth.limit('aicheck:' + ip(req), 3, 3600e3)) return json(res, { error: 'You have run a few checks already. Try again in an hour.' }, 429);
+  const day = 'aicheck:day:' + new Date().toISOString().slice(0, 10), cap = Math.max(0, +(process.env.AI_CHECK_DAILY || 25));
+  if (Number((await aiCount.get(day) || {}).v) > cap) return json(res, { error: 'We have run all of today’s free checks. Try again tomorrow, or start your site and we check your area every week.' }, 429);
+  const r = await ai.askAll(question), out = { at: Date.now(), keys: r.keys, answers: r.answers };
+  await kvSet.run(key, JSON.stringify(out));
+  return json(res, Object.assign({ live: true, question }, out));
 }
 async function lead(req, res) {
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type' };

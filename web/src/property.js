@@ -324,7 +324,7 @@
       (q.discount ? '<div class="p-disc"><span>Code ' + esc(q.promo) + ' · ' + q.promoPct + '% off nights</span><span class="num">−' + money(q.discount) + '</span></div>' : '') +
       '<div><span>Service fee</span><span class="num p-zero">' + money(0) + '</span></div>' +
       '<div class="p-tot"><span>Total</span><span class="num">' + money(q.total) + '</span></div>' +
-      (compact ? '' : '<div class="p-save">' + BB.icon('tag') + '<span>The same stay costs <s class="num">' + money(q.airbnb) + '</s> on Airbnb. You save <b class="num">' + money(q.guestSaves) + '</b> by booking direct.</span></div>') +
+      (compact ? '' : '<div class="p-save">' + BB.icon('tag') + '<span>Airbnb adds a guest service fee of about 14%, so at this price the stay would be about <s class="num">' + money(q.airbnb) + '</s> there. Booking direct you skip it: about <b class="num">' + money(q.guestSaves) + '</b>.</span></div>') +
       '</div>';
   }
 
@@ -412,8 +412,8 @@
 
     const direct = sq ? '<section class="p-direct"><div class="p-w p-direct-in"><div class="p-direct-t"><p class="p-eb">Why book direct</p><h2>Skip the platform fee. Keep ' + money(sq.guestSaves) + ' on a 3-night stay.</h2>' +
       '<ul><li>' + BB.icon('tag') + '<span><b>No service fee.</b> Airbnb adds about 14% to your total. We don’t.</span></li><li>' + BB.icon('sms') + '<span><b>Talk to ' + esc(host) + ' directly.</b> Questions answered by the people who own the home.</span></li>' + (cardsOn() ? '<li>' + BB.icon('lock') + '<span><b>Secure checkout.</b> Cards, Apple Pay and Google Pay through Stripe.</span></li>' : '') + '</ul></div>' +
-      '<div class="p-cmp"><p class="p-eb">Sample stay · ' + D.fmt(sampleA) + ' – ' + D.fmt(D.add(sampleA, 3)) + ', 2 guests</p>' +
-      '<div class="p-cmp-r"><span>On Airbnb</span><s class="num">' + money(sq.airbnb) + '</s></div>' +
+      '<div class="p-cmp"><p class="p-eb">Estimate for a sample stay · ' + D.fmt(sampleA) + ' – ' + D.fmt(D.add(sampleA, 3)) + ', 2 guests</p>' +
+      '<div class="p-cmp-r"><span>With Airbnb’s guest fee (about 14%)</span><s class="num">' + money(sq.airbnb) + '</s></div>' +
       '<div class="p-cmp-r p-cmp-me"><span>Here, direct</span><b class="num">' + money(sq.total) + '</b></div>' +
       '<div class="p-cmp-bar"><i style="width:' + Math.round(100 * sq.total / sq.airbnb) + '%"></i></div>' +
       '<div class="p-cmp-save"><span>Platform fee you skip</span><b class="num">' + money(sq.guestSaves) + '</b></div>' +

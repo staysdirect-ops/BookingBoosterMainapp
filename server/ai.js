@@ -78,5 +78,14 @@ module.exports = function (cfg) {
     }
     return { results, keys };
   }
-  return { check, available, domains };
+  // One question to every engine with a key, for the public area check on the home page. Returns what each answer said.
+  async function askAll(q) {
+    const keys = available(), out = {};
+    await Promise.all(keys.map(async k => {
+      try { const r = await engines[k](q); out[k] = { ok: true, text: String(r.text || '').replace(/\s+/g, ' ').trim().slice(0, 900), sources: domains(r.urls) }; }
+      catch (e) { out[k] = { ok: false, text: '', sources: [] }; }
+    }));
+    return { keys, answers: out };
+  }
+  return { check, askAll, available, domains };
 };
