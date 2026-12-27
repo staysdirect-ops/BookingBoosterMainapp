@@ -42,7 +42,7 @@ module.exports = function (ctx) {
       days_to_arrival: Math.max(0, nights(s.today, b.checkIn)), steps_done: [b.checkin.id && b.checkin.selfie, b.checkin.agreement, b.checkin.deposit].filter(Boolean).length,
       door_code: b.code, door_code_digit_1: String(b.code)[0], door_code_digit_2: String(b.code)[1], door_code_digit_3: String(b.code)[2], door_code_digit_4: String(b.code)[3],
       address_line1: String(p.address || '').split(',')[0], address_line2: String(p.address || '').split(',').slice(1).join(',').trim(), maps_url: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.address || p.area),
-      wifi_name: p.wifi && p.wifi.ssid, wifi_password: p.wifi && p.wifi.pw, parking_note: p.parking, offer_percent: '10', promo_code: first(g && g.name).toUpperCase() + '10',
+      wifi_name: p.wifi && p.wifi.ssid, wifi_password: p.wifi && p.wifi.pw, parking_note: p.parking, offer_percent: '10%', promo_code: first(g && g.name).toUpperCase() + '10',
     });
     return v;
   }

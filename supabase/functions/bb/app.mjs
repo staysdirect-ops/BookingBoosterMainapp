@@ -21173,7 +21173,7 @@ var require_admin_content = __commonJS({
         wifi_name: "Fellside-Guest",
         wifi_password: "herdwick2024",
         deposit_release_date: "Thu 18 December",
-        offer_percent: "10",
+        offer_percent: "10%",
         promo_code: "HANNAH10",
         offer_expiry: "31 January",
         compare_direct_total: "\xA3555",
@@ -23631,7 +23631,7 @@ var require_effects = __commonJS({
           wifi_name: p.wifi && p.wifi.ssid,
           wifi_password: p.wifi && p.wifi.pw,
           parking_note: p.parking,
-          offer_percent: "10",
+          offer_percent: "10%",
           promo_code: first(g && g.name).toUpperCase() + "10"
         });
         return v;
