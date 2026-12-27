@@ -138,6 +138,13 @@ test('one admin: write an email in one step, every template previews as it goes 
     assert.doesNotMatch(p.body, /\{\{/, id + ' has no unfilled fields');
   }
   assert.match((await t.call('/admin/emails/lead.fee.E1/preview')).body, /Hannah/);
+  // each email shows who it comes from, where replies go and its inbox line, on a desktop or in a phone frame
+  r = await t.call('/admin/emails?t=tpl.guest-t01-booking-confirmed');
+  assert.match(r.body, /From<\/small><b>Fellside Barn &lt;bookings@/); assert.match(r.body, /Replies go to<\/small><b>The host/);
+  assert.match(r.body, /Inbox preview line<\/small><b>Your receipt, your dates/);
+  r = await t.call('/admin/emails?t=lead.fee.E1&v=phone');
+  assert.match(r.body, /title="Email on a phone"/); assert.match(r.body, /Replies go to<\/small><b>help@/);
+  assert.ok(r.body.includes('t=' + encodeURIComponent('tpl.host-o01-welcome') + '&amp;v=phone') || r.body.includes('t=' + encodeURIComponent('tpl.host-o01-welcome') + '&v=phone'), 'the phone view stays on when picking another email');
   assert.equal((await t.call('/admin/emails/tpl.nope/preview')).status, 404);
 
   // social: calendar and list from Metricool's posts
