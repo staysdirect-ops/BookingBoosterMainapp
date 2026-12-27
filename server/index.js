@@ -916,7 +916,7 @@ async function route(req, res) {
 
   /* marketing site */
   if (p === '/signup' || p === '/register' || p === '/join') return redirect(res, '/start' + u.search);
-  if (p === '/founding') { const q = new URLSearchParams(u.search); q.set('offer', 'founding'); return redirect(res, '/start?' + q); }
+  if (p === '/founding') { const q = new URLSearchParams(u.search); if (foundingOpen()) q.set('offer', 'founding'); else q.delete('offer'); return redirect(res, '/start' + (String(q) ? '?' + q : '')); }
   if (p === '/' || p === '/pricing' || p === '/start') {
     const view = p === '/start' ? 'onboard' : 'home';
     // Funnel checkouts hand off to /start?plan=Growth&annual=1&addon=1&email=…&name=…&business=… to prefill the sign-up.
