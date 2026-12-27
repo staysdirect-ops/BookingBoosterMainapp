@@ -63,7 +63,8 @@ const ownSite = require('./own-site');
 const tracking = require('./tracking');
 const ourTrack = tracking.platform({ db, env: process.env });
 // Our Meta Pixel and GA4 tags for booking-booster.co.uk pages, with any conversions to fire on this view.
-const ourTags = async events => tracking.tags(await ourTrack.ids(), events) || tracking.STUB;
+const attribution = require('./attribution');
+const ourTags = async events => (tracking.tags(await ourTrack.ids(), events) || tracking.STUB) + attribution.RUNTIME; // + the first visit's campaign tags
 const bing = require('./bing-webmaster')(cfg, { get: k => kvGet.get(k), set: (k, v) => kvSet.run(k, v) }, (...a) => log(...a));
 const credits = require('./credits')({ cfg, db, log });
 const leads = require('./leads')({ db, cfg, msg, auth, log });
@@ -434,6 +435,8 @@ async function signup(req, res) {
   await ws.setMeta(wid, { plan, billing_status: 'trial' });
   if (wantsFounding(req, b)) await kvSetQ.run('founding:' + wid, JSON.stringify({ at: Date.now() }));
   await aff.attach(wid, ref);
+  const utm = attribution.clean(b.utm); // the post or ad that brought them, from their first visit
+  if (utm) await ws.withWs(wid, BB => { BB.store.get().account.utm = Object.assign(utm, { at: new Date().toISOString().slice(0, 10) }); BB.store.commit({}); });
   const token = await auth.startSession(uid), set = { 'set-cookie': cookie('bb_s', token, 30 * 86400) };
   // Pay first: with card billing on, the new host goes straight to Stripe Checkout from the account form, and sets up
   // their site at /app/setup once it is paid. Nothing in the console opens before that.
@@ -665,7 +668,7 @@ async function route(req, res) {
   }
   { const md = p.match(/^\/media\/([A-Za-z0-9_-]+)\/([a-z0-9-]+)\/([a-z0-9]+\.(?:jpg|png|webp))$/); if (md) { const b = await files.get('media/' + md[1] + '/' + md[2] + '/' + md[3]); return b ? send(res, 200, b, MIME['.' + md[3].split('.').pop()], { 'cache-control': 'public, max-age=31536000, immutable' }) : notFound(res); } }
   // The lead form connector on our other marketing sites also carries our Meta Pixel and GA4 (with the consent banner).
-  if (p === '/embed/forms.js') { const t = tracking.tags(await ourTrack.ids()); return send(res, 200, fs.readFileSync(path.join(ROOT, 'web', 'embed', 'forms.js'), 'utf8') + (t ? '\n' + t.replace(/^<script[^>]*>|<\/script>$/g, '') + ';\n' : ''), 'text/javascript; charset=utf-8', { 'cache-control': 'public, max-age=600', 'access-control-allow-origin': '*' }); }
+  if (p === '/embed/forms.js') { const t = tracking.tags(await ourTrack.ids()); return send(res, 200, attribution.JS + '\n' + fs.readFileSync(path.join(ROOT, 'web', 'embed', 'forms.js'), 'utf8') + (t ? '\n' + t.replace(/^<script[^>]*>|<\/script>$/g, '') + ';\n' : ''), 'text/javascript; charset=utf-8', { 'cache-control': 'public, max-age=600', 'access-control-allow-origin': '*' }); }
   if (p.startsWith('/email-img/brand/')) return file(res, path.join(__dirname, 'emails', 'brand'), p.slice('/email-img/brand/'.length), 'public, max-age=86400');
   if (p.startsWith('/email-img/')) return file(res, path.join(__dirname, 'emails', 'guest-img'), p.slice('/email-img/'.length), 'public, max-age=86400');
   if (p === '/healthz') return json(res, { ok: true });

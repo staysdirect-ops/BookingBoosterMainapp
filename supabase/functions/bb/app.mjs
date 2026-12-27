@@ -10691,7 +10691,7 @@ body.p-lock { overflow: hidden; }
         .then(j => ({ ok: true, j }), e => ({ ok: false, e }));
     } else if (REAL()) {
       const a = ob.acct || {};
-      signup = BB.api.call(BB.BOOT.signupUrl, { account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon, allChannels: ob.addon ? (ob.allCh ? 'prices' : 'dates') : '', property: buildData(ob), listing: ob.url,
+      signup = BB.api.call(BB.BOOT.signupUrl, { utm: (window.bbUtm && window.bbUtm()) || null, account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon, allChannels: ob.addon ? (ob.allCh ? 'prices' : 'dates') : '', property: buildData(ob), listing: ob.url,
         domainMode: buying(ob) ? 'new' : ob.dMode === 'own' ? 'own' : 'free', registrant: buying(ob) ? ob.reg2 : undefined })
         .then(j => ({ ok: true, j }), e => ({ ok: false, e }));
     }
@@ -10910,7 +10910,7 @@ body.p-lock { overflow: hidden; }
     const ob = inst.st.ob, a = ob.acct || {}, e = acctError(a);
     if (e) { ob.acctErr = e; inst.render(); return; }
     ob.paying = true; inst.render();
-    BB.api.call(BB.BOOT.signupUrl, { account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon, offer: ob.founding && !ob.annual ? 'founding' : '' })
+    BB.api.call(BB.BOOT.signupUrl, { utm: (window.bbUtm && window.bbUtm()) || null, account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon, offer: ob.founding && !ob.annual ? 'founding' : '' })
       .then(j => { const to = j.redirect || '/app/pay', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); T('InitiateCheckout', { value: ob.annual ? 1970 : ob.founding ? ob.offerPrice : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
   }
 
@@ -12635,7 +12635,9 @@ body.p-lock { overflow: hidden; }
       d.form = id.length > 3 ? id : page; // short ids like "f" say nothing in the lead inbox
       d.page = page;
       d.referrer = document.referrer.slice(0, 300);
-      var q = new URLSearchParams(location.search); ['utm_source', 'utm_medium', 'utm_campaign'].forEach(function (k) { if (q.get(k)) d[k] = q.get(k); });
+      var t = window.bbUtm && window.bbUtm(); // the first visit's campaign tags (see server/attribution.js), else this page's
+      if (t) Object.keys(t).forEach(function (k) { d[k === 'landing' ? 'utm_landing' : k] = t[k]; });
+      else { var q = new URLSearchParams(location.search); ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'].forEach(function (k) { if (q.get(k)) d[k] = q.get(k); }); }
       var body = JSON.stringify(d);
       if (window.bbTrack) window.bbTrack('Lead', {}); // our Meta Pixel and GA4, added below this script by the server
       if (window.bbTrack && (String(d.sequence || '').toLowerCase() === 'call' || /book-call|walkthrough/i.test(d.page + ' ' + d.form))) window.bbTrack('Schedule', {}); // a walkthrough call booked: Meta Schedule, GA4 book_call
@@ -16095,6 +16097,38 @@ var require_build = __commonJS({
   }
 });
 
+// server/attribution.js
+var require_attribution = __commonJS({
+  "server/attribution.js"(exports, module) {
+    var KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
+    var JS = `(function(){var w=window,d=document,K=${JSON.stringify(KEYS)},S='bb_utm',DAY=864e5;
+function ok(){try{return localStorage.getItem('bb_consent')==='y'}catch(_){return false}}
+function cur(){var q=new URLSearchParams(location.search),o=null;K.forEach(function(k){var v=q.get(k);if(v){o=o||{};o[k]=v.slice(0,120)}});return o}
+function saved(){try{var o=JSON.parse(localStorage.getItem(S)||'null');if(o&&o.at&&Date.now()-o.at<90*DAY)return o}catch(_){}return null}
+function keep(){var c=cur();if(!c||!ok()||saved())return;c.landing=location.pathname.slice(0,120);c.at=Date.now();try{localStorage.setItem(S,JSON.stringify(c))}catch(_){}}
+w.bbUtm=function(){var o=ok()&&saved(),c=cur(),r={};if(!o&&!c)return null;K.forEach(function(k){var v=(o||c)[k];if(v)r[k]=v});if(o&&o.landing)r.landing=o.landing;return r};
+keep();
+d.addEventListener('click',function(e){
+var b=e.target&&e.target.closest&&e.target.closest('#bb-ck [data-v]');
+if(b){setTimeout(function(){if(ok())keep();else try{localStorage.removeItem(S)}catch(_){}},0);return}
+var a=e.target&&e.target.closest&&e.target.closest('a[href]'),c=cur();if(!a||!c)return;
+try{var u=new URL(a.href,location.href);if(u.origin!==location.origin||u.hash&&u.pathname===location.pathname)return;var ch=false;K.forEach(function(k){if(c[k]&&!u.searchParams.has(k)){u.searchParams.set(k,c[k]);ch=true}});if(ch)a.href=u.href}catch(_){}
+},true);
+})();`;
+    var RUNTIME = "<script data-bb-utm>" + JS + "</script>";
+    function clean(o) {
+      const r = {};
+      if (!o || typeof o !== "object") return null;
+      for (const k of KEYS.concat("landing")) {
+        const v = String(o[k] == null ? "" : o[k]).replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 120);
+        if (v) r[k] = v;
+      }
+      return Object.keys(r).some((k) => k !== "landing") ? r : null;
+    }
+    module.exports = { KEYS, JS, RUNTIME, clean };
+  }
+});
+
 // server/pages.js
 var require_pages = __commonJS({
   "server/pages.js"(exports, module) {
@@ -16111,8 +16145,10 @@ var require_pages = __commonJS({
       const js = o.bundle === "demo" ? "demo" : "prod";
       return '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>' + esc(o.title || "Bookingbooster") + "</title>" + (o.description ? '<meta name="description" content="' + esc(o.description) + '">' : "") + (o.robots ? '<meta name="robots" content="' + esc(o.robots) + '">' : "") + (o.head || "") + '<link rel="icon" href="/assets/mark.svg" type="image/svg+xml"><link rel="icon" href="/assets/icons/icon-192.png" type="image/png" sizes="192x192">' + (o.app ? APP_HEAD : "") + FONTS + '<link rel="stylesheet" href="/assets/app.' + bundle.hash.css + '.css"><style>[hidden]{display:none!important}body{margin:0}.seo{max-width:760px;margin:0 auto;padding:32px 20px;font:16px/1.6 system-ui,sans-serif;color:#1b1f2a}.seo h1{font-size:32px;line-height:1.15}</style></head><body><header class="pbar" id="bbBar"></header><main id="bbApp" class="surface">' + (o.content || "") + '</main><aside class="drawer" id="bbDrawer" hidden aria-label="Activity"><button class="iconbtn drawer-x" data-close aria-label="Close activity"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="drawer-body"></div></aside>' + (o.banner ? '<div class="test-banner" role="note">' + o.banner + "</div>" : "") + "<script>window.__BB_BOOT__=" + safeJson(o.boot) + ';</script><script src="/assets/' + js + "." + bundle.hash[js] + '.js"></script></body></html>';
     }
+    var UTM = require_attribution().RUNTIME;
     function plain(o) {
-      return '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(o.title) + "</title>" + (o.index ? "" : '<meta name="robots" content="noindex">') + (o.head || "") + '<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">' + FONTS + "<style>" + AUTH_CSS + '</style></head><body><main class="au' + (o.wide === "read" ? " read" : o.wide ? " wide" : "") + '"><a class="au-logo" href="/">' + MARK + "<b>bookingbooster</b></a>" + o.body + "</main></body></html>";
+      return '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(o.title) + "</title>" + (o.index ? "" : '<meta name="robots" content="noindex">') + (o.head || "") + (String(o.head || "").includes("data-bb-utm") ? "" : UTM) + // campaign tags carried to the next page (server/attribution.js)
+      '<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">' + FONTS + "<style>" + AUTH_CSS + '</style></head><body><main class="au' + (o.wide === "read" ? " read" : o.wide ? " wide" : "") + '"><a class="au-logo" href="/">' + MARK + "<b>bookingbooster</b></a>" + o.body + "</main></body></html>";
     }
     var MARK = '<svg viewBox="0 0 100 100" width="34" height="34" aria-hidden="true"><rect width="100" height="100" rx="26" fill="#3355FF"/><path d="M31 79 V34" stroke="#fff" stroke-width="11" stroke-linecap="round"/><path d="M20 35 L31 22 L42 35" fill="none" stroke="#FFC233" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M31 56 L54 39 L77 56 V79 H31" fill="none" stroke="#fff" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/><rect x="49" y="62" width="10" height="17" rx="2" fill="#FFC233"/></svg>';
     var AUTH_CSS = `:root{--p:#2747F5;--ink:#0F1630;--fg:#0F1630;--mut:#5A6386;--line:#E6E5E0;--bg:#F7F6F2;--bad:#B4362B;color-scheme:light}
@@ -21632,7 +21668,7 @@ var require_admin_users = __commonJS({
         const s = a && await summary(id);
         if (!s) return page(res, { title: "Not found", sub: 'That account does not exist. <a href="/admin/hosts">Back to users</a>', body: "" }, 404);
         const w = s.w, st = s.s, left = creditLeft(a), people = await Q.users.all(id), login = await Q.lastLogin.get(id);
-        const acct = A.card("Account", bill(a.billing_status, a), '<div class="adm-list"><div><span><small>Business</small><b>' + E(s.business) + "</b></span></div><div><span><small>Owner</small><b>" + E(a.name || s.owner || "\u2013") + "</b></span></div>" + (st.account.phone ? "<div><span><small>Phone</small><b>" + E(st.account.phone) + "</b></span></div>" : "") + '<div><span><small>Web address</small><b class="mono">/s/' + E(w.slug) + "</b></span></div><div><span><small>Sign-in email</small><b>" + E(a.email || "No login") + "</b></span>" + (a.email ? A.pill(a.verified ? "good" : "warn", a.verified ? "Confirmed" : "Not confirmed") : "") + "</div><div><span><small>Plan</small><b>" + E(a.plan || "No plan") + "</b></span>" + bill(a.billing_status, a) + "</div><div><span><small>Joined</small><b>" + d(a.created_at) + "</b></span><span><small>Last seen</small><b>" + ago(a.last_seen) + "</b></span></div><div><span><small>Last sign-in</small><b>" + dt(login && login.at) + "</b></span><span><small>Setup</small><b>" + (s.onboarded ? "Finished" : "Not finished") + '</b></span></div><div><span><small>Stripe customer (their plan)</small><b class="mono">' + (a.stripe_customer ? '<a href="https://dashboard.stripe.com/customers/' + E(a.stripe_customer) + '" target="_blank" rel="noopener">' + E(a.stripe_customer) + "</a>" : "\u2013") + "</b></span></div><div><span><small>Guest payouts</small><b>" + (s.stripe ? "Stripe connected" : "Not connected") + '</b></span></div><div><span><small>Account id</small><b class="mono">' + E(id) + "</b></span></div></div>");
+        const acct = A.card("Account", bill(a.billing_status, a), '<div class="adm-list"><div><span><small>Business</small><b>' + E(s.business) + "</b></span></div><div><span><small>Owner</small><b>" + E(a.name || s.owner || "\u2013") + "</b></span></div>" + (st.account.phone ? "<div><span><small>Phone</small><b>" + E(st.account.phone) + "</b></span></div>" : "") + '<div><span><small>Web address</small><b class="mono">/s/' + E(w.slug) + "</b></span></div><div><span><small>Sign-in email</small><b>" + E(a.email || "No login") + "</b></span>" + (a.email ? A.pill(a.verified ? "good" : "warn", a.verified ? "Confirmed" : "Not confirmed") : "") + "</div><div><span><small>Plan</small><b>" + E(a.plan || "No plan") + "</b></span>" + bill(a.billing_status, a) + "</div>" + (st.account.utm ? "<div><span><small>Came from</small><b>" + E(["utm_source", "utm_medium", "utm_campaign"].map((k) => st.account.utm[k]).filter(Boolean).join(" / ")) + "</b>" + (st.account.utm.landing ? "<small>first landed on " + E(st.account.utm.landing) + "</small>" : "") + "</span></div>" : "") + "<div><span><small>Joined</small><b>" + d(a.created_at) + "</b></span><span><small>Last seen</small><b>" + ago(a.last_seen) + "</b></span></div><div><span><small>Last sign-in</small><b>" + dt(login && login.at) + "</b></span><span><small>Setup</small><b>" + (s.onboarded ? "Finished" : "Not finished") + '</b></span></div><div><span><small>Stripe customer (their plan)</small><b class="mono">' + (a.stripe_customer ? '<a href="https://dashboard.stripe.com/customers/' + E(a.stripe_customer) + '" target="_blank" rel="noopener">' + E(a.stripe_customer) + "</a>" : "\u2013") + "</b></span></div><div><span><small>Guest payouts</small><b>" + (s.stripe ? "Stripe connected" : "Not connected") + '</b></span></div><div><span><small>Account id</small><b class="mono">' + E(id) + "</b></span></div></div>");
         const sites = A.card("Sites", s.live + " of " + s.props.length + " live", s.props.length ? '<div class="adm-list">' + s.props.map((p) => {
           const u = urls.site(w, p);
           return "<div><span><b>" + E(p.name) + "</b><small>" + E(p.area || "") + (p.nightly ? " \xB7 from " + gbp(p.nightly) + " a night" : "") + '</small><small><a href="' + E(u) + '" target="_blank" rel="noopener">' + E(u.replace(/^https?:\/\//, "")) + "</a></small></span>" + (p.launch && p.launch.state === "review" ? '<a href="/admin/sites">' + A.pill("warn", "With the team") + "</a>" : p.launch && p.launch.state === "building" ? A.pill("info", "Building, " + w.BB.ready.check(p).pct + "%") : A.pill(p.published === false ? "muted" : "good", p.published === false ? "Not live" : "Live")) + "</div>";
@@ -29389,7 +29425,8 @@ var require_server = __commonJS({
     var ownSite = require_own_site();
     var tracking = require_tracking();
     var ourTrack = tracking.platform({ db, env: process.env });
-    var ourTags = async (events) => tracking.tags(await ourTrack.ids(), events) || tracking.STUB;
+    var attribution = require_attribution();
+    var ourTags = async (events) => (tracking.tags(await ourTrack.ids(), events) || tracking.STUB) + attribution.RUNTIME;
     var bing = require_bing_webmaster()(cfg, { get: (k) => kvGet.get(k), set: (k, v) => kvSet.run(k, v) }, (...a) => log(...a));
     var credits = require_credits()({ cfg, db, log });
     var leads = require_leads()({ db, cfg, msg, auth, log });
@@ -29988,6 +30025,11 @@ var require_server = __commonJS({
       await ws.setMeta(wid, { plan, billing_status: "trial" });
       if (wantsFounding(req, b)) await kvSetQ.run("founding:" + wid, JSON.stringify({ at: Date.now() }));
       await aff.attach(wid, ref);
+      const utm = attribution.clean(b.utm);
+      if (utm) await ws.withWs(wid, (BB) => {
+        BB.store.get().account.utm = Object.assign(utm, { at: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) });
+        BB.store.commit({});
+      });
       const token = await auth.startSession(uid), set = { "set-cookie": cookie("bb_s", token, 30 * 86400) };
       if (stripe.enabled) {
         if (await claimDmSale(req, wid)) return json(res, { ok: true, redirect: "/app/setup?paid=1" }, 200, set);
@@ -30251,7 +30293,7 @@ var require_server = __commonJS({
       }
       if (p === "/embed/forms.js") {
         const t = tracking.tags(await ourTrack.ids());
-        return send(res, 200, fs.readFileSync(path.join(ROOT, "web", "embed", "forms.js"), "utf8") + (t ? "\n" + t.replace(/^<script[^>]*>|<\/script>$/g, "") + ";\n" : ""), "text/javascript; charset=utf-8", { "cache-control": "public, max-age=600", "access-control-allow-origin": "*" });
+        return send(res, 200, attribution.JS + "\n" + fs.readFileSync(path.join(ROOT, "web", "embed", "forms.js"), "utf8") + (t ? "\n" + t.replace(/^<script[^>]*>|<\/script>$/g, "") + ";\n" : ""), "text/javascript; charset=utf-8", { "cache-control": "public, max-age=600", "access-control-allow-origin": "*" });
       }
       if (p.startsWith("/email-img/brand/")) return file(res, path.join(__dirname, "emails", "brand"), p.slice("/email-img/brand/".length), "public, max-age=86400");
       if (p.startsWith("/email-img/")) return file(res, path.join(__dirname, "emails", "guest-img"), p.slice("/email-img/".length), "public, max-age=86400");
