@@ -15221,9 +15221,10 @@ var require_config = __commonJS({
       // is held for refunds, and the smallest payout (pence).
       // The bonus is capped at £25: a referred host must never cost more than £25 to win (the target cost per customer).
       // Founding-host offer (launch week): the first month is £1, then the normal £197 a month. Card taken at checkout.
+      // OFF unless FOUNDING_OFFER=on: the owner withdrew it on 27 Dec 2026 because it runs at a loss. Kept switchable, not deleted.
       // Monthly plan only, capped at FOUNDING_SPOTS hosts and closing at FOUNDING_UNTIL (end of that day, UK). The £1 month
       // includes FOUNDING_AI_CREDIT of AI (not the full £50), so a host who leaves after it costs us a few pounds at most.
-      founding: { on: E.FOUNDING_OFFER !== "off", price: Math.max(0.3, +(E.FOUNDING_PRICE || 1)), spots: Math.max(1, +(E.FOUNDING_SPOTS || 100)), until: E.FOUNDING_UNTIL || "2026-12-31", ai: Math.max(0, +(E.FOUNDING_AI_CREDIT || 5)) },
+      founding: { on: E.FOUNDING_OFFER === "on", price: Math.max(0.3, +(E.FOUNDING_PRICE || 1)), spots: Math.max(1, +(E.FOUNDING_SPOTS || 100)), until: E.FOUNDING_UNTIL || "2026-12-31", ai: Math.max(0, +(E.FOUNDING_AI_CREDIT || 5)) },
       affiliate: { bonus: Math.round(Math.max(0, Math.min(25, +(E.AFFILIATE_BONUS || 25))) * 100), cookieDays: Math.max(1, +(E.AFFILIATE_COOKIE_DAYS || 90)), holdDays: Math.max(0, +(E.AFFILIATE_HOLD_DAYS || 30)), minPayout: Math.round(Math.max(0, +(E.AFFILIATE_MIN_PAYOUT || 25)) * 100) },
       icalEveryMin: +(E.ICAL_SYNC_MINUTES || 10),
       googleVr: { partner: E.GOOGLE_VR_PARTNER || "bookingbooster" },
@@ -30487,8 +30488,9 @@ Disallow: /
       if (p === "/signup" || p === "/register" || p === "/join") return redirect(res, "/start" + u.search);
       if (p === "/founding") {
         const q = new URLSearchParams(u.search);
-        q.set("offer", "founding");
-        return redirect(res, "/start?" + q);
+        if (foundingOpen()) q.set("offer", "founding");
+        else q.delete("offer");
+        return redirect(res, "/start" + (String(q) ? "?" + q : ""));
       }
       if (p === "/" || p === "/pricing" || p === "/start") {
         const view = p === "/start" ? "onboard" : "home";

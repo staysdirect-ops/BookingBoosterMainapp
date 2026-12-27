@@ -1,6 +1,7 @@
 // Founding-host offer: /founding opens the sign-up at £1 for the first month (monthly only), Checkout gets the founding
 // coupon instead of a promotion-code box, the £1 month carries a £5 AI allowance, and a full or closed offer never lets a
-// host reach Stripe expecting £1. Runs against a stand-in for Stripe.
+// host reach Stripe expecting £1. Runs against a stand-in for Stripe. The offer is withdrawn (off by default); these
+// tests switch it on with FOUNDING_OFFER=on to keep the switch working. founding-off.test.js checks the default.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -16,7 +17,7 @@ test.before(async () => {
     if (q.url.startsWith('/v1/checkout/sessions/')) return s.end(JSON.stringify(sessions[q.url.split('/').pop()] || { status: 'open', metadata: {} }));
     if (q.url === '/v1/checkout/sessions') bodies.push(new URLSearchParams(raw));
     s.end('{"id":"cs_' + bodies.length + '","url":"https://checkout.stripe.test/cs_' + bodies.length + '"}'); }); }).listen(0);
-  t = await start({ STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_API_BASE: 'http://localhost:' + mock.address().port, FOUNDING_UNTIL: '2099-12-31',
+  t = await start({ STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_API_BASE: 'http://localhost:' + mock.address().port, FOUNDING_OFFER: 'on', FOUNDING_UNTIL: '2099-12-31',
     STRIPE_PRICE_GROWTH: 'price_g_m', STRIPE_PRICE_GROWTH_ANNUAL: 'price_g_y', STRIPE_PRICE_CALENDAR_SYNC: 'price_a_m', STRIPE_PRICE_CALENDAR_SYNC_ANNUAL: 'price_a_y', STRIPE_WEBHOOK_SECRET: 'whsec_p' });
 });
 test.after(() => { t.stop(); mock.close(); });
