@@ -33,6 +33,11 @@ module.exports = function (db, cfg) {
     set: db.prepare('UPDATE workspaces SET plan = COALESCE(?, plan), stripe_account = COALESCE(?, stripe_account), billing_status = COALESCE(?, billing_status), stripe_customer = COALESCE(?, stripe_customer) WHERE id = ?'),
     verify: db.prepare('UPDATE domains SET verified = 1 WHERE host = ? AND verified = 0'),
     domainsFor: db.prepare('SELECT * FROM domains WHERE workspace_id = ?'),
+    setSlug: db.prepare('UPDATE workspaces SET slug = ? WHERE id = ?'),
+    alias: db.prepare('SELECT v FROM kv WHERE k = ?'),
+    aliasSet: db.prepare('INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)'),
+    aliasDel: db.prepare('DELETE FROM kv WHERE k = ?'),
+    aliasesOf: db.prepare("SELECT k FROM kv WHERE k LIKE 'slugalias:%' AND v = ?"),
   };
 
   const row = wid => q.get.get(wid);
@@ -68,6 +73,8 @@ module.exports = function (db, cfg) {
       if (host && /^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) && !isOurs(host)) want.set(host, p.id);
       if (cfg.sitesDomain) want.set(siteSub(w, p) + '.' + cfg.sitesDomain, p.id);
     }
+    // After a web address change the old free addresses keep working, so links already shared do not break.
+    if (cfg.sitesDomain) for (const old of await oldSlugs(w.id)) for (const p of w.state.properties) { const h = siteSub({ slug: old }, p) + '.' + cfg.sitesDomain; if (!want.has(h)) want.set(h, p.id); }
     for (const d of await q.domainsFor.all(w.id)) if (!want.has(d.host)) await q.delHost.run(d.host);
     for (const [host, pid] of want) { const ex = await q.domain.get(host); if (!ex) await q.addHost.run(host, w.id, pid, isOurs(host) ? 1 : 0); else if (ex.workspace_id === w.id && ex.property_id !== pid) await q.moveHost.run(pid, host); }
     w.domains = await q.domainsFor.all(w.id);
@@ -104,7 +111,7 @@ module.exports = function (db, cfg) {
 
   async function slugFor(name) {
     const base = String(name || 'host').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || 'host';
-    let s = base, n = 1; while (await q.bySlug.get(s)) s = base + '-' + (++n);
+    let s = base, n = 1; while (await q.bySlug.get(s) || await q.alias.get('slugalias:' + s)) s = base + '-' + (++n);
     return s;
   }
   async function createLive(o) {
@@ -123,6 +130,31 @@ module.exports = function (db, cfg) {
     cache.delete(wid); await q.reset.run(JSON.stringify(seedDemo()), now(), now(), wid);
     broadcast(wid, { v: await version(wid), meta: { reset: true } }); return true;
   }
+  // The web address part (/s/<slug>/...). Old ones stay as aliases of this account, so booking site links, calendar
+  // feeds read by Airbnb or a channel manager, trip links and funnels already shared keep working.
+  const oldSlugs = async wid => (await q.aliasesOf.all(wid)).map(r => r.k.slice('slugalias:'.length));
+  const slugOk = s => /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(s) && s.length >= 3 && !s.includes('--');
+  async function slugFree(slug, wid) {
+    const r = await q.bySlug.get(slug); if (r && r.id !== wid) return false;
+    const a = await q.alias.get('slugalias:' + slug); return !a || a.v === wid;
+  }
+  async function renameSlug(wid, slug) {
+    slug = String(slug || '').trim().toLowerCase();
+    const r = await row(wid); if (!r) { const e = new Error('Account not found'); e.status = 404; throw e; }
+    if (r.slug === slug) return false;
+    if (!slugOk(slug)) { const e = new Error('Use 3 to 40 lowercase letters, numbers and single hyphens for the web address.'); e.status = 400; throw e; }
+    if (!await slugFree(slug, wid)) { const e = new Error('That web address is already taken. Try another.'); e.status = 409; throw e; }
+    await q.setSlug.run(slug, wid);
+    if (r.slug) await q.aliasSet.run('slugalias:' + r.slug, wid);
+    await q.aliasDel.run('slugalias:' + slug); // taking back one of its own old addresses
+    cache.delete(wid); const w = await open(wid); if (w && w.kind === 'live') await syncDomains(w);
+    return true;
+  }
+  async function bySlug(s) {
+    s = String(s || ''); const r = await q.bySlug.get(s); if (r) return r;
+    const a = await q.alias.get('slugalias:' + s); return a ? await row(a.v) : undefined;
+  }
+  async function dropAliases(wid) { for (const s of await oldSlugs(wid)) await q.aliasDel.run('slugalias:' + s); }
   const touch = wid => q.seen.run(now(), wid);
   async function remove(wid) { cache.delete(wid); await q.del.run(wid); }
   async function cleanupDemos(days) { for (const r of await q.oldDemos.all(now() - days * 864e5)) { cache.delete(r.id); await q.del.run(r.id); } }
@@ -147,7 +179,7 @@ module.exports = function (db, cfg) {
   return {
     open, row, act, withWs, saveIfRolled, settle, defer, remove, persist, version, createLive, createDemo, resetDemo, touch, cleanupDemos, subscribe, broadcast, siteSub,
     domain: host => q.domain.get(String(host || '').toLowerCase().replace(/^www\./, '').replace(/:\d+$/, '')),
-    bySlug: s => q.bySlug.get(s),
+    bySlug, renameSlug, slugOk, slugFree, oldSlugs, dropAliases,
     liveIds: async () => (await q.live.all()).map(r => r.id),
     setMeta: (wid, m) => q.set.run(m.plan || null, m.stripe_account || null, m.billing_status || null, m.stripe_customer || null, wid),
     verifyDomain: host => q.verify.run(host),

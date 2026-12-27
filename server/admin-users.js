@@ -85,6 +85,8 @@ module.exports = function ({ db, ws, cfg, credits, urls, ui, E, send, email, adm
     const acct = A.card('Account', bill(a.billing_status, a), '<div class="adm-list">' +
       '<div><span><small>Business</small><b>' + E(s.business) + '</b></span></div>' +
       '<div><span><small>Owner</small><b>' + E(a.name || s.owner || '–') + '</b></span></div>' +
+      (st.account.phone ? '<div><span><small>Phone</small><b>' + E(st.account.phone) + '</b></span></div>' : '') +
+      '<div><span><small>Web address</small><b class="mono">/s/' + E(w.slug) + '</b></span></div>' +
       '<div><span><small>Sign-in email</small><b>' + E(a.email || 'No login') + '</b></span>' + (a.email ? A.pill(a.verified ? 'good' : 'warn', a.verified ? 'Confirmed' : 'Not confirmed') : '') + '</div>' +
       '<div><span><small>Plan</small><b>' + E(a.plan || 'No plan') + '</b></span>' + bill(a.billing_status, a) + '</div>' +
       '<div><span><small>Joined</small><b>' + d(a.created_at) + '</b></span><span><small>Last seen</small><b>' + ago(a.last_seen) + '</b></span></div>' +
@@ -104,11 +106,18 @@ module.exports = function ({ db, ws, cfg, credits, urls, ui, E, send, email, adm
     const ai = A.card('AI credit', left == null ? 'not used yet' : credits.money(left) + ' left', '<div class="adm-list">' + (led.map(l => '<div><span><b>' + E(l.kind === 'use' ? (l.feature || 'AI use') : l.kind) + '</b><small>' + dt(l.created_at) + (l.model ? ' · ' + E(l.model) : '') + '</small></span><b class="num">' + (l.kind === 'use' ? '−' : '+') + credits.money(Math.abs(Number(l.amount)) / credits.UNIT) + '</b></div>').join('') || '<div><span><small>No AI use yet.</small></span></div>') + '</div>' +
       '<form class="adm-form" method="post" action="/admin/credits/' + E(id) + '" style="margin-top:12px"><input type="hidden" name="back" value="detail"><div class="row">' + A.field('pounds', '', 'Add goodwill credit, £', { type: 'number', ph: '20' }) + '<button class="btn sm primary" style="align-self:end">Add AI credit</button></div></form>');
     const logins = A.card('People who can sign in', people.length + '', '<div class="adm-list">' + (people.map(u => '<div><span><b>' + E(u.email) + '</b><small>' + E(u.name || '') + ' · since ' + d(u.created_at) + '</small></span>' + A.pill(u.verified ? 'good' : 'warn', u.verified ? 'Confirmed' : 'Not confirmed') + '</div>').join('') || '<div><span><small>Nobody.</small></span></div>') + '</div>');
+    const f = (name, val, label, o) => A.field(name, val == null ? '' : String(val), label, o);
+    const edit = A.card('Edit details', 'saved for the host straight away', '<form class="adm-form" method="post" action="/admin/hosts/' + E(id) + '/edit">' +
+      f('owner', st.account.owner, 'Owner name') + f('business', st.account.business, 'Business name') + f('phone', st.account.phone, 'Phone', { type: 'tel' }) +
+      f('slug', w.slug, 'Web address part (' + cfg.baseUrl.replace(/^https?:\/\//, '') + '/s/…)') +
+      people.map((u, i) => f('email_' + u.id, u.email, people.length > 1 ? 'Sign-in email ' + (i + 1) : 'Sign-in email', { type: 'email' }) + f('name_' + u.id, u.name, people.length > 1 ? 'Name for sign-in ' + (i + 1) : 'Name on the sign-in')).join('') +
+      '<p class="adm-help" style="margin:0 0 10px">Changing the web address keeps the old one working, so links, calendar feeds and trip links already shared do not break. A team admin\u2019s email can only change to another team admin email.</p>' +
+      '<button class="btn sm primary">Save details</button></form>');
     const actions = (a.email ? '<a class="btn sm" href="mailto:' + E(a.email) + '">' + A.icon('mail') + 'Email them</a><form method="post" action="/admin/hosts/' + E(id) + '/reset" style="display:inline"><button class="btn sm">Send a password reset</button></form>' : '') +
       (s.props[0] ? '<a class="btn sm" href="' + E(urls.site(w, s.props[0])) + '" target="_blank" rel="noopener">' + A.icon('out') + 'Their site</a>' : '');
     return page(res, { title: s.business, note, err, back: ['/admin/hosts', 'Users'], sub: bill(a.billing_status, a) + ' ' + E(a.plan || '') + ' · ' + E(a.name || s.owner || '') + ' · ' + E(a.email || 'no login'), actions: '<div class="adm-inline">' + actions + '</div>',
       body: '<div class="adm-kpis">' + A.kpi('Bookings', s.bookings, '', s.upcoming + ' still to come') + A.kpi('Direct bookings', s.direct, '', gbp(s.revenue) + ' taken direct', true) + A.kpi('Guests', s.guests, '', 'on their list') + A.kpi('Homes live', s.live + ' of ' + s.props.length, '', s.domains.length ? E(s.domains.join(', ')) : 'on our address') + '</div>' +
-        '<div class="a-grid adm-top"><div class="a-s8 adm-stack">' + bookings + outbox + '</div><div class="a-s4 adm-stack">' + acct + sites + ai + logins + '</div></div>' });
+        '<div class="a-grid adm-top"><div class="a-s8 adm-stack">' + bookings + outbox + '</div><div class="a-s4 adm-stack">' + acct + edit + sites + ai + logins + '</div></div>' });
   }
 
   return { listPage, detailPage, csv, summary };

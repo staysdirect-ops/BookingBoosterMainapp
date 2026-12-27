@@ -15630,7 +15630,12 @@ var require_workspaces = __commonJS({
         oldDemos: db.prepare("SELECT id FROM workspaces WHERE kind = 'demo' AND last_seen < ?"),
         set: db.prepare("UPDATE workspaces SET plan = COALESCE(?, plan), stripe_account = COALESCE(?, stripe_account), billing_status = COALESCE(?, billing_status), stripe_customer = COALESCE(?, stripe_customer) WHERE id = ?"),
         verify: db.prepare("UPDATE domains SET verified = 1 WHERE host = ? AND verified = 0"),
-        domainsFor: db.prepare("SELECT * FROM domains WHERE workspace_id = ?")
+        domainsFor: db.prepare("SELECT * FROM domains WHERE workspace_id = ?"),
+        setSlug: db.prepare("UPDATE workspaces SET slug = ? WHERE id = ?"),
+        alias: db.prepare("SELECT v FROM kv WHERE k = ?"),
+        aliasSet: db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)"),
+        aliasDel: db.prepare("DELETE FROM kv WHERE k = ?"),
+        aliasesOf: db.prepare("SELECT k FROM kv WHERE k LIKE 'slugalias:%' AND v = ?")
       };
       const row = (wid) => q.get.get(wid);
       async function open(wid) {
@@ -15687,6 +15692,10 @@ var require_workspaces = __commonJS({
           if (host && /^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) && !isOurs(host)) want.set(host, p.id);
           if (cfg.sitesDomain) want.set(siteSub(w, p) + "." + cfg.sitesDomain, p.id);
         }
+        if (cfg.sitesDomain) for (const old of await oldSlugs(w.id)) for (const p of w.state.properties) {
+          const h = siteSub({ slug: old }, p) + "." + cfg.sitesDomain;
+          if (!want.has(h)) want.set(h, p.id);
+        }
         for (const d of await q.domainsFor.all(w.id)) if (!want.has(d.host)) await q.delHost.run(d.host);
         for (const [host, pid] of want) {
           const ex = await q.domain.get(host);
@@ -15738,7 +15747,7 @@ var require_workspaces = __commonJS({
       async function slugFor(name) {
         const base = String(name || "host").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || "host";
         let s = base, n = 1;
-        while (await q.bySlug.get(s)) s = base + "-" + ++n;
+        while (await q.bySlug.get(s) || await q.alias.get("slugalias:" + s)) s = base + "-" + ++n;
         return s;
       }
       async function createLive(o) {
@@ -15760,6 +15769,51 @@ var require_workspaces = __commonJS({
         await q.reset.run(JSON.stringify(seedDemo()), now(), now(), wid);
         broadcast(wid, { v: await version(wid), meta: { reset: true } });
         return true;
+      }
+      const oldSlugs = async (wid) => (await q.aliasesOf.all(wid)).map((r) => r.k.slice("slugalias:".length));
+      const slugOk = (s) => /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(s) && s.length >= 3 && !s.includes("--");
+      async function slugFree(slug, wid) {
+        const r = await q.bySlug.get(slug);
+        if (r && r.id !== wid) return false;
+        const a = await q.alias.get("slugalias:" + slug);
+        return !a || a.v === wid;
+      }
+      async function renameSlug(wid, slug) {
+        slug = String(slug || "").trim().toLowerCase();
+        const r = await row(wid);
+        if (!r) {
+          const e = new Error("Account not found");
+          e.status = 404;
+          throw e;
+        }
+        if (r.slug === slug) return false;
+        if (!slugOk(slug)) {
+          const e = new Error("Use 3 to 40 lowercase letters, numbers and single hyphens for the web address.");
+          e.status = 400;
+          throw e;
+        }
+        if (!await slugFree(slug, wid)) {
+          const e = new Error("That web address is already taken. Try another.");
+          e.status = 409;
+          throw e;
+        }
+        await q.setSlug.run(slug, wid);
+        if (r.slug) await q.aliasSet.run("slugalias:" + r.slug, wid);
+        await q.aliasDel.run("slugalias:" + slug);
+        cache.delete(wid);
+        const w = await open(wid);
+        if (w && w.kind === "live") await syncDomains(w);
+        return true;
+      }
+      async function bySlug(s) {
+        s = String(s || "");
+        const r = await q.bySlug.get(s);
+        if (r) return r;
+        const a = await q.alias.get("slugalias:" + s);
+        return a ? await row(a.v) : void 0;
+      }
+      async function dropAliases(wid) {
+        for (const s of await oldSlugs(wid)) await q.aliasDel.run("slugalias:" + s);
       }
       const touch = (wid) => q.seen.run(now(), wid);
       async function remove(wid) {
@@ -15827,7 +15881,12 @@ var require_workspaces = __commonJS({
         broadcast,
         siteSub,
         domain: (host) => q.domain.get(String(host || "").toLowerCase().replace(/^www\./, "").replace(/:\d+$/, "")),
-        bySlug: (s) => q.bySlug.get(s),
+        bySlug,
+        renameSlug,
+        slugOk,
+        slugFree,
+        oldSlugs,
+        dropAliases,
         liveIds: async () => (await q.live.all()).map((r) => r.id),
         setMeta: (wid, m) => q.set.run(m.plan || null, m.stripe_account || null, m.billing_status || null, m.stripe_customer || null, wid),
         verifyDomain: (host) => q.verify.run(host),
@@ -21545,7 +21604,7 @@ var require_admin_users = __commonJS({
         const s = a && await summary(id);
         if (!s) return page(res, { title: "Not found", sub: 'That account does not exist. <a href="/admin/hosts">Back to users</a>', body: "" }, 404);
         const w = s.w, st = s.s, left = creditLeft(a), people = await Q.users.all(id), login = await Q.lastLogin.get(id);
-        const acct = A.card("Account", bill(a.billing_status, a), '<div class="adm-list"><div><span><small>Business</small><b>' + E(s.business) + "</b></span></div><div><span><small>Owner</small><b>" + E(a.name || s.owner || "\u2013") + "</b></span></div><div><span><small>Sign-in email</small><b>" + E(a.email || "No login") + "</b></span>" + (a.email ? A.pill(a.verified ? "good" : "warn", a.verified ? "Confirmed" : "Not confirmed") : "") + "</div><div><span><small>Plan</small><b>" + E(a.plan || "No plan") + "</b></span>" + bill(a.billing_status, a) + "</div><div><span><small>Joined</small><b>" + d(a.created_at) + "</b></span><span><small>Last seen</small><b>" + ago(a.last_seen) + "</b></span></div><div><span><small>Last sign-in</small><b>" + dt(login && login.at) + "</b></span><span><small>Setup</small><b>" + (s.onboarded ? "Finished" : "Not finished") + '</b></span></div><div><span><small>Stripe customer (their plan)</small><b class="mono">' + (a.stripe_customer ? '<a href="https://dashboard.stripe.com/customers/' + E(a.stripe_customer) + '" target="_blank" rel="noopener">' + E(a.stripe_customer) + "</a>" : "\u2013") + "</b></span></div><div><span><small>Guest payouts</small><b>" + (s.stripe ? "Stripe connected" : "Not connected") + '</b></span></div><div><span><small>Account id</small><b class="mono">' + E(id) + "</b></span></div></div>");
+        const acct = A.card("Account", bill(a.billing_status, a), '<div class="adm-list"><div><span><small>Business</small><b>' + E(s.business) + "</b></span></div><div><span><small>Owner</small><b>" + E(a.name || s.owner || "\u2013") + "</b></span></div>" + (st.account.phone ? "<div><span><small>Phone</small><b>" + E(st.account.phone) + "</b></span></div>" : "") + '<div><span><small>Web address</small><b class="mono">/s/' + E(w.slug) + "</b></span></div><div><span><small>Sign-in email</small><b>" + E(a.email || "No login") + "</b></span>" + (a.email ? A.pill(a.verified ? "good" : "warn", a.verified ? "Confirmed" : "Not confirmed") : "") + "</div><div><span><small>Plan</small><b>" + E(a.plan || "No plan") + "</b></span>" + bill(a.billing_status, a) + "</div><div><span><small>Joined</small><b>" + d(a.created_at) + "</b></span><span><small>Last seen</small><b>" + ago(a.last_seen) + "</b></span></div><div><span><small>Last sign-in</small><b>" + dt(login && login.at) + "</b></span><span><small>Setup</small><b>" + (s.onboarded ? "Finished" : "Not finished") + '</b></span></div><div><span><small>Stripe customer (their plan)</small><b class="mono">' + (a.stripe_customer ? '<a href="https://dashboard.stripe.com/customers/' + E(a.stripe_customer) + '" target="_blank" rel="noopener">' + E(a.stripe_customer) + "</a>" : "\u2013") + "</b></span></div><div><span><small>Guest payouts</small><b>" + (s.stripe ? "Stripe connected" : "Not connected") + '</b></span></div><div><span><small>Account id</small><b class="mono">' + E(id) + "</b></span></div></div>");
         const sites = A.card("Sites", s.live + " of " + s.props.length + " live", s.props.length ? '<div class="adm-list">' + s.props.map((p) => {
           const u = urls.site(w, p);
           return "<div><span><b>" + E(p.name) + "</b><small>" + E(p.area || "") + (p.nightly ? " \xB7 from " + gbp(p.nightly) + " a night" : "") + '</small><small><a href="' + E(u) + '" target="_blank" rel="noopener">' + E(u.replace(/^https?:\/\//, "")) + "</a></small></span>" + (p.launch && p.launch.state === "review" ? '<a href="/admin/sites">' + A.pill("warn", "With the team") + "</a>" : p.launch && p.launch.state === "building" ? A.pill("info", "Building, " + w.BB.ready.check(p).pct + "%") : A.pill(p.published === false ? "muted" : "good", p.published === false ? "Not live" : "Live")) + "</div>";
@@ -21558,6 +21617,8 @@ var require_admin_users = __commonJS({
         const led = await Q.ledger.all(id);
         const ai = A.card("AI credit", left == null ? "not used yet" : credits.money(left) + " left", '<div class="adm-list">' + (led.map((l) => "<div><span><b>" + E(l.kind === "use" ? l.feature || "AI use" : l.kind) + "</b><small>" + dt(l.created_at) + (l.model ? " \xB7 " + E(l.model) : "") + '</small></span><b class="num">' + (l.kind === "use" ? "\u2212" : "+") + credits.money(Math.abs(Number(l.amount)) / credits.UNIT) + "</b></div>").join("") || "<div><span><small>No AI use yet.</small></span></div>") + '</div><form class="adm-form" method="post" action="/admin/credits/' + E(id) + '" style="margin-top:12px"><input type="hidden" name="back" value="detail"><div class="row">' + A.field("pounds", "", "Add goodwill credit, \xA3", { type: "number", ph: "20" }) + '<button class="btn sm primary" style="align-self:end">Add AI credit</button></div></form>');
         const logins = A.card("People who can sign in", people.length + "", '<div class="adm-list">' + (people.map((u) => "<div><span><b>" + E(u.email) + "</b><small>" + E(u.name || "") + " \xB7 since " + d(u.created_at) + "</small></span>" + A.pill(u.verified ? "good" : "warn", u.verified ? "Confirmed" : "Not confirmed") + "</div>").join("") || "<div><span><small>Nobody.</small></span></div>") + "</div>");
+        const f = (name, val, label, o) => A.field(name, val == null ? "" : String(val), label, o);
+        const edit = A.card("Edit details", "saved for the host straight away", '<form class="adm-form" method="post" action="/admin/hosts/' + E(id) + '/edit">' + f("owner", st.account.owner, "Owner name") + f("business", st.account.business, "Business name") + f("phone", st.account.phone, "Phone", { type: "tel" }) + f("slug", w.slug, "Web address part (" + cfg.baseUrl.replace(/^https?:\/\//, "") + "/s/\u2026)") + people.map((u, i) => f("email_" + u.id, u.email, people.length > 1 ? "Sign-in email " + (i + 1) : "Sign-in email", { type: "email" }) + f("name_" + u.id, u.name, people.length > 1 ? "Name for sign-in " + (i + 1) : "Name on the sign-in")).join("") + '<p class="adm-help" style="margin:0 0 10px">Changing the web address keeps the old one working, so links, calendar feeds and trip links already shared do not break. A team admin\u2019s email can only change to another team admin email.</p><button class="btn sm primary">Save details</button></form>');
         const actions = (a.email ? '<a class="btn sm" href="mailto:' + E(a.email) + '">' + A.icon("mail") + 'Email them</a><form method="post" action="/admin/hosts/' + E(id) + '/reset" style="display:inline"><button class="btn sm">Send a password reset</button></form>' : "") + (s.props[0] ? '<a class="btn sm" href="' + E(urls.site(w, s.props[0])) + '" target="_blank" rel="noopener">' + A.icon("out") + "Their site</a>" : "");
         return page(res, {
           title: s.business,
@@ -21566,7 +21627,7 @@ var require_admin_users = __commonJS({
           back: ["/admin/hosts", "Users"],
           sub: bill(a.billing_status, a) + " " + E(a.plan || "") + " \xB7 " + E(a.name || s.owner || "") + " \xB7 " + E(a.email || "no login"),
           actions: '<div class="adm-inline">' + actions + "</div>",
-          body: '<div class="adm-kpis">' + A.kpi("Bookings", s.bookings, "", s.upcoming + " still to come") + A.kpi("Direct bookings", s.direct, "", gbp(s.revenue) + " taken direct", true) + A.kpi("Guests", s.guests, "", "on their list") + A.kpi("Homes live", s.live + " of " + s.props.length, "", s.domains.length ? E(s.domains.join(", ")) : "on our address") + '</div><div class="a-grid adm-top"><div class="a-s8 adm-stack">' + bookings + outbox + '</div><div class="a-s4 adm-stack">' + acct + sites + ai + logins + "</div></div>"
+          body: '<div class="adm-kpis">' + A.kpi("Bookings", s.bookings, "", s.upcoming + " still to come") + A.kpi("Direct bookings", s.direct, "", gbp(s.revenue) + " taken direct", true) + A.kpi("Guests", s.guests, "", "on their list") + A.kpi("Homes live", s.live + " of " + s.props.length, "", s.domains.length ? E(s.domains.join(", ")) : "on our address") + '</div><div class="a-grid adm-top"><div class="a-s8 adm-stack">' + bookings + outbox + '</div><div class="a-s4 adm-stack">' + acct + edit + sites + ai + logins + "</div></div>"
         });
       }
       return { listPage, detailPage, csv, summary };
@@ -30571,7 +30632,13 @@ Disallow: /
       if (m === "GET" && (p === "/admin/leads" || p === "/admin/settings")) return await adminPage(req, res, "", p.slice(7));
       if (p === "/admin/hosts" || p.startsWith("/admin/hosts/")) {
         if (!await isAdmin(req)) return notFound(res);
-        const U = usersAdmin(req), hm = p.match(/^\/admin\/hosts\/([A-Za-z0-9_-]+)(\/reset)?$/);
+        const U = usersAdmin(req), hm = p.match(/^\/admin\/hosts\/([A-Za-z0-9_-]+)(\/reset)?$/), em = p.match(/^\/admin\/hosts\/([A-Za-z0-9_-]+)\/edit$/);
+        if (em && m === "POST") {
+          const f = await formBody(req), people = await db.prepare("SELECT id FROM users WHERE workspace_id = ?").all(em[1]);
+          const e = await saveAccountDetails(em[1], { owner: f.owner, business: f.business, phone: f.phone, slug: f.slug, users: people.filter((x) => f["email_" + x.id] != null).map((x) => ({ id: x.id, email: f["email_" + x.id], name: f["name_" + x.id] })) });
+          if (!e) log("admin", "account details changed for", em[1], "by", (await me(req) || {}).email);
+          return await U.detailPage(res, em[1], e ? "" : "Details saved.", e);
+        }
         if (p === "/admin/hosts" && m === "GET") return await U.listPage(res, u.searchParams);
         if (p === "/admin/hosts/export.csv" && m === "GET") return await U.csv(res);
         if (hm && !hm[2] && m === "GET") return await U.detailPage(res, hm[1]);
@@ -31303,24 +31370,64 @@ Disallow: /
       if (/\bhtml\b/.test(String(req.headers.accept)) && !ct.includes("json")) return send(res, 200, authPage("Thanks", "<h1>Thanks, we have got it.</h1><p>We will be in touch at " + E(email) + '.</p><p><a href="/">Back to Bookingbooster</a></p>'), "text/html; charset=utf-8", cors);
       json(res, { ok: true }, 200, cors);
     }
+    async function saveAccountDetails(wid, d) {
+      const w = await ws.open(wid);
+      if (!w || w.kind !== "live") return "That account does not exist.";
+      const owner = String(d.owner || "").trim().slice(0, 80), business = String(d.business || "").trim().slice(0, 80);
+      const phone = String(d.phone == null ? w.state.account.phone || "" : d.phone).trim().slice(0, 30);
+      if (owner.length < 2 || business.length < 2) return "Enter a name and a business name.";
+      if (phone && !/^\+?[0-9 ()-]{7,30}$/.test(phone)) return "Enter a phone number with digits only, for example 07700 900123.";
+      const people = await db.prepare("SELECT id, email, name FROM users WHERE workspace_id = ? ORDER BY created_at").all(wid);
+      const changes = [];
+      for (const x of d.users || []) {
+        const u = people.find((p) => p.id === x.id);
+        if (!u) return "That person cannot sign in to this account.";
+        const email2 = String(x.email || "").trim().toLowerCase().slice(0, 160), name = String(x.name == null ? u.name : x.name).trim().slice(0, 80);
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email2)) return "Enter a valid email.";
+        if (email2 !== String(u.email).toLowerCase()) {
+          const other = await auth.userByEmail(email2);
+          if (other && other.id !== u.id) return email2 + " is already used by another account.";
+          if (await isAdminEmail(u.email) && !await isAdminEmail(email2)) return u.email + " is a team admin email, so changing it would lose admin access. Add " + email2 + " to the team admins first (ADMIN_EMAILS or Settings), then change it.";
+        }
+        changes.push({ u, email: email2, name });
+      }
+      const slug = d.slug == null ? w.slug : String(d.slug).trim().toLowerCase();
+      if (slug !== w.slug) {
+        if (!ws.slugOk(slug)) return "Use 3 to 40 lowercase letters, numbers and single hyphens for the web address.";
+        if (!await ws.slugFree(slug, wid)) return "The web address " + slug + " is already taken. Try another.";
+      }
+      for (const c of changes) await auth.setEmail(c.u.id, c.email, c.name);
+      const first = changes.find((c) => c.u.id === (people[0] || {}).id), email = first ? first.email : w.state.account.email;
+      const before = w.state.account.email, beforeBiz = w.state.account.business;
+      await ws.act(wid, "updateAccount", [{ owner, business, phone, email }]);
+      if (slug !== w.slug) {
+        await ws.renameSlug(wid, slug);
+        log("account", wid, "web address", w.slug, "->", slug);
+      }
+      const r = await ws.row(wid);
+      if (r && r.stripe_customer && stripe.enabled && (email !== before || business !== beforeBiz)) {
+        try {
+          await stripe.api("POST", "/customers/" + r.stripe_customer, { email, name: business });
+        } catch (e) {
+          log("account", "stripe customer", e.message);
+        }
+      }
+      return "";
+    }
     async function accountPage(w, sess, note, err2) {
       const a = w.state.account;
       const inp = (label, name, val, type, extra) => "<label>" + label + '<input name="' + name + '" value="' + E(val || "") + '" type="' + (type || "text") + '"' + (extra || "") + "></label>";
       const msgs = { saved: "Saved.", password: "Password changed. Other devices have been signed out.", emails: "Email choices saved." };
       const pr = await hostMail.prefs(w.id), box = (name, on, label) => '<label style="display:flex;gap:10px;align-items:flex-start;font-weight:500"><input type="checkbox" name="' + name + '"' + (on ? " checked" : "") + ' style="margin-top:4px">' + label + "</label>";
-      return authPage("Account", "<h1>Your account</h1><p>" + E(a.business) + "</p>" + (err2 ? '<p class="err" role="alert">' + E(err2) + "</p>" : "") + (msgs[note] ? '<p class="ok">' + E(msgs[note]) + "</p>" : "") + '<form class="card" method="post" action="/app/account/profile"><b>Details</b>' + inp("Your name", "owner", a.owner, "text", ' required autocomplete="name"') + inp("Business name", "business", a.business, "text", " required") + inp("Email you sign in with", "email", sess.email, "email", ' required autocomplete="email"') + '<button>Save details</button></form><form class="card" method="post" action="/app/account/password"><b>Password</b>' + inp("Current password", "current", "", "password", ' required autocomplete="current-password"') + inp("New password (at least 10 characters)", "next", "", "password", ' required minlength="10" autocomplete="new-password"') + '<button>Change password</button></form><form class="card" id="emails" method="post" action="/app/account/emails"><b>Emails from us</b>' + box("report", pr.report, "The Monday report: last week\u2019s bookings, direct revenue and site visits") + box("setup", pr.setup, "Setup tips in your first month") + box("news", pr.news, "News and offers from Bookingbooster, now and then") + '<p style="margin:0"><small>Booking, billing and security emails always arrive.</small></p><button>Save email choices</button></form><div class="card"><b>Your data</b><p style="margin:6px 0 10px">Download everything in your account: homes, bookings, guests, messages and campaigns. Your guest list is yours to take with you.</p><div class="links" style="margin:0"><a href="/app/account/export">Download all data (JSON)</a><a href="/app/account/guests.csv">Download guest list (CSV)</a></div></div><form class="card" method="post" action="/app/account/delete"><b>Delete account</b><p style="margin:6px 0 10px">This deletes your booking sites, bookings, guest list, messages, photos and ID uploads straight away, and ends your Bookingbooster subscription. It cannot be undone. Download your data first.</p>' + inp("Type DELETE to confirm", "confirm", "", "text", ' required autocomplete="off"') + inp("Your password", "password", "", "password", ' required autocomplete="current-password"') + '<button style="background:#C62828">Delete my account</button></form><div class="card"><b>Refer other hosts</b><p style="margin:6px 0 0">Earn \xA3' + cfg.affiliate.bonus / 100 + ' for every host you refer, once they make their first payment. <a href="/partners">Get your partner link</a></p></div><div class="links"><a href="/app">Back to your console</a>' + (await isAdminEmail(sess.email) ? '<a href="/admin">Team admin</a>' : "") + '<a href="/app/billing">Plan and billing</a></div>');
+      return authPage("Account", "<h1>Your account</h1><p>" + E(a.business) + "</p>" + (err2 ? '<p class="err" role="alert">' + E(err2) + "</p>" : "") + (msgs[note] ? '<p class="ok">' + E(msgs[note]) + "</p>" : "") + '<form class="card" method="post" action="/app/account/profile"><b>Details</b>' + inp("Your name", "owner", a.owner, "text", ' required autocomplete="name"') + inp("Business name", "business", a.business, "text", " required") + inp("Email you sign in with", "email", sess.email, "email", ' required autocomplete="email"') + inp("Phone (optional, so we can help you quickly)", "phone", a.phone, "tel", ' autocomplete="tel"') + inp("Web address of your booking sites", "slug", w.slug, "text", ' required pattern="[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" autocapitalize="off" spellcheck="false"') + '<p style="margin:-6px 0 12px"><small>' + E(cfg.baseUrl.replace(/^https?:\/\//, "")) + "/s/<b>" + E(w.slug) + '</b>/\u2026 Lowercase letters, numbers and hyphens. Old links keep working if you change it.</small></p><button>Save details</button></form><form class="card" method="post" action="/app/account/password"><b>Password</b>' + inp("Current password", "current", "", "password", ' required autocomplete="current-password"') + inp("New password (at least 10 characters)", "next", "", "password", ' required minlength="10" autocomplete="new-password"') + '<button>Change password</button></form><form class="card" id="emails" method="post" action="/app/account/emails"><b>Emails from us</b>' + box("report", pr.report, "The Monday report: last week\u2019s bookings, direct revenue and site visits") + box("setup", pr.setup, "Setup tips in your first month") + box("news", pr.news, "News and offers from Bookingbooster, now and then") + '<p style="margin:0"><small>Booking, billing and security emails always arrive.</small></p><button>Save email choices</button></form><div class="card"><b>Your data</b><p style="margin:6px 0 10px">Download everything in your account: homes, bookings, guests, messages and campaigns. Your guest list is yours to take with you.</p><div class="links" style="margin:0"><a href="/app/account/export">Download all data (JSON)</a><a href="/app/account/guests.csv">Download guest list (CSV)</a></div></div><form class="card" method="post" action="/app/account/delete"><b>Delete account</b><p style="margin:6px 0 10px">This deletes your booking sites, bookings, guest list, messages, photos and ID uploads straight away, and ends your Bookingbooster subscription. It cannot be undone. Download your data first.</p>' + inp("Type DELETE to confirm", "confirm", "", "text", ' required autocomplete="off"') + inp("Your password", "password", "", "password", ' required autocomplete="current-password"') + '<button style="background:#C62828">Delete my account</button></form><div class="card"><b>Refer other hosts</b><p style="margin:6px 0 0">Earn \xA3' + cfg.affiliate.bonus / 100 + ' for every host you refer, once they make their first payment. <a href="/partners">Get your partner link</a></p></div><div class="links"><a href="/app">Back to your console</a>' + (await isAdminEmail(sess.email) ? '<a href="/admin">Team admin</a>' : "") + '<a href="/app/billing">Plan and billing</a></div>');
     }
     async function accountPost(req, res, p, w, sess) {
       const f = await formBody(req);
       const page = async (err2, status) => send(res, status || 400, await accountPage(w, sess, null, err2));
       if (p === "/app/account/profile") {
-        const owner = String(f.owner || "").trim().slice(0, 80), business = String(f.business || "").trim().slice(0, 80), email = String(f.email || "").trim().toLowerCase().slice(0, 160);
-        if (owner.length < 2 || business.length < 2) return await page("Enter your name and business name.");
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return await page("Enter a valid email.");
-        const other = await auth.userByEmail(email);
-        if (other && other.id !== sess.user_id) return await page("That email is already used by another account.");
-        await auth.setEmail(sess.user_id, email, owner);
-        await ws.act(w.id, "updateAccount", [{ owner, business, email }]);
+        const owner = String(f.owner || "").trim().slice(0, 80);
+        const e = await saveAccountDetails(w.id, { owner, business: f.business, phone: f.phone, slug: f.slug, users: [{ id: sess.user_id, email: f.email, name: owner }] });
+        if (e) return await page(e);
         return redirect(res, "/app/account?msg=saved");
       }
       if (p === "/app/account/emails") {
@@ -31354,6 +31461,7 @@ Disallow: /
       for (const u of await db.prepare("SELECT id FROM users WHERE workspace_id = ?").all(wid)) await auth.deleteUser(u.id);
       for (const t of ["secrets", "payments", "outbox", "domains", "ai_credit", "ai_ledger"]) await db.prepare("DELETE FROM " + t + " WHERE workspace_id = ?").run(wid);
       await db.prepare("DELETE FROM kv WHERE k IN (?, ?)").run("hostmail:" + wid, "hostprefs:" + wid);
+      await ws.dropAliases(wid);
       await ws.remove(wid);
       for (const dir of ["uploads", "media"]) await files.delPrefix(dir + "/" + wid);
     }
