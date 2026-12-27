@@ -20967,8 +20967,8 @@ var require_admin_shell = __commonJS({
     var MARK = '<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2747F5"/><path d="M22 54 L50 28 L78 54" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 74 L50 57 L68 74" fill="none" stroke="#FFC42E" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     var NAV = [
       ["Team", [["overview", "/admin", "dash", "Overview"], ["sales", "/admin/sales", "check", "Sales today"], ["leads", "/admin/leads", "users", "Leads"], ["outreach", "/admin/outreach", "phone", "Outreach"], ["dialler", "/admin/dialler", "phone", "Dialler"], ["hosts", "/admin/hosts", "home", "Users"], ["sites", "/admin/sites", "check", "Sites to finish"], ["partners", "/admin/affiliates", "share", "Partners"]]],
-      ["Marketing", [["flows", "/admin/flows", "spark", "Sales flows"], ["campaigns", "/admin/campaigns", "mail", "Email campaigns"], ["emails", "/admin/emails", "doc", "Email templates"], ["social", "/admin/social", "share", "Social posts"]]],
-      ["Settings", [["manychat", "/admin/manychat", "share", "ManyChat"], ["sending", "/admin/sending", "mail", "Email sending"], ["settings", "/admin/settings", "gear", "Stripe, links and backups"]]]
+      ["Marketing", [["flows", "/admin/flows", "spark", "Sales flows"], ["sending", "/admin/sending", "mail", "Emails sent"], ["campaigns", "/admin/campaigns", "mail", "Email campaigns"], ["emails", "/admin/emails", "doc", "Email templates"], ["social", "/admin/social", "share", "Social posts"]]],
+      ["Settings", [["manychat", "/admin/manychat", "share", "ManyChat"], ["settings", "/admin/settings", "gear", "Stripe, links and backups"]]]
     ];
     var CSS = `
 .x-app a.a-nav,.x-app a.a-tab,.x-app a.a-biz,.x-app a.a-side-foot{text-decoration:none}
