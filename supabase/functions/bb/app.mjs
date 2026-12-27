@@ -1309,7 +1309,7 @@ var require_bb_embedded_files = __commonJS({
     /* ai */
     'ai-do': (inst, v) => { const before = BB.aiScore().score; BB.act.completeAiTask(v); const after = BB.aiScore().score; inst.set({ ai_delta: after - before }); BB.toast('Done. Visibility score is now ' + after, 'good'); },
     'ai-q': (inst, v) => inst.set({ ai_q: +v }),
-    'ai-run': inst => { if (S().live && !((BB.BOOT && BB.BOOT.aiEngines) || []).length) { BB.toast('AI checks are not switched on for this server yet', 'bad'); return; } BB.act.runAiCheck(); BB.toast(S().live ? 'Asking AI assistants now. Results show here in a minute or two.' : 'Checked ' + S().ai.questions.length + ' questions on ChatGPT, Gemini, Perplexity and Google'); },
+    'ai-run': inst => { if (S().live && !((BB.BOOT && BB.BOOT.aiEngines) || []).length) { BB.toast('AI checks are not switched on for this server yet', 'bad'); return; } const r = BB.act.runAiCheck(); if (r && r.limited) { BB.toast('AI assistants were already asked today. You can run the next check tomorrow.', 'bad'); return; } BB.toast(S().live ? 'Asking AI assistants now. Results show here in a minute or two.' : 'Checked ' + S().ai.questions.length + ' questions on ChatGPT, Gemini, Perplexity and Google'); },
     /* connections */
     'cn-toggle': (inst, v) => {
       const i = BB.q.integration(v);
@@ -2287,7 +2287,7 @@ var require_bb_embedded_files = __commonJS({
     else if (a.kind === 'scroll') scrollTo(inst, a.to);
     else if (a.kind === 'write') { scrollTo(inst, a.what === 'area' ? 'area' : 'summary'); write(inst, a.what); }
     else if (a.kind === 'meta') { scrollTo(inst, 'meta'); write(inst, 'meta'); }
-    else if (a.kind === 'aicheck') { BB.act.runAiCheck(); BB.toast(S().live ? 'Asking AI assistants now. Results arrive in a few minutes.' : 'AI check done', 'good'); }
+    else if (a.kind === 'aicheck') { const r = BB.act.runAiCheck(); if (r && r.limited) BB.toast('AI assistants were already asked today. You can run the next check tomorrow.', 'bad'); else BB.toast(S().live ? 'Asking AI assistants now. Results arrive in a few minutes.' : 'AI check done', 'good'); }
   }
   const fixLabel = a => !a ? '' : a.kind === 'nav' ? ({ website: 'Open Website & SEO', connections: 'Open Connections', automations: 'Open Automations', reviews: 'Open Reviews', ai: 'Open AI visibility' }[a.view] || 'Open') : a.kind === 'write' ? 'Draft it' : a.kind === 'meta' ? 'Draft it' : a.kind === 'aicheck' ? 'Run AI check' : 'Show me';
 
@@ -11094,7 +11094,9 @@ body.p-lock { overflow: hidden; }
   };
   BB.act.runAiCheck = function () {
     const s = S();
-    if (s.live) { s.ai.questions.forEach(q => { q.pending = true; }); BB.log('ai', 'AI visibility', 'Asking AI assistants ' + s.ai.questions.length + ' traveller questions now.', null, ['AI visibility']); BB.fx('ai.check', {}); BB.store.commit({ type: 'ai' }); return; }
+    // Live checks cost real money at each AI provider, so a host can ask for one at most once a day.
+    if (s.live && (s.ai.requestedAt === s.today || s.ai.checkedAt === s.today)) return { limited: true };
+    if (s.live) { s.ai.requestedAt = s.today; s.ai.questions.forEach(q => { q.pending = true; }); BB.log('ai', 'AI visibility', 'Asking AI assistants ' + s.ai.questions.length + ' traveller questions now.', null, ['AI visibility']); BB.fx('ai.check', {}); BB.store.commit({ type: 'ai' }); return; }
     s.ai.checkedAt = s.today; const sc = BB.aiScore();
     BB.log('ai', 'AI visibility', 'Asked ChatGPT, Gemini, Perplexity and Google ' + s.ai.questions.length + ' traveller questions. Your homes came up in ' + sc.score + '% of answers.', null, ['AI visibility', 'Answer engines']);
     BB.fx('ai.check', {});
@@ -15204,7 +15206,7 @@ var require_config = __commonJS({
         addonAnnual: E.STRIPE_PRICE_CALENDAR_SYNC_ANNUAL
       }, feePct: +(E.STRIPE_APPLICATION_FEE_PCT || 0) },
       // Guest payments are direct charges on the host's own Stripe account, so Stripe bills its card fee to the host there.
-      ai: { openai: E.OPENAI_API_KEY, openaiModel: E.OPENAI_MODEL || "gpt-4o-mini", gemini: E.GEMINI_API_KEY, geminiModel: E.GEMINI_MODEL || "gemini-2.0-flash", perplexity: E.PERPLEXITY_API_KEY, perplexityModel: E.PERPLEXITY_MODEL || "sonar", anthropic: E.ANTHROPIC_API_KEY, anthropicBase: E.ANTHROPIC_API_BASE, anthropicModel: E.ANTHROPIC_MODEL || "claude-sonnet-5-5", studioModel: E.ANTHROPIC_STUDIO_MODEL || "claude-opus-5-5", studioEffort: E.ANTHROPIC_STUDIO_EFFORT || "medium", serpapi: E.SERPAPI_KEY },
+      ai: { openai: E.OPENAI_API_KEY, openaiModel: E.OPENAI_MODEL || "gpt-6-luna", gemini: E.GEMINI_API_KEY, geminiModel: E.GEMINI_MODEL || "gemini-3.6-flash", perplexity: E.PERPLEXITY_API_KEY, perplexityModel: E.PERPLEXITY_MODEL || "sonar", anthropic: E.ANTHROPIC_API_KEY, anthropicBase: E.ANTHROPIC_API_BASE, anthropicModel: E.ANTHROPIC_MODEL || "claude-sonnet-5-5", studioModel: E.ANTHROPIC_STUDIO_MODEL || "claude-opus-5-5", studioEffort: E.ANTHROPIC_STUDIO_EFFORT || "medium", serpapi: E.SERPAPI_KEY },
       // Event ads: our own event finder reads public what's-on and course pages in the background (server/studio/crawler.js).
       events: { crawl: E.EVENT_CRAWL !== "off", seeds: E.EVENT_SEEDS || "" },
       // EVENT_SEEDS: off, or a path to another starter list
@@ -17204,7 +17206,7 @@ var require_ai = __commonJS({
       }
       const engines = {
         chatgpt: A.openai && (async (q) => {
-          const j = await post("https://api.openai.com/v1/responses", { authorization: "Bearer " + A.openai }, { model: A.openaiModel, tools: [{ type: "web_search_preview", user_location: { type: "approximate", country: "GB" } }], input: ask.replace("{q}", q) });
+          const j = await post("https://api.openai.com/v1/responses", { authorization: "Bearer " + A.openai }, { model: A.openaiModel, tools: [{ type: "web_search", user_location: { type: "approximate", country: "GB" } }], input: ask.replace("{q}", q) });
           const text = (j.output || []).flatMap((o) => o.content || []).map((c) => c.text || "").join("\n");
           const urls = (j.output || []).flatMap((o) => o.content || []).flatMap((c) => c.annotations || []).map((a) => a.url).filter(Boolean);
           return { text, urls };
