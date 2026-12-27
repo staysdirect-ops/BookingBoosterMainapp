@@ -37,7 +37,7 @@ A fair question about any monthly fee is what you get for it. For Booking Booste
 
 - Your own booking website on your own domain, with live availability and instant booking. Guests pay you directly, by card into your own Stripe account or by bank transfer, so we never hold your money.
 - Local pages published every month so the site can be found on Google.
-- A guest check-in app with door codes, plus emails and texts to bring past guests back.
+- A guest check-in app with door codes, plus emails to bring past guests back.
 - One plan covers up to 3 homes.
 
 You can cancel at any time, and you keep your domain and your guest list if you leave.
