@@ -633,6 +633,7 @@ function loginForm(o) {
 
 const MEDIA = new Map(); // /media files, kept in memory once read
 const GUIDES_A = ['direct-booking-playbook.pdf', 'direct-booking-launch-checklist.pdf', 'ai-search-self-audit.pdf', 'fee-leak-worksheet.pdf'];
+const GUIDES_VERSION = '2026-12-27';
 /* ---------------- router ---------------- */
 async function route(req, res) {
   await db.ready;
@@ -833,10 +834,11 @@ async function route(req, res) {
         '<div class="card"><b>More free guides</b><ul>' + list + '</ul><p><a href="/guides">All free guides</a></p></div>';
     return send(res, 200, pages.plain({ title: G[k].title + ' · Bookingbooster', body, wide: 'read', index: true, head: '<meta property="og:image" content="' + cfg.baseUrl + '/media/guide-' + k + '.jpg"><style>.btn{display:inline-block;background:#0F1630;color:#fff;padding:13px 18px;border-radius:10px;text-decoration:none;font-weight:600}</style>' }), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=3600' });
   }
+  // Bump GUIDES_VERSION whenever a guide PDF changes: the function responses are cached for a day by URL.
   if ((mm = p.match(/^\/guides\/([a-z0-9-]+\.pdf)$/))) {
     if (cfg.serverless) { // on Supabase the PDFs ship as static files of two small functions (see supabase/config.toml)
       const fn = GUIDES_A.includes(mm[1]) ? 'guides-a' : 'guides-b';
-      const r = await fetch(cfg.supabaseUrl + '/functions/v1/' + fn + '/' + mm[1]); if (!r.ok) return notFound(res);
+      const r = await fetch(cfg.supabaseUrl + '/functions/v1/' + fn + '/' + mm[1] + '?v=' + GUIDES_VERSION); if (!r.ok) return notFound(res);
       return send(res, 200, Buffer.from(await r.arrayBuffer()), 'application/pdf', { 'cache-control': 'public, max-age=86400' });
     }
     const f = path.join(ROOT, 'web', 'guides', mm[1]); if (!fs.existsSync(f)) return notFound(res);
