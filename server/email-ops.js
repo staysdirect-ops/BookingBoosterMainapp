@@ -206,6 +206,7 @@ module.exports = function ({ db, cfg, msg, log, env }) {
       const held = await db.prepare("SELECT id, recipient, subject, meta, created_at FROM outbox WHERE channel = 'email' AND status = 'test' ORDER BY id DESC LIMIT 60").all();
       const problems = await db.prepare("SELECT id, recipient, subject, status, error, created_at FROM outbox WHERE channel = 'email' AND status IN ('failed', 'bounced', 'complained', 'retry') ORDER BY id DESC LIMIT 25").all();
       const sup = await db.prepare('SELECT email, reason, detail, source, at FROM email_suppress ORDER BY at DESC LIMIT 200').all().catch(() => null);
+      const recent = await db.prepare("SELECT id, recipient, subject, status, meta, created_at FROM outbox WHERE channel = 'email' AND status <> 'test' ORDER BY id DESC LIMIT 50").all();
 
       const kpis = '<div class="adm-kpis">' +
         ui.kpi('Emails sent, 30 days', st.out + st.failed, '', st.delivered + ' confirmed delivered') +
@@ -244,6 +245,15 @@ module.exports = function ({ db, cfg, msg, log, env }) {
       const probCard = ui.card('Problems', problems.length ? 'latest ' + problems.length : '',
         ui.table(['To', 'Subject', 'What happened', 'When'], problems.map(r => '<tr><td>' + E(r.recipient) + '</td><td>' + E(r.subject || '') + '</td><td>' + ui.pill(r.status === 'retry' ? 'warn' : 'bad', { retry: 'Retrying', failed: 'Failed', bounced: 'Bounced', complained: 'Spam complaint' }[r.status] || r.status) + ' <small class="adm-help">' + E(r.error || '') + '</small></td><td class="num">' + when(r.created_at) + '</td></tr>'), 'No failed, bounced or complained emails.'), 'a-flush');
 
+      // every email actually handed to the provider, newest first, with what Resend has told us since
+      const RS = { sending: ['muted', 'Sending'], sent: ['muted', 'Sent'], delivered: ['good', 'Delivered'], retry: ['warn', 'Retrying'], failed: ['bad', 'Failed'], bounced: ['bad', 'Bounced'], complained: ['bad', 'Spam complaint'], suppressed: ['muted', 'Not sent: do-not-email list'] };
+      const recentCard = ui.card('Recent emails', recent.length ? 'latest ' + recent.length : '',
+        ui.table(['To', 'Subject', 'Status', 'Opened', 'Clicked', 'When'], recent.map(r => {
+          let m = {}; try { m = JSON.parse(r.meta || '{}') || {}; } catch (_) {}
+          const st = RS[r.status] || ['muted', r.status];
+          return '<tr><td>' + E(r.recipient) + '</td><td>' + E(r.subject || '') + '</td><td>' + ui.pill(st[0], st[1]) + (m.delayed && r.status !== 'delivered' ? ' <small class="adm-help">delayed</small>' : '') + '</td><td>' + (m.opened ? when(m.opened) + (m.opens > 1 ? ' <small class="adm-help">(' + m.opens + ')</small>' : '') : '') + '</td><td>' + (m.clicked ? when(m.clicked) + (m.clicks > 1 ? ' <small class="adm-help">(' + m.clicks + ')</small>' : '') : '') + '</td><td class="num">' + when(r.created_at) + '</td></tr>';
+        }), 'No emails sent yet.') + '<p class="adm-help" style="margin:10px 0 0">Delivered, opened and clicked come from Resend\'s webhook, usually within a minute. Opens and clicks only show if tracking is on for the domain in Resend.</p>', 'a-flush');
+
       const supCard = ui.card('Do-not-email list', sup ? sup.length + ' address' + (sup.length === 1 ? '' : 'es') : 'needs a database update',
         sup === null ? '<p class="adm-help" style="margin:0">Run <code>supabase/email.sql</code> once in Supabase to switch this on.</p>' :
           '<p class="adm-help" style="margin:0 0 10px">Bounced addresses get nothing. People who marked us as spam, or who you add here, get no marketing or sales emails, but still get booking and security emails.</p>' +
@@ -252,7 +262,7 @@ module.exports = function ({ db, cfg, msg, log, env }) {
 
       send(res, 200, ui.shell({ title: 'Email sending', active: 'sending', email: me, note, err,
         sub: 'Whether email is going out, whether it is landing, and who must not be emailed.',
-        body: kpis + '<div class="a-grid adm-top"><div class="a-s8 adm-stack">' + conn + doms + '</div><div class="a-s4 adm-stack">' + heldCard + '</div></div><div class="adm-stack" style="margin-top:16px">' + probCard + supCard + '</div>' }), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
+        body: kpis + '<div class="a-grid adm-top"><div class="a-s8 adm-stack">' + conn + doms + '</div><div class="a-s4 adm-stack">' + heldCard + '</div></div><div class="adm-stack" style="margin-top:16px">' + recentCard + probCard + supCard + '</div>' }), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
     }
 
     return async function (req, res, p, m) {

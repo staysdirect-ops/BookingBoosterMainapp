@@ -81,6 +81,10 @@ test('a delivery is recorded, a hard bounce stops all email, a complaint stops m
   const last = mails[mails.length - 1];
   assert.equal((await signed({ type: 'email.delivered', created_at: new Date().toISOString(), data: { email_id: last.id, to: [last.to[0]] } })).status, 200);
   assert.equal((await t.sql('SELECT status FROM outbox WHERE provider_id = $1', last.id))[0].status, 'delivered');
+  assert.equal((await signed({ type: 'email.opened', created_at: new Date().toISOString(), data: { email_id: last.id, to: [last.to[0]] } })).status, 200);
+  const recent = (await t.call('/admin/sending')).body.split('Recent emails')[1] || '';
+  assert.match(recent, new RegExp(last.to[0].replace(/[.]/g, '\\.'))); assert.match(recent, /Delivered/);
+  assert.ok(!/Held, not sent|Nothing held/.test(recent.split('Problems')[0]), 'recent list sits on its own card');
 
   assert.equal((await signed({ type: 'email.bounced', data: { email_id: 'em_x', to: ['Gone@Example.co.uk'], bounce: { type: 'Permanent', subType: 'General', message: 'Mailbox does not exist' } } })).status, 200);
   assert.equal((await signed({ type: 'email.complained', data: { email_id: 'em_y', to: ['grumpy@example.co.uk'] } })).status, 200);
