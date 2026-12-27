@@ -30214,7 +30214,7 @@ var require_server = __commonJS({
     }
     var MEDIA = /* @__PURE__ */ new Map();
     var GUIDES_A = ["direct-booking-playbook.pdf", "direct-booking-launch-checklist.pdf", "ai-search-self-audit.pdf", "fee-leak-worksheet.pdf"];
-    var GUIDES_VERSION = "2026-12-27";
+    var GUIDES_VERSION = "2026-12-27b";
     async function route(req, res) {
       await db.ready;
       await stripeAuto.load();
