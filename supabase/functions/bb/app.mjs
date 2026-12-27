@@ -21330,21 +21330,35 @@ var require_admin_content = __commonJS({
         }
         return null;
       }
-      async function emailsPage(res, sel) {
+      const sender = (x) => x.group === "guest" || x.group === "guest-m" ? { from: "Fellside Barn <bookings@" + cfg.email.guestFromDomain + ">", reply: "The host\u2019s own email address (here " + SAMPLE.host_email + ")" } : x.group === "host" ? { from: cfg.email.from, reply: "No reply address is set, so replies go to " + cfg.email.from } : { from: cfg.leads && cfg.leads.from || cfg.email.from, reply: cfg.company.support };
+      const inboxLine = (h) => {
+        const t = (String(h || "").match(/<(?:div|span)[^>]*display:\s*none[^>]*>([\s\S]*?)<\/(?:div|span)>/i) || [])[1] || String(h || "").replace(/<(style|title|head)[\s\S]*?<\/\1>/gi, "");
+        return t.replace(/<[^>]+>/g, " ").replace(/&nbsp;|&zwnj;|&#8199;|&#847;|&#65279;|\u200c|\u034f/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "\u2019").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim().slice(0, 140);
+      };
+      const nameOf = (a) => (String(a).match(/^"?([^"<]+?)"?\s*</) || [, a])[1];
+      async function emailsPage(res, sel, view) {
+        const phone = view === "phone", vq = phone ? "&v=phone" : "";
         const all = await catalogue(), cur = all.find((x) => x.id === sel) || all[0];
         const r = cur && await render(cur.id);
         if (cur && !cur.subject && r) cur.subject = r.subject;
         const live = all.filter((x) => x.live).length;
-        const item = (x) => '<a href="/admin/emails?t=' + encodeURIComponent(x.id) + '#preview" class="adm-mail' + (x === cur ? " on" : "") + '"' + (x === cur ? ' aria-current="true"' : "") + "><span><b>" + E(x.name) + "</b><small>" + E(x.group === "lead" ? x.subject || x.when : x.when) + "</small></span>" + (x.live ? ui.pill("good", "Live") : x.group === "camp" ? ui.pill("info", "Campaign") : ui.pill("muted", "Design")) + "</a>";
+        const item = (x) => '<a href="/admin/emails?t=' + encodeURIComponent(x.id) + vq + '#preview" class="adm-mail' + (x === cur ? " on" : "") + '"' + (x === cur ? ' aria-current="true"' : "") + "><span><b>" + E(x.name) + "</b><small>" + E(x.group === "lead" ? x.subject || x.when : x.when) + "</small></span>" + (x.live ? ui.pill("good", "Live") : x.group === "camp" ? ui.pill("info", "Campaign") : ui.pill("muted", "Design")) + "</a>";
         const lists = GROUPS.map(([g, title, about]) => {
           const xs = all.filter((x) => x.group === g);
           return xs.length ? ui.card(title, xs.length + "", '<p class="adm-help" style="margin:0 0 8px">' + E(about) + '</p><div class="adm-mails">' + xs.map(item).join("") + "</div>") : "";
         }).join("");
         const use = !cur ? "" : cur.campaign ? '<a class="btn primary sm" href="/admin/campaigns/' + E(cur.campaign) + '">' + ui.icon("mail") + "Open in Email campaigns</a>" : '<a class="btn primary sm" href="/admin/campaigns/write">' + ui.icon("plus") + "Write a marketing email</a>";
+        const who = cur && sender(cur), subj = r && r.subject || cur && cur.subject || "", line = r ? inboxLine(r.html) : "";
+        const src = cur && "/admin/emails/" + encodeURIComponent(cur.id) + "/preview";
+        const toggle = cur && '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px">' + [["", "Desktop"], ["phone", "Phone, with the inbox line"]].map(([v, t]) => {
+          const on = !!v === phone;
+          return '<a class="btn sm' + (on ? " primary" : "") + '" href="/admin/emails?t=' + encodeURIComponent(cur.id) + (v ? "&v=" + v : "") + '#preview"' + (on ? ' aria-current="true"' : "") + ">" + t + "</a>";
+        }).join("") + "</div>";
+        const frame = !cur ? "" : phone ? '<div style="max-width:390px;margin:0 auto;border-radius:40px;background:#0F1630;padding:11px"><div style="border-radius:30px;overflow:hidden;background:#fff;color:#0F1630;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><div style="display:flex;justify-content:space-between;padding:8px 22px 4px;font-size:12px;font-weight:600"><span>09:42</span><span>Inbox</span></div><div style="display:flex;gap:10px;padding:10px 14px;border-bottom:1px solid #E3E7F5;background:#F5F7FF"><span style="flex:none;width:36px;height:36px;border-radius:50%;background:' + (cur.group.startsWith("guest") ? "#12805C" : "#2747F5") + ';color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px">' + E(nameOf(who.from).replace(/[^A-Za-z ]/g, "").split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase()) + '</span><span style="min-width:0;font-size:13px;line-height:1.35"><b style="display:block">' + E(nameOf(who.from)) + '</b><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + E(subj) + '</b><span style="display:block;color:#5A6386;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + E(line) + '</span></span></div><iframe class="adm-frame" style="height:700px;border:0;border-radius:0" title="Email on a phone" src="' + src + '" sandbox></iframe></div></div>' : '<iframe class="adm-frame" title="Email preview" src="' + src + '" sandbox></iframe>';
         const prev = cur ? '<div class="adm-sticky" id="preview">' + ui.card(
           cur.name,
-          '<a href="/admin/emails/' + encodeURIComponent(cur.id) + '/preview" target="_blank">Open full size</a>',
-          '<div class="adm-list" style="margin-bottom:12px"><div><span><small>Subject</small><b>' + E(r && r.subject || cur.subject || "") + "</b></span></div><div><span><small>When it goes out</small><b>" + E(cur.when) + "</b></span>" + (cur.live ? ui.pill("good", "Sending automatically") : "") + '</div></div><p class="adm-help" style="margin:0 0 10px">Rendered by the same code that sends it, with sample details' + (cur.group === "camp" ? " or the first person in its audience" : "") + '.</p><iframe class="adm-frame" title="Email preview" src="/admin/emails/' + encodeURIComponent(cur.id) + '/preview" sandbox></iframe><div class="row" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">' + use + "</div>"
+          '<a href="' + src + '" target="_blank">Open full size</a>',
+          '<div class="adm-list" style="margin-bottom:12px"><div><span><small>Subject</small><b>' + E(subj) + "</b></span></div><div><span><small>Inbox preview line</small><b>" + E(line || "None") + "</b></span></div><div><span><small>From</small><b>" + E(who.from) + "</b></span></div><div><span><small>Replies go to</small><b>" + E(who.reply) + "</b></span></div><div><span><small>When it goes out</small><b>" + E(cur.when) + "</b></span>" + (cur.live ? ui.pill("good", "Sending automatically") : "") + '</div></div><p class="adm-help" style="margin:0 0 10px">Rendered by the same code that sends it, with sample details' + (cur.group === "camp" ? " or the first person in its audience" : "") + ".</p>" + toggle + frame + '<div class="row" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">' + use + "</div>"
         ) + "</div>" : "";
         return page(res, {
           title: "Email templates",
@@ -21424,7 +21438,7 @@ var require_admin_content = __commonJS({
       }
       return async function(req, res, p, m, u) {
         if (p === "/admin/social") return await socialPage(res, u.searchParams);
-        if (p === "/admin/emails") return await emailsPage(res, u.searchParams.get("t"));
+        if (p === "/admin/emails") return await emailsPage(res, u.searchParams.get("t"), u.searchParams.get("v"));
         const mm = p.match(/^\/admin\/emails\/([a-z0-9.-]+)\/preview$/i);
         if (mm) {
           const r = await render(mm[1]);
