@@ -30214,6 +30214,7 @@ var require_server = __commonJS({
     }
     var MEDIA = /* @__PURE__ */ new Map();
     var GUIDES_A = ["direct-booking-playbook.pdf", "direct-booking-launch-checklist.pdf", "ai-search-self-audit.pdf", "fee-leak-worksheet.pdf"];
+    var GUIDES_VERSION = "2026-12-27";
     async function route(req, res) {
       await db.ready;
       await stripeAuto.load();
@@ -30505,7 +30506,7 @@ Disallow: /
       if (mm = p.match(/^\/guides\/([a-z0-9-]+\.pdf)$/)) {
         if (cfg.serverless) {
           const fn = GUIDES_A.includes(mm[1]) ? "guides-a" : "guides-b";
-          const r = await fetch(cfg.supabaseUrl + "/functions/v1/" + fn + "/" + mm[1]);
+          const r = await fetch(cfg.supabaseUrl + "/functions/v1/" + fn + "/" + mm[1] + "?v=" + GUIDES_VERSION);
           if (!r.ok) return notFound(res);
           return send(res, 200, Buffer.from(await r.arrayBuffer()), "application/pdf", { "cache-control": "public, max-age=86400" });
         }
