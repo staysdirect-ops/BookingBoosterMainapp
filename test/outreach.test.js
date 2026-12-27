@@ -40,7 +40,7 @@ test.before(async () => {
   mock = http.createServer((q, s) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => { try { mails.push(JSON.parse(raw)); } catch (_) {} s.writeHead(200, { 'content-type': 'application/json' }); s.end('{"id":"m_' + mails.length + '"}'); }); }).listen(0);
   const env = { RESEND_API_KEY: 're_test_fake', EMAIL_API_BASE: 'http://localhost:' + mock.address().port, ADMIN_EMAILS: 'host@example.co.uk', ALLOW_TEST_CLOCK: '1' };
   off = await start(env); await off.signup();
-  on = await start(Object.assign({ OUTREACH_TEST_ON: 'outreach-a,outreach-b' }, env)); await on.signup();
+  on = await start(Object.assign({ OUTREACH_TEST_ON: 'outreach-a,outreach-b', COMPANY_NUMBER: '12345678', COMPANY_ADDRESS: '1 Test Street, Bude EX23 8AA' }, env)); await on.signup();
 });
 test.after(() => { off.stop(); on.stop(); mock.close(); });
 
@@ -137,4 +137,20 @@ test('the approved company test: only the listed hosts, not before Monday 8am, w
   await runAt(on, B.startAt + 26 * 36e5); await new Promise(r => setTimeout(r, 200));
   assert.equal(to('enquiries@wheelwrights.example.co.uk').length + to('enquiry@treworgans.example.co.uk').length, 2, 'one email each, no follow-ups');
   assert.equal(to('nope@example.co.uk').length, 0, 'hosts not on the list get nothing');
+  assert.match(m.text, /company number 12345678\. Registered office: 1 Test Street/, 'the footer names the company number and registered office');
+  assert.match(m.text, /How we use your details: \S+\/privacy/);
+});
+
+test('the company test waits for the company details and skips bank holidays', async () => {
+  const B = OUT.series['company-test-b'], c = B.leads[1];
+  await off.sql("INSERT INTO leads (id, kind, email, name, source, data, created_at) VALUES (?, 'import', ?, ?, 'scraped', ?, 1)", c, 'info@nodetails.example.co.uk', 'No Details', JSON.stringify({ 'Business / property name': 'No Details', Town: 'Bude' }));
+  await runAt(off, Date.UTC(2026, 11, 29, 10, 0)); await new Promise(r => setTimeout(r, 300));
+  assert.equal(to('info@nodetails.example.co.uk').length, 0, 'no company number or registered office: nothing sends');
+  const row = (await off.sql('SELECT status, vars FROM lead_seq WHERE lead_id = ?', c))[0];
+  assert.equal(row.status, 'waiting'); assert.deepEqual(JSON.parse(row.vars).missing, ['company details']);
+  await on.sql("INSERT INTO leads (id, kind, email, name, source, data, created_at) VALUES (?, 'import', ?, ?, 'scraped', ?, 1)", c, 'info@holiday.example.co.uk', 'Holiday Test', JSON.stringify({ 'Business / property name': 'Holiday Test', Town: 'Bude' }));
+  await runAt(on, Date.UTC(2026, 11, 28, 10, 0)); await new Promise(r => setTimeout(r, 300));
+  assert.equal(to('info@holiday.example.co.uk').length, 0, 'nothing on the Monday 28 December bank holiday');
+  await runAt(on, Date.UTC(2026, 11, 29, 10, 0));
+  assert.ok(await on.until(async () => to('info@holiday.example.co.uk')[0]), 'sends on Tuesday 29 December');
 });
