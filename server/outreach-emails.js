@@ -89,7 +89,7 @@ It is £197 a month including VAT, with no setup fee and no contract. Have a loo
 
 The part of this I would want to know as a host is who owns the relationship with the guest. With Booking Booster, you do.
 
-With a Booking Booster site, every guest who books is on your own guest list. The site sends them check-in details and door codes, and follows up by email and text so they come back to you next time. If you ever leave, you keep the domain and you can export the whole list.
+With a Booking Booster site, every guest who books is on your own guest list. The site sends them check-in details and door codes, and follows up by email so they come back to you next time. If you ever leave, you keep the domain and you can export the whole list.
 
 One plan covers up to 3 properties. Details are here: {link}
 
