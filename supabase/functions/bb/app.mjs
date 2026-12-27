@@ -18903,6 +18903,9 @@ var require_leads = __commonJS({
       const SEQ = require_lead_emails()({ dayAt, ukAt, date, time, app, guide: (f) => app("/guides/" + f), link: (n) => links[n] ? links[n]() : "" });
       const OUT = require_outreach_emails();
       const outActive = (k) => !!(OUT.series[k] && (OUT.series[k].active === true || cfg.testClock && (cfg.outreachTestOn || []).includes(k)));
+      const UK_BANK_HOLIDAYS = ["2026-12-25", "2026-12-28", "2027-01-01", "2027-03-26", "2027-03-29", "2027-05-03", "2027-05-31", "2027-08-30", "2027-12-27", "2027-12-28"];
+      const companyReady = () => !!(cfg.company.number && cfg.company.address && !/to be confirmed/i.test(cfg.company.address));
+      const companyLine = () => companyReady() ? "Registered in England and Wales, company number " + cfg.company.number + ". Registered office: " + cfg.company.address + "." : "";
       const OUT_DEFAULTS = { link: "", sender_name: "", company_footer: "" };
       async function outEnrollListed(now) {
         now = now || Date.now();
@@ -18958,9 +18961,10 @@ var require_leads = __commonJS({
           return '<p style="margin:0 0 16px">' + lines.map(link).join("<br>") + "</p>";
         }).join("");
         const footShown = footer === "{company_footer}" && OUT.series[seqKey] && OUT.series[seqKey].leads ? "" : footer;
-        const foot = '<p style="margin:0 0 6px">Sent by ' + esc(OUT.SENDER) + ".</p>" + (footShown ? '<p style="margin:0 0 6px">' + link(footShown) + "</p>" : "") + '<p style="margin:0"><a href="' + esc(unsub) + '" style="color:#8A90A6">Unsubscribe in one click</a> and we will not email you again.</p>';
+        const listed = !!(OUT.series[seqKey] && OUT.series[seqKey].leads), reg = listed ? companyLine() : "", privacy = cfg.baseUrl + "/privacy";
+        const foot = '<p style="margin:0 0 6px">Sent by ' + esc(OUT.SENDER) + "." + (reg ? " " + esc(reg) : "") + "</p>" + (listed ? '<p style="margin:0 0 6px">How we use your details: <a href="' + esc(privacy) + '" style="color:#8A90A6">' + esc(privacy) + "</a></p>" : "") + (footShown ? '<p style="margin:0 0 6px">' + link(footShown) + "</p>" : "") + '<p style="margin:0"><a href="' + esc(unsub) + '" style="color:#8A90A6">Unsubscribe in one click</a> and we will not email you again.</p>';
         const html = '<!doctype html><html><body style="margin:0;background:#ffffff;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#141A33"><div style="max-width:560px;margin:0 auto;padding:24px 16px;font-size:16px;line-height:1.55">' + paras + '<div style="margin-top:24px;padding-top:16px;border-top:1px solid #E6E8F0;color:#8A90A6;font-size:12px;line-height:1.5">' + foot + "</div></div></body></html>";
-        const text = body + "\n\n--\nSent by " + OUT.SENDER + ".\n" + (footShown ? footShown + "\n" : "") + "\nUnsubscribe: " + unsub;
+        const text = body + "\n\n--\nSent by " + OUT.SENDER + "." + (reg ? " " + reg : "") + "\n" + (listed ? "How we use your details: " + privacy + "\n" : "") + (footShown ? footShown + "\n" : "") + "\nUnsubscribe: " + unsub;
         return { subject, html, text, unsub, missing: fieldsIn(subject + "\n" + body + (OUT.series[seqKey] && OUT.series[seqKey].leads && footer === "{company_footer}" ? "" : "\n" + footer)) };
       }
       async function outEnroll(leadId, now) {
@@ -18998,6 +19002,11 @@ var require_leads = __commonJS({
           if (now < S.startAt) return [];
           const uk = new Date(new Date(now).toLocaleString("en-US", { timeZone: "Europe/London" }));
           if (uk.getDay() === 0 || uk.getDay() === 6 || uk.getHours() < 8 || uk.getHours() >= 18) return [];
+          if (UK_BANK_HOLIDAYS.includes(uk.getFullYear() + "-" + String(uk.getMonth() + 1).padStart(2, "0") + "-" + String(uk.getDate()).padStart(2, "0"))) return [];
+          if (!companyReady()) {
+            await q.save.run(row.idx, "waiting", null, row.sent, JSON.stringify(Object.assign(vars, { missing: ["company details"] })), now, row.lead_id);
+            return [];
+          }
           if (!cfg.email.provider && !cfg.testClock) {
             await q.save.run(row.idx, "waiting", null, row.sent, JSON.stringify(Object.assign(vars, { missing: ["email provider"] })), now, row.lead_id);
             return [];
@@ -29207,6 +29216,7 @@ var require_legal = __commonJS({
           "To send booking emails and texts: the same.",
           "To send a host's marketing emails to their guest list: only guests who agreed, and anyone can unsubscribe in one click. The host is responsible for that consent.",
           "To send the emails our forms promise, such as a guide, audit or live demo details: our legitimate interest in answering your request. Every email has an unsubscribe link, and we stop when you use it or open an account.",
+          "To contact a holiday let business about Booking Booster: we use the business name, website, town and the email address or phone number the business publishes on its own website for enquiries. Our legitimate interest is telling businesses about a service that fits what they do. We only email limited companies and LLPs this way, never sole traders. Each email says where we found the address and has an unsubscribe link. If you opt out, we keep your address on a do-not-contact list so we never contact you again. You can ask us at any time to delete the other details.",
           "To keep the service secure and to keep records the law requires: legitimate interests and legal obligations."
         ]
       ) + sec(

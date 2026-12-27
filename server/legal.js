@@ -24,6 +24,7 @@ module.exports = function (cfg, E) {
         'To send booking emails and texts: the same.',
         'To send a host\'s marketing emails to their guest list: only guests who agreed, and anyone can unsubscribe in one click. The host is responsible for that consent.',
         'To send the emails our forms promise, such as a guide, audit or live demo details: our legitimate interest in answering your request. Every email has an unsubscribe link, and we stop when you use it or open an account.',
+        'To contact a holiday let business about Booking Booster: we use the business name, website, town and the email address or phone number the business publishes on its own website for enquiries. Our legitimate interest is telling businesses about a service that fits what they do. We only email limited companies and LLPs this way, never sole traders. Each email says where we found the address and has an unsubscribe link. If you opt out, we keep your address on a do-not-contact list so we never contact you again. You can ask us at any time to delete the other details.',
         'To keep the service secure and to keep records the law requires: legitimate interests and legal obligations.',
       ]) +
     sec('Who we share it with',
