@@ -153,7 +153,7 @@
       searchBox(inst) +
       '<div class="a-tools">' + bell(inst) +
       '<button class="btn primary sm a-newbtn" data-a="new">' + ic('plus') + '<span>New booking</span></button>' +
-      '<span class="a-me" title="' + esc(s.account.owner) + '">' + BB.avatar(s.account.owner, 'sm') + '<span>' + esc(s.account.owner) + '</span></span></div></header>';
+      (s.live ? '<a class="a-me" href="/app/account" title="Your account: name, email, password">' : '<span class="a-me" title="' + esc(s.account.owner) + '">') + BB.avatar(s.account.owner, 'sm') + '<span>' + esc(s.account.owner) + '</span>' + (s.live ? '</a>' : '</span>') + '</div></header>';
   }
   function placeholder(view) {
     return vh(esc(cap(view.replace(/-/g, ' '))), 'This part of the console is still being set up.') +

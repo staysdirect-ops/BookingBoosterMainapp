@@ -42,6 +42,17 @@ test('the host can download all their data and their guest list', async () => {
   assert.equal(c.status, 200); assert.match(c.body, /^﻿?"Name","Email"/);
 });
 
+test('the account page is linked from the console header, the phone view and the team admin', async () => {
+  const html = (await t.call('/app')).body; const assets = html.match(/\/assets\/[^"]+\.js/g) || [];
+  let src = ''; for (const a of assets) src += (await t.call(a)).body;
+  assert.match(src, /class="a-me" href="\/app\/account"/, 'console name opens the account page');
+  assert.match(src, /class="m-me" href="\/app\/account"/, 'phone view initials open the account page');
+  const page = require('../server/admin-shell').shell({ title: 'Test', body: '', email: "team@example.co.uk" });
+  assert.match(page, /class="a-me" href="\/app\/account"/, 'team admin avatar opens the account page');
+  assert.match(page, /<b>Your account<\/b>/, 'team admin sidebar links to the account page');
+});
+
+
 test('deleting the account ends the subscription and removes everything', async () => {
   const { slug } = await t.home();
   await t.sql("UPDATE workspaces SET stripe_customer = 'cus_1' WHERE slug = ?", slug);

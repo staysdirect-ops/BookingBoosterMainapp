@@ -64,7 +64,7 @@
 .x-mobile .m-bell.ink { color: #fff; } .x-mobile .m-bell.ink:hover { background: rgba(255,255,255,.1); }
 .x-mobile .m-bell i { position: absolute; top: 6px; right: 5px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--bad); color: #fff; font: 700 10.5px/18px var(--font-body); font-style: normal; text-align: center; padding: 0 4px; box-shadow: 0 0 0 2px #fff; }
 .x-mobile .m-bell.ink i { box-shadow: 0 0 0 2px var(--ink); }
-.x-mobile .m-me { width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--ink); display: grid; place-items: center; font: 700 12px var(--font-body); }
+.x-mobile .m-me { text-decoration: none; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--ink); display: grid; place-items: center; font: 700 12px var(--font-body); }
 .x-mobile .m-nav { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(44px, auto); align-items: center; gap: 6px; padding: 4px 8px 8px; border-bottom: 1px solid var(--line); flex: none; background: rgba(255,255,255,.96); }
 .x-mobile .m-back { justify-self: start; max-width: 96px; display: inline-flex; align-items: center; gap: 0; border: 0; background: none; color: var(--primary); font-weight: 600; font-size: 14.5px; min-height: 44px; padding: 0 6px 0 0; max-width: 100%; }
 .x-mobile .m-back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

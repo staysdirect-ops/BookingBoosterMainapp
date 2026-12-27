@@ -99,9 +99,9 @@ function shell(o) {
     '<body class="prod prod-host"><main class="surface s-app"><div class="surface-root" style="--a-top:0px"><div class="x-app"><div class="a-frame">' +
     '<aside class="a-side" aria-label="Team navigation"><div class="a-side-top"><a href="/admin" style="color:inherit;text-decoration:none"><span class="lockup">' + MARK + 'bookingbooster</span></a></div>' +
     '<a class="a-biz" href="/admin"><i></i><span><b>Bookingbooster team</b><em>Team admin</em></span></a><nav class="a-navs">' + nav('a-nav') + '</nav>' +
-    '<a class="a-side-foot" href="/app"><span class="a-pulse"></span><span><b>Open the host console</b><em>' + esc(who) + '</em></span></a></aside>' +
+    '<a class="a-side-foot" href="/app/account"><span class="a-pulse"></span><span><b>Your account</b><em>' + esc(who) + ' · name, email, password</em></span></a></aside>' +
     '<div class="a-main"><header class="a-top"><a class="a-mbrand" href="/admin" style="text-decoration:none">' + MARK + '<span>Team</span></a><span class="adm-title">Team admin</span>' +
-    '<div class="a-tools">' + (o.tools || '') + (o.active === 'write' ? '' : '<a class="btn primary sm adm-write" href="/admin/campaigns/write">' + icon('pen') + '<span>Write an email</span></a>') + '<a class="btn sm adm-host" href="/app">' + icon('out') + '<span>Host console</span></a><span class="a-me" title="' + esc(who) + '"><span class="avatar sm" style="--h:226">' + esc(initials) + '</span></span></div></header>' +
+    '<div class="a-tools">' + (o.tools || '') + (o.active === 'write' ? '' : '<a class="btn primary sm adm-write" href="/admin/campaigns/write">' + icon('pen') + '<span>Write an email</span></a>') + '<a class="btn sm adm-host" href="/app">' + icon('out') + '<span>Host console</span></a><a class="a-me" href="/app/account" title="Your account: name, email, password (' + esc(who) + ')"><span class="avatar sm" style="--h:226">' + esc(initials) + '</span></a></div></header>' +
     '<nav class="a-strip" aria-label="Team navigation">' + nav('a-tab', 'strip') + '</nav>' +
     '<main class="a-body"><div class="a-view a-v-admin">' + head + note + o.body + '</div></main></div></div></div></div></main></body></html>';
 }

@@ -94,7 +94,7 @@
   const ic = BB.icon;
   function bell(inst, onInk) {
     const n = unreadNotifs();
-    return '<div class="m-top-r"><button class="m-bell' + (onInk ? ' ink' : '') + '" data-m="notifs" aria-label="Notifications' + (n ? ', ' + n + ' unread' : '') + '">' + ic('bell') + (n ? '<i class="num">' + Math.min(n, 99) + '</i>' : '') + '</button>' + (S().live ? '<span class="m-me" aria-label="' + esc(S().account.owner || '') + '">' + esc(String(S().account.owner || '').split(/\s+/).map(x => x[0] || '').join('').slice(0, 2).toUpperCase()) + '</span>' : '<span class="m-me" aria-label="Dana Whitfield">DW</span>') + '</div>';
+    return '<div class="m-top-r"><button class="m-bell' + (onInk ? ' ink' : '') + '" data-m="notifs" aria-label="Notifications' + (n ? ', ' + n + ' unread' : '') + '">' + ic('bell') + (n ? '<i class="num">' + Math.min(n, 99) + '</i>' : '') + '</button>' + (S().live ? '<a class="m-me" href="/app/account" aria-label="Your account (' + esc(S().account.owner || '') + ')">' + esc(String(S().account.owner || '').split(/\s+/).map(x => x[0] || '').join('').slice(0, 2).toUpperCase()) + '</a>' : '<span class="m-me" aria-label="Dana Whitfield">DW</span>') + '</div>';
   }
   function topBar(inst, title, sub) {
     return '<header class="m-top"><div><h2 class="disp">' + esc(title) + '</h2>' + (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div>' + bell(inst) + '</header>';
