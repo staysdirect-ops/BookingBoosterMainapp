@@ -1458,7 +1458,7 @@ async function accountPage(w, sess, note, err) {
     '<form class="card" method="post" action="/app/account/delete"><b>Delete account</b><p style="margin:6px 0 10px">This deletes your booking sites, bookings, guest list, messages, photos and ID uploads straight away, and ends your Bookingbooster subscription. It cannot be undone. Download your data first.</p>' +
     inp('Type DELETE to confirm', 'confirm', '', 'text', ' required autocomplete="off"') + inp('Your password', 'password', '', 'password', ' required autocomplete="current-password"') + '<button style="background:#C62828">Delete my account</button></form>' +
     '<div class="card"><b>Refer other hosts</b><p style="margin:6px 0 0">Earn £' + cfg.affiliate.bonus / 100 + ' for every host you refer, once they make their first payment. <a href="/partners">Get your partner link</a></p></div>' +
-    '<div class="links"><a href="/app">Back to your console</a><a href="/app/billing">Plan and billing</a></div>');
+    '<div class="links"><a href="/app">Back to your console</a>' + (await isAdminEmail(sess.email) ? '<a href="/admin">Team admin</a>' : '') + '<a href="/app/billing">Plan and billing</a></div>');
 }
 async function accountPost(req, res, p, w, sess) {
   const f = await formBody(req); const page = async (err, status) => send(res, status || 400, await accountPage(w, sess, null, err));
