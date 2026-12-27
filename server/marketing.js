@@ -15,7 +15,7 @@ const FAQ = [
 ];
 // Extra answers for search engines and AI assistants. They are true of the product today.
 const MORE = [
-  ['What is Bookingbooster?', 'Bookingbooster builds and runs direct booking websites for UK holiday let and short-term let owners. You get your own website on your own domain, with live availability, online check-in, guest email and text marketing, local SEO pages and AI search visibility, all in one place. Guests book and pay you directly, by card into your own Stripe account or by bank transfer to your own bank. We never hold your money, and there is no commission.'],
+  ['What is Bookingbooster?', 'Bookingbooster builds and runs direct booking websites for UK holiday let and short-term let owners. You get your own website on your own domain, with live availability, online check-in, guest email marketing, local SEO pages and AI search visibility, all in one place. Guests book and pay you directly, by card into your own Stripe account or by bank transfer to your own bank. We never hold your money, and there is no commission.'],
   ['Does Bookingbooster take commission on bookings?', 'No. You pay a flat £197 a month, with no setup fee. Guests pay you directly, by card into your own Stripe account or by bank transfer to your bank, and you keep every booking. Stripe charges its normal card fee to your own Stripe account; we add nothing.'],
   ['Is Bookingbooster a channel manager?', 'No. It is a direct booking website with marketing built in. If you also list on Airbnb, Vrbo or Booking.com, calendar links, included in the plan, keep your calendars in step so you never double book.'],
   ['Is there a yearly plan?', 'Yes. The plan is £197 a month, or £1,970 a year if you pay yearly, which is two months free. There is no setup fee either way, and prices include VAT.'],
@@ -104,7 +104,7 @@ function content(base, co) {
 
 function llms(base, co) {
   return '# Bookingbooster\n\n' +
-    '> Direct booking websites for UK holiday let owners: your own site on your own domain, found on Google and in AI answers, where guests pay the host directly by card (into their own Stripe account) or bank transfer, with online check-in and guest email and text marketing. No commission on bookings, and Bookingbooster never holds guest money. Not a channel manager: an optional add-on syncs calendars with Airbnb, Vrbo, Booking.com or a channel manager so you never double book.\n\n' +
+    '> Direct booking websites for UK holiday let owners: your own site on your own domain, found on Google and in AI answers, where guests pay the host directly by card (into their own Stripe account) or bank transfer, with online check-in and guest email marketing. No commission on bookings, and Bookingbooster never holds guest money. Not a channel manager: an optional add-on syncs calendars with Airbnb, Vrbo, Booking.com or a channel manager so you never double book.\n\n' +
     '## Key facts\n\n' +
     '- Website: ' + base + '/\n- Serves: holiday let and short-term let owners in the United Kingdom (cottages, cabins, lodges, apartments, barn conversions, shepherd’s huts)\n' +
     '- Price: £' + PRICE.month + ' a month, no setup fee. Or £' + PRICE.year.toLocaleString('en-GB') + ' a year paid yearly (two months free). All prices include VAT. Covers up to ' + PRICE.homes + ' homes.\n' +
