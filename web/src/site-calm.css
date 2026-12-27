@@ -310,3 +310,6 @@
 .x-site .s-hc-ai { left: auto; right: -16px; bottom: 0; }
 .x-site .s-hc-app { left: 0; right: auto; top: 210px; bottom: auto; }
 @media (max-width: 640px) { .x-site .s-hc-ai { right: auto; } }
+.x-site .s-ai-self { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.x-site .s-ai2-check .s-ai-self .btn { color: var(--ink); border-color: var(--line, #d9dde3); }
+.x-site .s-ai-res .s-a + .s-a { margin-top: 10px; }
