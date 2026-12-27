@@ -957,7 +957,13 @@ async function route(req, res) {
   if (m === 'GET' && (p === '/admin/leads' || p === '/admin/settings')) return await adminPage(req, res, '', p.slice(7));
   if (p === '/admin/hosts' || p.startsWith('/admin/hosts/')) {
     if (!await isAdmin(req)) return notFound(res);
-    const U = usersAdmin(req), hm = p.match(/^\/admin\/hosts\/([A-Za-z0-9_-]+)(\/reset)?$/);
+    const U = usersAdmin(req), hm = p.match(/^\/admin\/hosts\/([A-Za-z0-9_-]+)(\/reset)?$/), em = p.match(/^\/admin\/hosts\/([A-Za-z0-9_-]+)\/edit$/);
+    if (em && m === 'POST') { // the team edits any account's details (admin-users.js draws the form)
+      const f = await formBody(req), people = await db.prepare('SELECT id FROM users WHERE workspace_id = ?').all(em[1]);
+      const e = await saveAccountDetails(em[1], { owner: f.owner, business: f.business, phone: f.phone, slug: f.slug, users: people.filter(x => f['email_' + x.id] != null).map(x => ({ id: x.id, email: f['email_' + x.id], name: f['name_' + x.id] })) });
+      if (!e) log('admin', 'account details changed for', em[1], 'by', ((await me(req)) || {}).email);
+      return await U.detailPage(res, em[1], e ? '' : 'Details saved.', e);
+    }
     if (p === '/admin/hosts' && m === 'GET') return await U.listPage(res, u.searchParams);
     if (p === '/admin/hosts/export.csv' && m === 'GET') return await U.csv(res);
     if (hm && !hm[2] && m === 'GET') return await U.detailPage(res, hm[1]);
@@ -1445,12 +1451,49 @@ async function lead(req, res) {
   json(res, { ok: true }, 200, cors);
 }
 
+// Saves an account's details, from the host's own account page or from the team admin (Users → one account).
+// d: { owner, business, phone, slug, users: [{ id, email, name }] }. Returns an error to show, or '' when saved.
+// Nobody can change a team admin's sign-in email to one that is not on the team list, so the team cannot lock
+// itself out of /admin.
+async function saveAccountDetails(wid, d) {
+  const w = await ws.open(wid); if (!w || w.kind !== 'live') return 'That account does not exist.';
+  const owner = String(d.owner || '').trim().slice(0, 80), business = String(d.business || '').trim().slice(0, 80);
+  const phone = String(d.phone == null ? (w.state.account.phone || '') : d.phone).trim().slice(0, 30);
+  if (owner.length < 2 || business.length < 2) return 'Enter a name and a business name.';
+  if (phone && !/^\+?[0-9 ()-]{7,30}$/.test(phone)) return 'Enter a phone number with digits only, for example 07700 900123.';
+  const people = await db.prepare('SELECT id, email, name FROM users WHERE workspace_id = ? ORDER BY created_at').all(wid);
+  const changes = [];
+  for (const x of d.users || []) {
+    const u = people.find(p => p.id === x.id); if (!u) return 'That person cannot sign in to this account.';
+    const email = String(x.email || '').trim().toLowerCase().slice(0, 160), name = String(x.name == null ? u.name : x.name).trim().slice(0, 80);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return 'Enter a valid email.';
+    if (email !== String(u.email).toLowerCase()) {
+      const other = await auth.userByEmail(email); if (other && other.id !== u.id) return email + ' is already used by another account.';
+      if (await isAdminEmail(u.email) && !await isAdminEmail(email)) return u.email + ' is a team admin email, so changing it would lose admin access. Add ' + email + ' to the team admins first (ADMIN_EMAILS or Settings), then change it.';
+    }
+    changes.push({ u, email, name });
+  }
+  const slug = d.slug == null ? w.slug : String(d.slug).trim().toLowerCase();
+  if (slug !== w.slug) {
+    if (!ws.slugOk(slug)) return 'Use 3 to 40 lowercase letters, numbers and single hyphens for the web address.';
+    if (!await ws.slugFree(slug, wid)) return 'The web address ' + slug + ' is already taken. Try another.';
+  }
+  for (const c of changes) await auth.setEmail(c.u.id, c.email, c.name);
+  const first = changes.find(c => c.u.id === (people[0] || {}).id), email = first ? first.email : w.state.account.email;
+  const before = w.state.account.email, beforeBiz = w.state.account.business;
+  await ws.act(wid, 'updateAccount', [{ owner, business, phone, email }]);
+  if (slug !== w.slug) { await ws.renameSlug(wid, slug); log('account', wid, 'web address', w.slug, '->', slug); }
+  const r = await ws.row(wid); // keep the plan's Stripe customer in step, so receipts go to the right place
+  if (r && r.stripe_customer && stripe.enabled && (email !== before || business !== beforeBiz)) { try { await stripe.api('POST', '/customers/' + r.stripe_customer, { email, name: business }); } catch (e) { log('account', 'stripe customer', e.message); } }
+  return '';
+}
 async function accountPage(w, sess, note, err) {
   const a = w.state.account; const inp = (label, name, val, type, extra) => '<label>' + label + '<input name="' + name + '" value="' + E(val || '') + '" type="' + (type || 'text') + '"' + (extra || '') + '></label>';
   const msgs = { saved: 'Saved.', password: 'Password changed. Other devices have been signed out.', emails: 'Email choices saved.' };
   const pr = await hostMail.prefs(w.id), box = (name, on, label) => '<label style="display:flex;gap:10px;align-items:flex-start;font-weight:500"><input type="checkbox" name="' + name + '"' + (on ? ' checked' : '') + ' style="margin-top:4px">' + label + '</label>';
   return authPage('Account', '<h1>Your account</h1><p>' + E(a.business) + '</p>' + (err ? '<p class="err" role="alert">' + E(err) + '</p>' : '') + (msgs[note] ? '<p class="ok">' + E(msgs[note]) + '</p>' : '') +
-    '<form class="card" method="post" action="/app/account/profile"><b>Details</b>' + inp('Your name', 'owner', a.owner, 'text', ' required autocomplete="name"') + inp('Business name', 'business', a.business, 'text', ' required') + inp('Email you sign in with', 'email', sess.email, 'email', ' required autocomplete="email"') + '<button>Save details</button></form>' +
+    '<form class="card" method="post" action="/app/account/profile"><b>Details</b>' + inp('Your name', 'owner', a.owner, 'text', ' required autocomplete="name"') + inp('Business name', 'business', a.business, 'text', ' required') + inp('Email you sign in with', 'email', sess.email, 'email', ' required autocomplete="email"') + inp('Phone (optional, so we can help you quickly)', 'phone', a.phone, 'tel', ' autocomplete="tel"') +
+    inp('Web address of your booking sites', 'slug', w.slug, 'text', ' required pattern="[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" autocapitalize="off" spellcheck="false"') + '<p style="margin:-6px 0 12px"><small>' + E(cfg.baseUrl.replace(/^https?:\/\//, '')) + '/s/<b>' + E(w.slug) + '</b>/… Lowercase letters, numbers and hyphens. Old links keep working if you change it.</small></p>' + '<button>Save details</button></form>' +
     '<form class="card" method="post" action="/app/account/password"><b>Password</b>' + inp('Current password', 'current', '', 'password', ' required autocomplete="current-password"') + inp('New password (at least 10 characters)', 'next', '', 'password', ' required minlength="10" autocomplete="new-password"') + '<button>Change password</button></form>' +
     '<form class="card" id="emails" method="post" action="/app/account/emails"><b>Emails from us</b>' + box('report', pr.report, 'The Monday report: last week’s bookings, direct revenue and site visits') + box('setup', pr.setup, 'Setup tips in your first month') + box('news', pr.news, 'News and offers from Bookingbooster, now and then') +
     '<p style="margin:0"><small>Booking, billing and security emails always arrive.</small></p><button>Save email choices</button></form>' +
@@ -1463,11 +1506,9 @@ async function accountPage(w, sess, note, err) {
 async function accountPost(req, res, p, w, sess) {
   const f = await formBody(req); const page = async (err, status) => send(res, status || 400, await accountPage(w, sess, null, err));
   if (p === '/app/account/profile') {
-    const owner = String(f.owner || '').trim().slice(0, 80), business = String(f.business || '').trim().slice(0, 80), email = String(f.email || '').trim().toLowerCase().slice(0, 160);
-    if (owner.length < 2 || business.length < 2) return await page('Enter your name and business name.');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return await page('Enter a valid email.');
-    const other = await auth.userByEmail(email); if (other && other.id !== sess.user_id) return await page('That email is already used by another account.');
-    await auth.setEmail(sess.user_id, email, owner); await ws.act(w.id, 'updateAccount', [{ owner, business, email }]);
+    const owner = String(f.owner || '').trim().slice(0, 80);
+    const e = await saveAccountDetails(w.id, { owner, business: f.business, phone: f.phone, slug: f.slug, users: [{ id: sess.user_id, email: f.email, name: owner }] });
+    if (e) return await page(e);
     return redirect(res, '/app/account?msg=saved');
   }
   if (p === '/app/account/emails') { await hostMail.setPrefs(w.id, { report: !!f.report, setup: !!f.setup, news: !!f.news }); return redirect(res, '/app/account?msg=emails#emails'); }
@@ -1491,6 +1532,7 @@ async function deleteWorkspace(wid) {
   for (const u of await db.prepare('SELECT id FROM users WHERE workspace_id = ?').all(wid)) await auth.deleteUser(u.id);
   for (const t of ['secrets', 'payments', 'outbox', 'domains', 'ai_credit', 'ai_ledger']) await db.prepare('DELETE FROM ' + t + ' WHERE workspace_id = ?').run(wid);
   await db.prepare('DELETE FROM kv WHERE k IN (?, ?)').run('hostmail:' + wid, 'hostprefs:' + wid);
+  await ws.dropAliases(wid);
   await ws.remove(wid);
   for (const dir of ['uploads', 'media']) await files.delPrefix(dir + '/' + wid);
 }
