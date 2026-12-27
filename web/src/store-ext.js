@@ -40,7 +40,9 @@
   };
   BB.act.runAiCheck = function () {
     const s = S();
-    if (s.live) { s.ai.questions.forEach(q => { q.pending = true; }); BB.log('ai', 'AI visibility', 'Asking AI assistants ' + s.ai.questions.length + ' traveller questions now.', null, ['AI visibility']); BB.fx('ai.check', {}); BB.store.commit({ type: 'ai' }); return; }
+    // Live checks cost real money at each AI provider, so a host can ask for one at most once a day.
+    if (s.live && (s.ai.requestedAt === s.today || s.ai.checkedAt === s.today)) return { limited: true };
+    if (s.live) { s.ai.requestedAt = s.today; s.ai.questions.forEach(q => { q.pending = true; }); BB.log('ai', 'AI visibility', 'Asking AI assistants ' + s.ai.questions.length + ' traveller questions now.', null, ['AI visibility']); BB.fx('ai.check', {}); BB.store.commit({ type: 'ai' }); return; }
     s.ai.checkedAt = s.today; const sc = BB.aiScore();
     BB.log('ai', 'AI visibility', 'Asked ChatGPT, Gemini, Perplexity and Google ' + s.ai.questions.length + ' traveller questions. Your homes came up in ' + sc.score + '% of answers.', null, ['AI visibility', 'Answer engines']);
     BB.fx('ai.check', {});

@@ -12,7 +12,7 @@ module.exports = function (cfg) {
   }
   const engines = {
     chatgpt: A.openai && (async q => {
-      const j = await post('https://api.openai.com/v1/responses', { authorization: 'Bearer ' + A.openai }, { model: A.openaiModel, tools: [{ type: 'web_search_preview', user_location: { type: 'approximate', country: 'GB' } }], input: ask.replace('{q}', q) });
+      const j = await post('https://api.openai.com/v1/responses', { authorization: 'Bearer ' + A.openai }, { model: A.openaiModel, tools: [{ type: 'web_search', user_location: { type: 'approximate', country: 'GB' } }], input: ask.replace('{q}', q) });
       const text = (j.output || []).flatMap(o => o.content || []).map(c => c.text || '').join('\n');
       const urls = (j.output || []).flatMap(o => o.content || []).flatMap(c => c.annotations || []).map(a => a.url).filter(Boolean);
       return { text, urls };

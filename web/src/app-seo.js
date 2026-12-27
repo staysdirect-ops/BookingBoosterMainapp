@@ -80,7 +80,7 @@
     else if (a.kind === 'scroll') scrollTo(inst, a.to);
     else if (a.kind === 'write') { scrollTo(inst, a.what === 'area' ? 'area' : 'summary'); write(inst, a.what); }
     else if (a.kind === 'meta') { scrollTo(inst, 'meta'); write(inst, 'meta'); }
-    else if (a.kind === 'aicheck') { BB.act.runAiCheck(); BB.toast(S().live ? 'Asking AI assistants now. Results arrive in a few minutes.' : 'AI check done', 'good'); }
+    else if (a.kind === 'aicheck') { const r = BB.act.runAiCheck(); if (r && r.limited) BB.toast('AI assistants were already asked today. You can run the next check tomorrow.', 'bad'); else BB.toast(S().live ? 'Asking AI assistants now. Results arrive in a few minutes.' : 'AI check done', 'good'); }
   }
   const fixLabel = a => !a ? '' : a.kind === 'nav' ? ({ website: 'Open Website & SEO', connections: 'Open Connections', automations: 'Open Automations', reviews: 'Open Reviews', ai: 'Open AI visibility' }[a.view] || 'Open') : a.kind === 'write' ? 'Draft it' : a.kind === 'meta' ? 'Draft it' : a.kind === 'aicheck' ? 'Run AI check' : 'Show me';
 

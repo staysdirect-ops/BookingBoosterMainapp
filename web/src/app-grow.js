@@ -223,7 +223,7 @@
     /* ai */
     'ai-do': (inst, v) => { const before = BB.aiScore().score; BB.act.completeAiTask(v); const after = BB.aiScore().score; inst.set({ ai_delta: after - before }); BB.toast('Done. Visibility score is now ' + after, 'good'); },
     'ai-q': (inst, v) => inst.set({ ai_q: +v }),
-    'ai-run': inst => { if (S().live && !((BB.BOOT && BB.BOOT.aiEngines) || []).length) { BB.toast('AI checks are not switched on for this server yet', 'bad'); return; } BB.act.runAiCheck(); BB.toast(S().live ? 'Asking AI assistants now. Results show here in a minute or two.' : 'Checked ' + S().ai.questions.length + ' questions on ChatGPT, Gemini, Perplexity and Google'); },
+    'ai-run': inst => { if (S().live && !((BB.BOOT && BB.BOOT.aiEngines) || []).length) { BB.toast('AI checks are not switched on for this server yet', 'bad'); return; } const r = BB.act.runAiCheck(); if (r && r.limited) { BB.toast('AI assistants were already asked today. You can run the next check tomorrow.', 'bad'); return; } BB.toast(S().live ? 'Asking AI assistants now. Results show here in a minute or two.' : 'Checked ' + S().ai.questions.length + ' questions on ChatGPT, Gemini, Perplexity and Google'); },
     /* connections */
     'cn-toggle': (inst, v) => {
       const i = BB.q.integration(v);
