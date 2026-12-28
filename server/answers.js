@@ -139,7 +139,7 @@ const PAGES = {
         '<p><strong>The big three:</strong> ' + sites.CALENDAR_MAIN.map(esc).join(', ') + '.</p>' +
         sites.CALENDAR.map(([g, a]) => '<h3>' + esc(g) + '</h3><p>' + a.map(esc).join(', ') + '.</p>').join('') +
         '<p>Not listed? Any site or channel manager that gives you a calendar link works with <em>Other calendar</em>.</p>'],
-      ['Coming soon: two-way connections to about ' + sites.TWO_WAY.length + ' booking sites', '<p>We are building two-way connections on Channex, a channel manager. Once they are live, your open dates, nightly prices and minimum stays go out to each site you link, and bookings made there come straight into your Bookingbooster calendar. <strong>This is not available yet.</strong> It switches on once Channex has approved our connection and our live account is open. Until then, calendar links keep your dates in step.</p>' +
+      ['Coming soon: two-way connections to about ' + sites.TWO_WAY.length + ' booking sites', '<p>We are building two-way connections through a channel manager. Once they are live, your open dates, nightly prices and minimum stays go out to each site you link, and bookings made there come straight into your Bookingbooster calendar. <strong>This is not available yet.</strong> It switches on once our channel manager connection has been approved and our live account is open. Until then, calendar links keep your dates in step.</p>' +
         '<p>We plan to start with ' + sites.LAUNCH_FIRST.map(esc).join(', ').replace(/, ([^,]*)$/, ' and $1') + ', then add ' + sites.LAUNCH_NEXT.map(esc).join(', ').replace(/, ([^,]*)$/, ' and $1') + '.</p>' +
         '<h3>The ones most useful for UK holiday lets</h3><ul>' + sites.TWO_WAY_PICKS.map(([g, a]) => '<li><strong>' + esc(g) + ':</strong> ' + a.map(esc).join(', ') + '</li>').join('') + '</ul>' +
         '<h3>All ' + sites.TWO_WAY.length + ' booking sites, A to Z</h3><p>' + sites.TWO_WAY.map(esc).join(', ') + '.</p>' +
@@ -148,9 +148,9 @@ const PAGES = {
     ],
     faq: [
       ['Does Bookingbooster work with Airbnb, Booking.com and Vrbo?', 'Yes. Calendar links, included in the plan, keep your dates in step with Airbnb, Booking.com, Vrbo and ' + (sites.calendarCount() - 3) + ' more sites today, so you never double book. Two-way connections that also send prices and bring bookings in are coming soon.'],
-      ['Is Bookingbooster a channel manager?', 'Not yet. Today it is a direct booking website with marketing built in, and it keeps your other listings in step by calendar link. Two-way connections to about ' + sites.TWO_WAY.length + ' booking sites, built on Channex, are coming soon.'],
+      ['Is Bookingbooster a channel manager?', 'Not yet. Today it is a direct booking website with marketing built in, and it keeps your other listings in step by calendar link. Two-way connections to about ' + sites.TWO_WAY.length + ' booking sites are coming soon.'],
       ['Do calendar links cost extra?', 'No. Calendar links are included in the £' + P.month + ' a month plan.'],
-      ['When will two-way connections be ready?', 'They switch on once Channex has approved our connection and our live account is open. We do not have a date yet, and we will not charge for them before they work.'],
+      ['When will two-way connections be ready?', 'They switch on once our channel manager connection has been approved and our live account is open. We do not have a date yet, and we will not charge for them before they work.'],
       ['Can Bookingbooster create my listing on Booking.com or Vrbo?', 'No. You need your own account and listing on each booking site. Once it exists, we keep it in step with your own booking website.'],
     ],
   },

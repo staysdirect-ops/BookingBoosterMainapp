@@ -27,7 +27,7 @@ test('the booking sites page says two-way is coming soon, never available, and n
   assert.ok(r); const html = r.head + r.body;
   assert.match(html, /Coming soon/); assert.match(html, /not available yet/);
   assert.match(html, /not affiliated with or endorsed by them/);
-  assert.doesNotMatch(html, /partner(s|ed)? with us|official partner|£29|live two-way/i);
+  assert.doesNotMatch(html, /partner(s|ed)? with us|official partner|£29|live two-way|channex/i);
   for (const n of ['Hipcamp', 'Mr &amp; Mrs Smith', 'Yatra', 'Sawday']) assert.ok(html.includes(n), n);
   assert.ok(answers.list().some(x => x.path === '/booking-sites'));
 });

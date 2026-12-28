@@ -4,7 +4,8 @@
 //             The same names as BB.ICAL_SITES in web/src/store-ext.js (test/booking-sites.test.js checks they match).
 //   TWO_WAY   the booking sites Channex connects to (https://channex.io/integrations/). Coming soon: it needs Channex
 //             to certify our connection and open the live account first, so nothing here may say it is available.
-// Naming a site is not a claim that it partners with or endorses Bookingbooster.
+// Naming a site is not a claim that it partners with or endorses Bookingbooster. Hosts never see the Channex name
+// (test/channex.test.js), so the page says "a channel manager".
 'use strict';
 
 // The big three are read by calendar link too, on top of the named sites in the app's catalogue.

@@ -220,7 +220,7 @@
     ['I need to be good with tech.', 'We set everything up. You approve it and keep hosting.'],
   ];
   // Booking sites. Two lists kept apart (server/booking-sites.js has the full ones for /booking-sites):
-  // calendar links work today and are included; two-way connections through Channex are coming soon, not on sale.
+  // calendar links work today and are included; two-way connections are coming soon, not on sale.
   const TWO_WAY_PICKS = ['Airbnb', 'Booking.com', 'Vrbo', 'Expedia', 'Google Hotels & Vacation Rentals', 'Hipcamp', 'Pitchup', 'Glamping Hub', 'Hopper Homes', 'Agoda', 'Trip.com', 'Mr & Mrs Smith'];
   function channelsSec() {
     const cal = 3 + (BB.ICAL_SITES || []).length;
