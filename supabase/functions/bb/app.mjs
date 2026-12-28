@@ -19832,7 +19832,7 @@ var require_host_emails = __commonJS({
       }
       async function report(w, from, to) {
         const s = w.state, W = week(s, from, to), P = week(s, addDays(from, -7), addDays(to, -7)), F = week(s, addDays(from, -21), to);
-        const ytd = week(s, from.slice(0, 4) + "-01-01", to);
+        const ytd = week(s, to.slice(0, 4) + "-01-01", to);
         const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], per = days.map((k, i) => {
           const d = addDays(from, i), x = W.bs.filter((b) => String(b.createdAt).slice(0, 10) === d);
           return [x.filter((b) => b.channel === "direct").length, x.filter((b) => b.channel !== "direct").length];
