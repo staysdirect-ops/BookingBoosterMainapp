@@ -23608,15 +23608,34 @@ var require_channex = __commonJS({
       const kvGet = db.prepare("SELECT v FROM kv WHERE k = ?"), kvSet = db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)");
       const payingRows = db.prepare("SELECT state FROM workspaces WHERE kind = 'live' AND billing_status = 'active'");
       const hookSecret = () => C.hookSecret || crypto.createHmac("sha256", String(cfg.secret || "bb")).update("channex-hook").digest("hex").slice(0, 40);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const WAITS = C.retryWaits || [2e3, 5e3, 15e3];
       async function api(method, path, { body, query } = {}) {
         if (!ready()) throw new ApiError("is not set up on this server yet.");
         const qs = query ? "?" + new URLSearchParams(query).toString() : "";
-        let r;
-        try {
-          r = await fetch(base() + "/api/v1" + path + qs, { method, headers: { "user-api-key": C.key, accept: "application/json", "content-type": "application/json", "user-agent": "Bookingbooster (+https://booking-booster.co.uk)" }, body: body === void 0 ? void 0 : JSON.stringify(body), signal: AbortSignal.timeout(2e4) });
-        } catch (e) {
-          throw new ApiError(e.name === "TimeoutError" ? "took too long to answer." : "could not be reached.");
+        for (let attempt = 0; ; attempt++) {
+          let r;
+          try {
+            r = await fetch(base() + "/api/v1" + path + qs, { method, headers: { "user-api-key": C.key, accept: "application/json", "content-type": "application/json", "user-agent": "Bookingbooster (+https://booking-booster.co.uk)" }, body: body === void 0 ? void 0 : JSON.stringify(body), signal: AbortSignal.timeout(2e4) });
+          } catch (e) {
+            if (attempt < WAITS.length) {
+              await sleep(WAITS[attempt]);
+              continue;
+            }
+            throw new ApiError(e.name === "TimeoutError" ? "took too long to answer." : "could not be reached.");
+          }
+          if ((r.status === 429 || r.status >= 500) && attempt < WAITS.length) {
+            const ra = +r.headers.get("retry-after");
+            await r.text().catch(() => {
+            });
+            log("channex retry", method, path, r.status, "attempt", attempt + 1);
+            await sleep(ra > 0 ? Math.min(ra * 1e3, 6e4) : WAITS[attempt]);
+            continue;
+          }
+          return await answer(r);
         }
+      }
+      async function answer(r) {
         const text = await r.text();
         let j = null;
         try {
@@ -23632,6 +23651,20 @@ var require_channex = __commonJS({
         return j;
       }
       const idOf = (j) => j && j.data && (j.data.id || j.data.attributes && j.data.attributes.id);
+      const taskOf = (j) => [].concat(j && j.data || []).map((x) => x && x.type === "task" ? x.id : null).filter(Boolean);
+      const ari = /* @__PURE__ */ new Map();
+      async function ariSlot(prop) {
+        for (; ; ) {
+          const now = Date.now();
+          const list = (ari.get(prop) || []).filter((t) => now - t < 6e4);
+          if (list.length < (C.ariPerMinute || 18)) {
+            list.push(now);
+            ari.set(prop, list);
+            return;
+          }
+          await sleep(6e4 - (now - list[0]) + 50);
+        }
+      }
       let gateCache = null;
       async function gate(fresh) {
         if (gateCache && !fresh && Date.now() - gateCache.at < 10 * 6e4) return gateCache;
@@ -23728,38 +23761,64 @@ var require_channex = __commonJS({
         }
         return out;
       }
-      const hash = (x) => crypto.createHash("sha1").update(JSON.stringify(x)).digest("hex").slice(0, 16);
+      const expand = (runs) => {
+        const m = /* @__PURE__ */ new Map();
+        for (const r of runs || []) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) m.set(d, r.v);
+        return m;
+      };
+      const changed = (prev, next) => {
+        if (!prev) return next;
+        const old = expand(prev);
+        const out = [];
+        for (const r of next) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) if (old.get(d) !== r.v) {
+          const last = out[out.length - 1];
+          if (last && last.v === r.v && ical.addDay(last.to, 1) === d) last.to = d;
+          else out.push({ from: d, to: d, v: r.v });
+        }
+        return out;
+      };
       async function push(w, { force } = {}) {
         const i = w.state.integrations.find((x) => x.id === "hub");
-        const sent = Object.assign({}, i.sent || {});
+        const last = Object.assign({}, i.last || {});
         const status = {};
+        const tasks = [];
         for (const [pid, P] of Object.entries(plan(w))) {
           const st = { checked: (/* @__PURE__ */ new Date()).toISOString() };
+          const was = force ? {} : last[pid] || {};
           try {
-            const ha = hash(P.avail), hr = P.rates ? hash(P.rates) : null;
-            const was = sent[pid] || {};
-            const stale = !was.at || Date.now() - was.at > 20 * 36e5;
-            if (force || stale || was.a !== ha) await api("POST", "/availability", { body: { values: P.avail.map((r) => ({ property_id: P.m.property, room_type_id: P.m.room, date_from: r.from, date_to: r.to, availability: r.v })) } });
-            if (hr && (force || stale || was.r !== hr)) await api("POST", "/restrictions", { body: { values: P.rates.filter((r) => +r.v.split("/")[0] > 0).map((r) => {
-              const [rate, min] = r.v.split("/");
-              return { property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to, rate, min_stay_arrival: +min };
-            }) } });
-            sent[pid] = { a: ha, r: hr, at: force || stale || was.a !== ha || hr && was.r !== hr ? Date.now() : was.at };
+            const da = changed(was.avail, P.avail);
+            if (da.length) {
+              await ariSlot(P.m.property);
+              tasks.push(...taskOf(await api("POST", "/availability", { body: { values: da.map((r) => ({ property_id: P.m.property, room_type_id: P.m.room, date_from: r.from, date_to: r.to, availability: r.v })) } })));
+            }
+            const dr = P.rates ? changed(was.rates, P.rates).filter((r) => +r.v.split("/")[0] > 0) : [];
+            if (dr.length) {
+              await ariSlot(P.m.property);
+              tasks.push(...taskOf(await api("POST", "/restrictions", { body: { values: dr.map((r) => {
+                const [rate, min] = r.v.split("/");
+                return { property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to, rate, min_stay_arrival: +min };
+              }) } })));
+            }
+            last[pid] = { avail: P.avail, rates: P.rates || null, at: da.length || dr.length ? Date.now() : was.at || Date.now() };
             st.ok = st.checked;
+            if (da.length || dr.length) st.sent = { nights: da.length, prices: dr.length };
           } catch (e) {
             st.error = "The channel connection " + e.message;
             log("channex push", w.id, pid, e.message);
           }
           status[pid] = st;
         }
+        if (tasks.length) log("channex tasks", w.id, tasks.join(","));
         await save(w.id, (x) => {
-          x.sent = sent;
+          x.last = last;
+          delete x.sent;
           x.status = Object.assign({}, x.status || {}, status);
           const err = Object.values(x.status).map((v) => v.error).find(Boolean) || null;
           x.error = err;
           const s = w.state;
           if (!err) x.lastSync = s.today + "T" + s.clock;
         });
+        return { tasks };
       }
       const short = (c) => {
         if (!c) return "";
