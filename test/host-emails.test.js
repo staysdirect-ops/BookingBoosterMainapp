@@ -14,7 +14,7 @@ const host = () => mails.filter(m => [].concat(m.to).includes('host@example.co.u
 const runAt = at => t.call('/admin/hostmail/run', { body: { at } });
 const form = (p, o) => t.call(p, { body: new URLSearchParams(o).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
 const sql = (q, ...a) => t.sql(q, ...a);
-const uk = ms => { const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', weekday: 'short', hour12: false }).formatToParts(new Date(ms)); return { hour: +f.find(x => x.type === 'hour').value % 24, wd: f.find(x => x.type === 'weekday').value }; };
+const uk = ms => { const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: '2-digit', hour: '2-digit', weekday: 'short', hour12: false }).formatToParts(new Date(ms)); return { hour: +f.find(x => x.type === 'hour').value % 24, wd: f.find(x => x.type === 'weekday').value, day: f.find(x => x.type === 'day').value }; };
 const ukAt = (from, ok) => { let x = Math.ceil(from / 36e5) * 36e5; while (!ok(uk(x))) x += 36e5; return x; };
 const filled = m => {
   assert.doesNotMatch(m.html + m.text, /\{\{|\[\[|undefined|NaN|\bSam\b/, 'no unfilled fields in ' + m.subject);
@@ -60,8 +60,10 @@ test('the Monday report covers last week, and stops when the host turns it off',
   const { p } = await t.home();
   const b = await t.act('createBooking', { propertyId: p.id, checkIn: t.dateIn(10), checkOut: t.dateIn(12), adults: 2, name: 'Pat Guest', email: 'pat@example.co.uk', pay: 'manual', channel: 'direct' });
   assert.equal(b.status, 200, JSON.stringify(b.body));
-  // the Monday after today, so the week just ended includes the booking
-  const monday = ukAt(Date.now() + 36e5, u => u.wd === 'Mon' && u.hour === 20);
+  // the Monday after today, so the week just ended includes the booking (never today itself: when the tests run on
+  // a Monday, today's report covers last week, before the booking was made)
+  const today = uk(Date.now()).day;
+  const monday = ukAt(Date.now() + 36e5, u => u.wd === 'Mon' && u.hour === 20 && u.day !== today);
   await runAt(monday);
   const m = await t.until(async () => host().find(x => /^Your week/.test(x.subject)));
   assert.ok(m, 'report sent');
