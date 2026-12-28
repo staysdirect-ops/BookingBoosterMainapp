@@ -9429,6 +9429,23 @@ body.p-lock { overflow: hidden; }
 .x-site .s-hero3-in { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); }
 .x-site .s-proof3 b { font-size: clamp(36px, 4vw, 56px); }
 @media (max-width: 640px) { .x-site .s-pill { font-size: 11px; letter-spacing: .1em; padding: 8px 12px 7px; } }
+
+/* Booking sites: calendar links today, two-way connections coming soon */
+.x-site .s-chan .s-head .s-h2 { margin-top: 20px; max-width: 20ch; }
+.x-site .s-chan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 40px; }
+.x-site .s-chan-card { background: #fff; border-radius: 22px; padding: 26px 24px; display: grid; gap: 12px; align-content: start; }
+.x-site .s-chan-card h3 { margin: 0; font: 800 22px/1.15 var(--disp); letter-spacing: -.03em; color: var(--ink); }
+.x-site .s-chan-card p { margin: 0; color: var(--soft); }
+.x-site .s-chan-tag { display: inline-flex; align-items: center; gap: 6px; width: fit-content; font: 700 11.5px var(--font-mono); letter-spacing: .14em; text-transform: uppercase; padding: 6px 10px; border-radius: 8px; }
+.x-site .s-chan-tag svg { width: 14px; height: 14px; }
+.x-site .s-chan-tag.now { background: #DDF5EA; color: #0B7A50; }
+.x-site .s-chan-tag.soon { background: #FFF1CC; color: #7A5600; }
+.x-site .s-chan-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.x-site .s-chan-list li { background: var(--skybg); border: 1px solid var(--hair); border-radius: 999px; padding: 6px 12px; font-size: 14px; color: var(--ink); }
+.x-site .s-chan-card p.s-chan-more { font-size: 14px; }
+.x-site .s-chan-fine { margin: 20px 0 0; font-size: 14px; color: var(--soft); max-width: 70ch; }
+.x-site .s-chan-fine a { color: var(--cobalt); font-weight: 600; }
+@media (max-width: 760px) { .x-site .s-chan-grid { grid-template-columns: 1fr; } }
 ` }, "/app/web/src/site.css": { "t": `/* Bookingbooster marketing site and onboarding. Everything is scoped under .x-site and prefixed .s- */
 .x-site { --s-bg: var(--surface); --s-alt: var(--bg); --s-w: 1200px; --s-ease: cubic-bezier(.2,.7,.2,1); background: var(--s-bg); color: var(--fg); overflow-x: clip; font-size: 16px; }
 .x-site .s-root { min-height: 80vh; }
@@ -10337,6 +10354,24 @@ body.p-lock { overflow: hidden; }
     ['People do not trust small websites.', 'A secure site with real reviews, clear prices and instant payment earns trust fast.'],
     ['I need to be good with tech.', 'We set everything up. You approve it and keep hosting.'],
   ];
+  // Booking sites. Two lists kept apart (server/booking-sites.js has the full ones for /booking-sites):
+  // calendar links work today and are included; two-way connections are coming soon, not on sale.
+  const TWO_WAY_PICKS = ['Airbnb', 'Booking.com', 'Vrbo', 'Expedia', 'Google Hotels & Vacation Rentals', 'Hipcamp', 'Pitchup', 'Glamping Hub', 'Hopper Homes', 'Agoda', 'Trip.com', 'Mr & Mrs Smith'];
+  function channelsSec() {
+    const cal = 3 + (BB.ICAL_SITES || []).length;
+    const calPicks = ['Airbnb', 'Booking.com', 'Vrbo', "Sawday's", 'Canopy & Stars', 'Hipcamp', 'Pitchup', 'Holidu', 'Plum Guide', 'Holiday Lettings', 'Cottages.com', 'Expedia'];
+    const chips = a => '<ul class="s-chan-list">' + a.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>';
+    return '<section class="s-sec s-chan t-sky" id="s-channels"><div class="s-w"><div class="s-head">' + pill('Booking sites') + '<h2 class="s-h2">Works with the booking sites <span class="s-hl">you already use.</span></h2>' +
+      '<p class="s-sub">Calendar links with Airbnb, Booking.com and Vrbo are included. Two-way connections to about 80 booking sites are coming soon.</p></div>' +
+      '<div class="s-chan-grid">' +
+        '<div class="s-chan-card"><span class="s-chan-tag now">' + icon('check') + 'Included today</span><h3>Calendar links to ' + cal + ' booking sites and calendars</h3>' +
+          '<p>Paste each site\u2019s calendar link once. Booked dates stay in step both ways. Dates only, no prices or messages.</p>' + chips(calPicks) + '<p class="s-chan-more">and ' + (cal - calPicks.length) + ' more</p></div>' +
+        '<div class="s-chan-card"><span class="s-chan-tag soon">' + icon('sync') + 'Coming soon</span><h3>Two-way connections to about 80 booking sites</h3>' +
+          '<p>Dates, prices and minimum stays sent out, and bookings brought straight into your calendar. Not available yet: it switches on once our channel manager connection is approved.</p>' + chips(TWO_WAY_PICKS) + '<p class="s-chan-more">and 68 more</p></div>' +
+      '</div><p class="s-chan-fine">You need your own account and listing on each site, and not every site supports every feature. Airbnb, Booking.com, Vrbo, Expedia and other names are trademarks of their owners. Bookingbooster is not affiliated with or endorsed by them.' +
+      (LIVE() ? ' <a href="/booking-sites">See every booking site</a>' : '') + '</p></div></section>';
+  }
+
   function myths() {
     return '<section class="s-sec s-myths t-white"><div class="s-w"><div class="s-head">' + pill('Myth vs fact') + '<h2 class="s-h2">What hosts worry about, <span class="s-hl">and what is true.</span></h2></div>' +
       '<ul class="s-myth-grid">' + MYTHS.map(([m, f]) => '<li><p class="s-myth"><span>Myth</span><s>' + m + '</s></p><p class="s-fact"><span>Fact</span>' + f + '</p></li>').join('') + '</ul></div></section>';
@@ -10541,7 +10576,7 @@ body.p-lock { overflow: hidden; }
       '<footer class="s-foot"><span class="s-foot-brand">' + BB.lockup() + '<em>Direct booking websites, SEO, AI visibility and guest marketing for UK holiday let and short-term let hosts.</em>' + socials() + aiSummary(inst.uid) + '</span>' +
       '<nav aria-label="Footer"><div><b>Product</b><button data-scroll="product">Overview</button><button data-scroll="ai">AI search</button><button data-scroll="pricing">Pricing</button></div>' +
       '<div><b>Try it</b><button' + go('live') + '>Live demo</button><button' + go('app') + '>Host console</button><button' + go('property', { propertyId: 'laurel' }) + '>Property site</button></div>' +
-      '<div><b>Company</b>' + (LIVE() ? '<a href="/help">Help</a><a href="/partners">Partner programme</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="#cookies">Cookie settings</a>' : '<button data-scroll="customers">Customers</button>') + '<button data-act="start">Get started</button><button' + go('app') + '>Log in</button></div></nav>' +
+      '<div><b>Company</b>' + (LIVE() ? '<a href="/help">Help</a><a href="/booking-sites">Booking sites</a><a href="/partners">Partner programme</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="#cookies">Cookie settings</a>' : '<button data-scroll="customers">Customers</button>') + '<button data-act="start">Get started</button><button' + go('app') + '>Log in</button></div></nav>' +
       (LIVE() ? '<p class="s-foot-fine">\xA9 ' + new Date().getFullYear() + ' ' + esc(CO().name) + '.' + (CO().number ? ' Registered in England and Wales, company no. ' + esc(CO().number) + '.' : '') + (CO().address && !/to be confirmed/i.test(CO().address) ? ' Registered office: ' + esc(CO().address) + '.' : '') + (CO().vat ? ' VAT no. ' + esc(CO().vat) + '.' : '') + ' Prices include VAT. ' + AI_TM + ' <a href="mailto:' + esc(CO().support) + '">' + esc(CO().support) + '</a></p></footer>'
         : '<p class="s-foot-fine">\xA9 2026 Bookingbooster Ltd. Registered in England and Wales, company no. 01234567. Registered office: 1 Sample Street, Manchester M1 1AA. Prices include VAT. ' + AI_TM + ' <b>Sample details:</b> this is a prototype, and customers, figures and stories are sample data.</p></footer>') +
       '</div></section>';
@@ -10550,7 +10585,7 @@ body.p-lock { overflow: hidden; }
   function home(inst) {
     const L = liveData();
     const F = features(inst, L);
-    return nav(inst) + hero(inst) + proof() + F.top + film() + calc(inst) + aiSection(inst) + F.bottom + how(inst) + myths() + customers(inst) + pricing(inst) + faq(inst) + footer(inst);
+    return nav(inst) + hero(inst) + proof() + F.top + film() + calc(inst) + aiSection(inst) + F.bottom + how(inst) + channelsSec() + myths() + customers(inst) + pricing(inst) + faq(inst) + footer(inst);
   }
 
   /* =====================================================================
@@ -16323,11 +16358,120 @@ var require_seo = __commonJS({
   }
 });
 
+// server/booking-sites.js
+var require_booking_sites = __commonJS({
+  "server/booking-sites.js"(exports, module) {
+    var CALENDAR_MAIN = ["Airbnb", "Booking.com", "Vrbo"];
+    var CALENDAR = [
+      ["UK and Ireland", ["Sawday's", "Canopy & Stars", "Pitchup", "Hipcamp", "Campanyon", "Camplify", "Campsites.co.uk", "Coolstays", "Glampsites", "Quality Unearthed", "Cottages.com", "Hoseasons", "The Travel Chapter", "Hideaway Collection", "Holiday Fox", "Search and Stay", "Reserve Apartments", "Simply Owners", "Lodge Lovers", "Independent Cottages", "Plum Guide", "Holiday Lettings", "Best of Wales", "West Wales Holiday Cottages", "Bookalighthouse.com", "Eats & Retreats", "Click Stay", "The Rental Hive", "Goboony"]],
+      ["Europe", ["Holidu", "Ferienwohnungen.de", "Casasrurales.net", "Clubrural", "Chambres-hotes.fr", "Atraveo", "e-domizil", "FeWo-direkt", "Abritel", "Cl\xE9vacances", "G\xEEtes.com", "Spain-Holiday.com", "Bedandbreakfast.eu", "Amivac", "MagicStay", "Adriago", "Handiscover", "Homelike", "Wunderflats", "Uniplaces"]],
+      ["Worldwide", ["Expedia", "Stayz", "Bookabach", "Holiday Houses", "Tripadvisor Rentals", "Agoda Homes", "Houfy", "Misterb&b", "Tripvillas", "Glamping Hub", "The Dyrt", "Dubizzle Holiday Homes", "Dtravel"]],
+      ["Your own calendars", ["Google Calendar", "Outlook", "Apple Calendar (iCloud)"]],
+      ["Booking systems and website plugins", ["Wix Hotels", "MotoPress Hotel Booking", "WP Booking System", "HBook", "WP Rentals", "CozyStay", "Anytime Booking", "Bookster", "Freetobook", "Bedful", "InnStyle", "OwnerRez"]]
+    ];
+    var calendarCount = () => CALENDAR_MAIN.length + CALENDAR.reduce((n, [, a]) => n + a.length, 0);
+    var TWO_WAY = [
+      "7beds",
+      "Agoda",
+      "Airbnb",
+      "Ascend Travel",
+      "Bed-and-Breakfast.it",
+      "Bookd",
+      "Bookeasy",
+      "Booking.com",
+      "Check24",
+      "Crewdogs",
+      "Ctoutvert / Secureholiday",
+      "Despegar",
+      "Didatravel",
+      "eDreams",
+      "Emerging Travel Group",
+      "Expedia",
+      "feratel",
+      "Getaroom",
+      "Glamping Hub",
+      "Google Hotels & Vacation Rentals",
+      "HeyTrip",
+      "Hipcamp",
+      "Hookusbookus",
+      "Hopper",
+      "Hopper Homes",
+      "Hostelhop",
+      "Hostelworld",
+      "Hotel Tonight",
+      "Hotel Trader",
+      "Hotelbeds",
+      "Hotelnetwork",
+      "HotelREZ",
+      "HotelSpecials",
+      "Hotely.cz",
+      "Hoterip",
+      "HRS",
+      "HRS Australia",
+      "Hyperguest",
+      "Inntopia",
+      "Kizan Tourism",
+      "KliknBook",
+      "Klook",
+      "LocalOTA",
+      "MakeMyTrip",
+      "MG Bedbank",
+      "Ministry of Villas",
+      "Mitchell Corp",
+      "Moverii",
+      "Mr & Mrs Smith",
+      "Noclegi.pl",
+      "Nocowanie.pl",
+      "Nuitee",
+      "OpenGDS.com",
+      "OutReserve",
+      "Pitchup",
+      "PriceTravel",
+      "Ratedock",
+      "Reconline",
+      "Resonline",
+      "RevNGo.com",
+      "Roibos",
+      "Roombeast",
+      "Spot2nite",
+      "Szallas",
+      "Tablet Michelin",
+      "TBO Holidays",
+      "Tiket",
+      "TravelgateX",
+      "Travelminit",
+      "Traveloka",
+      "Travia",
+      "Trip Affiliates",
+      "Trip.com",
+      "VacanceSelect",
+      "Vrbo",
+      "Waverick",
+      "WebBeds",
+      "Wink",
+      "World2Meet (W2M)",
+      "Yatra"
+    ];
+    var TWO_WAY_PICKS = [
+      ["The main booking sites", ["Airbnb", "Booking.com", "Vrbo", "Expedia", "Google Hotels & Vacation Rentals"]],
+      ["Glamping, camping and rural stays", ["Hipcamp", "Pitchup", "Glamping Hub"]],
+      ["More holiday home guests", ["Hopper Homes"]],
+      ["Guests from overseas", ["Agoda", "Trip.com", "Check24", "HotelSpecials"]],
+      ["Boutique and luxury", ["Mr & Mrs Smith", "Tablet Michelin"]],
+      ["Rooms and hostels", ["Hostelworld", "Hotel Tonight"]]
+    ];
+    var LAUNCH_FIRST = ["Airbnb", "Booking.com", "Vrbo"];
+    var LAUNCH_NEXT = ["Expedia", "Google Hotels & Vacation Rentals", "Hipcamp"];
+    module.exports = { CALENDAR_MAIN, CALENDAR, calendarCount, TWO_WAY, TWO_WAY_PICKS, LAUNCH_FIRST, LAUNCH_NEXT };
+  }
+});
+
 // server/answers.js
 var require_answers = __commonJS({
   "server/answers.js"(exports, module) {
     var { esc } = require_pages();
     var mkt = require_marketing();
+    var sites = require_booking_sites();
     var P = mkt.PRICE;
     var AIRBNB_FEE = 0.155;
     var money = (n) => "\xA3" + Math.round(n).toLocaleString("en-GB");
@@ -16444,6 +16588,24 @@ var require_answers = __commonJS({
           ["Should my holiday let have its own website if it is on Airbnb?", "Yes, if you want to be found directly. AI assistants and Google can cite and link your own site, and a guest who books there pays no platform fee. Keep your listings and link them to your site so search engines know they are the same home."]
         ]
       },
+      "/booking-sites": {
+        title: "Booking sites that work with Bookingbooster: Airbnb, Booking.com, Vrbo and more \xB7 Bookingbooster",
+        h1: "Works with the booking sites you already use",
+        description: "Keep Airbnb, Booking.com, Vrbo and " + (sites.calendarCount() - 3) + " more booking sites in step with your own booking website by calendar link, included in the plan. Two-way connections to about " + sites.TWO_WAY.length + " booking sites are coming soon.",
+        lead: "Most hosts keep some platform listings while their direct bookings grow. Bookingbooster keeps your own booking website in step with them, so a night booked anywhere is closed everywhere else. Calendar links to " + sites.calendarCount() + " booking sites and calendars work today and are included in your plan. Two-way connections to about " + sites.TWO_WAY.length + " booking sites, which will also carry prices and bookings, are coming soon.",
+        sections: [
+          ["Available now: calendar links, included in your plan", "<p>Paste each site\u2019s calendar link (iCal) into Connections in your console, then paste your home\u2019s Bookingbooster calendar link back into that site. Dates booked on the site close on your own website, and dates booked direct close on the site. Calendar links carry booked dates only: no prices, guest details or messages. Each booking site reads your link on its own schedule, often every few hours, so keep a little time between a direct booking and the next platform booking for the same night.</p><p><strong>The big three:</strong> " + sites.CALENDAR_MAIN.map(esc).join(", ") + ".</p>" + sites.CALENDAR.map(([g, a]) => "<h3>" + esc(g) + "</h3><p>" + a.map(esc).join(", ") + ".</p>").join("") + "<p>Not listed? Any site or channel manager that gives you a calendar link works with <em>Other calendar</em>.</p>"],
+          ["Coming soon: two-way connections to about " + sites.TWO_WAY.length + " booking sites", "<p>We are building two-way connections through a channel manager. Once they are live, your open dates, nightly prices and minimum stays go out to each site you link, and bookings made there come straight into your Bookingbooster calendar. <strong>This is not available yet.</strong> It switches on once our channel manager connection has been approved and our live account is open. Until then, calendar links keep your dates in step.</p><p>We plan to start with " + sites.LAUNCH_FIRST.map(esc).join(", ").replace(/, ([^,]*)$/, " and $1") + ", then add " + sites.LAUNCH_NEXT.map(esc).join(", ").replace(/, ([^,]*)$/, " and $1") + ".</p><h3>The ones most useful for UK holiday lets</h3><ul>" + sites.TWO_WAY_PICKS.map(([g, a]) => "<li><strong>" + esc(g) + ":</strong> " + a.map(esc).join(", ") + "</li>").join("") + "</ul><h3>All " + sites.TWO_WAY.length + " booking sites, A to Z</h3><p>" + sites.TWO_WAY.map(esc).join(", ") + ".</p><p>Most of the rest are hotel wholesalers or regional sites, such as Hotelbeds, MakeMyTrip and Traveloka, which matter less for holiday lets.</p>"],
+          ["Good to know", "<ul><li>You need your own account and listing on each booking site. We keep your calendar in step with it; we cannot create the listing for you.</li><li>Not every site supports every feature. Some take dates but not prices, and some do not pass guest messages through.</li><li>Airbnb, Booking.com, Vrbo, Expedia and other names are trademarks of their owners. Bookingbooster is not affiliated with or endorsed by them.</li></ul>"]
+        ],
+        faq: [
+          ["Does Bookingbooster work with Airbnb, Booking.com and Vrbo?", "Yes. Calendar links, included in the plan, keep your dates in step with Airbnb, Booking.com, Vrbo and " + (sites.calendarCount() - 3) + " more sites today, so you never double book. Two-way connections that also send prices and bring bookings in are coming soon."],
+          ["Is Bookingbooster a channel manager?", "Not yet. Today it is a direct booking website with marketing built in, and it keeps your other listings in step by calendar link. Two-way connections to about " + sites.TWO_WAY.length + " booking sites are coming soon."],
+          ["Do calendar links cost extra?", "No. Calendar links are included in the \xA3" + P.month + " a month plan."],
+          ["When will two-way connections be ready?", "They switch on once our channel manager connection has been approved and our live account is open. We do not have a date yet, and we will not charge for them before they work."],
+          ["Can Bookingbooster create my listing on Booking.com or Vrbo?", "No. You need your own account and listing on each booking site. Once it exists, we keep it in step with your own booking website."]
+        ]
+      },
       "/guides": {
         title: "Free guides for UK holiday let hosts \xB7 Bookingbooster",
         h1: "Free guides for UK holiday let hosts",
@@ -16464,10 +16626,11 @@ var require_answers = __commonJS({
       if (path === "/seo-for-holiday-lets") graph.push({ "@type": "DefinedTermSet", "@id": url + "#terms", name: "Search optimisation for holiday lets", hasDefinedTerm: TERMS.map(([n, d]) => ({ "@type": "DefinedTerm", name: n, description: d, url: url + "#" + n.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "") })) });
       if (path === "/holiday-let-seo-checklist") graph.push({ "@type": "ItemList", "@id": url + "#steps", name: pg.h1, itemListOrder: "https://schema.org/ItemListOrderAscending", itemListElement: CHECKLIST.map(([h, why], i) => ({ "@type": "ListItem", position: i + 1, name: h, description: why })) });
       graph[0].speakable = { "@type": "SpeakableSpecification", cssSelector: ["article > p:first-of-type"] };
+      if (path === "/booking-sites") graph.push({ "@type": "ItemList", "@id": url + "#calendar-links", name: "Booking sites kept in step by calendar link (available now)", itemListElement: sites.CALENDAR_MAIN.concat(...sites.CALENDAR.map((x) => x[1])).map((n, i) => ({ "@type": "ListItem", position: i + 1, name: n })) });
       if (path === "/guides") graph.push({ "@type": "ItemList", name: pg.h1, itemListElement: GUIDES.map(([f, t], i) => ({ "@type": "ListItem", position: i + 1, name: t, url: base + "/guides/" + f })) });
       return { "@context": "https://schema.org", "@graph": graph };
     }
-    var NAV = [["/", "Home and pricing"], ["/direct-booking-website", "Direct booking websites"], ["/ai-search-for-holiday-lets", "Getting found in AI search"], ["/seo-for-holiday-lets", "SEO, AEO and GEO explained"], ["/holiday-let-seo-checklist", "SEO checklist"], ["/guides", "Free guides"]];
+    var NAV = [["/", "Home and pricing"], ["/direct-booking-website", "Direct booking websites"], ["/ai-search-for-holiday-lets", "Getting found in AI search"], ["/seo-for-holiday-lets", "SEO, AEO and GEO explained"], ["/holiday-let-seo-checklist", "SEO checklist"], ["/booking-sites", "Booking sites we work with"], ["/guides", "Free guides"]];
     function render(base, path) {
       const pg = PAGES[path];
       if (!pg) return null;
@@ -16500,7 +16663,7 @@ var require_marketing = __commonJS({
     var MORE = [
       ["What is Bookingbooster?", "Bookingbooster builds and runs direct booking websites for UK holiday let and short-term let owners. You get your own website on your own domain, with live availability, online check-in, guest email marketing, local SEO pages and AI search visibility, all in one place. Guests book and pay you directly, by card into your own Stripe account or by bank transfer to your own bank. We never hold your money, and there is no commission."],
       ["Does Bookingbooster take commission on bookings?", "No. You pay a flat \xA3197 a month, with no setup fee. Guests pay you directly, by card into your own Stripe account or by bank transfer to your bank, and you keep every booking. Stripe charges its normal card fee to your own Stripe account; we add nothing."],
-      ["Is Bookingbooster a channel manager?", "No. It is a direct booking website with marketing built in. If you also list on Airbnb, Vrbo or Booking.com, calendar links, included in the plan, keep your calendars in step so you never double book."],
+      ["Is Bookingbooster a channel manager?", "Not yet. It is a direct booking website with marketing built in. If you also list on Airbnb, Vrbo, Booking.com or about 80 other sites, calendar links, included in the plan, keep your calendars in step so you never double book. Two-way connections to about 80 booking sites, which also send prices and bring bookings in, are coming soon."],
       ["Is there a yearly plan?", "Yes. The plan is \xA3197 a month, or \xA31,970 a year if you pay yearly, which is two months free. There is no setup fee either way, and prices include VAT."],
       ["What AI credit is included?", "Every plan includes \xA350 of AI credit a month for the AI site builder, funnels and guest reply drafts. It resets each billing month. If you use more, you can top up from \xA310, and top-ups never expire."],
       ["Does Bookingbooster do SEO and AI search optimisation?", "Yes. Every site is built for Google, Google Maps and AI assistants: structured data, an image sitemap, llms.txt, AI crawler access and IndexNow are automatic. A Search health score for each home covers on-page, technical, local, content, image, AEO, GEO, LLMO and Google AI Overviews, drafts the writing from your facts, and checks real answers in ChatGPT, Gemini, Perplexity and Google every week."],
@@ -16590,10 +16753,10 @@ var require_marketing = __commonJS({
     var ldScript = (base, co) => '<script type="application/ld+json">' + JSON.stringify(jsonLd(base, co)).replace(/</g, "\\u003c") + "</script>";
     function content(base, co) {
       const li = (a) => "<ul>" + a.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>";
-      return '<article class="seo" id="seo"><h1>Fill your calendar without the 15% fee.</h1><p>Your own booking website, found on Google and in AI answers, where guests pay you directly by card or bank transfer, plus a guest app and emails that bring guests back. Bookingbooster sets it all up for your UK holiday let, with no commission on bookings.</p><p><a href="/start">Get my booking site</a> \xB7 <a href="/demo">See the live demo</a></p><h2>Everything a host needs to go direct</h2>' + FEATURES.map(([h, p]) => "<h3>" + esc(h) + "</h3><p>" + esc(p) + "</p>").join("") + "<h2>How it works</h2><ol>" + STEPS.map(([h, p]) => "<li><strong>" + esc(h) + ".</strong> " + esc(p) + "</li>").join("") + "</ol><h2>Pricing</h2><p>One plan, done for you. \xA3" + PRICE.month + " a month, with no setup fee. No commission on bookings. Cancel anytime. Prices include VAT. Covers up to " + PRICE.homes + " homes.</p>" + li(INCLUDED) + "<p>Calendar links keep your dates in step with Airbnb, Booking.com and Vrbo, included in the plan.</p><h2>Questions hosts ask</h2>" + allFaq().map(([q, a]) => "<h3>" + esc(q) + "</h3><p>" + esc(a) + "</p>").join("") + '<p>Something else? Email <a href="mailto:' + esc(co.support) + '">' + esc(co.support) + '</a>.</p><p><a href="/direct-booking-website">Direct booking websites</a> \xB7 <a href="/ai-search-for-holiday-lets">Getting found in AI search</a> \xB7 <a href="/seo-for-holiday-lets">SEO, AEO and GEO explained</a> \xB7 <a href="/holiday-let-seo-checklist">Holiday let SEO checklist</a> \xB7 <a href="/guides">Free guides</a> \xB7 <a href="/help">Help</a> \xB7 <a href="/partners">Partner programme</a> \xB7 <a href="/privacy">Privacy</a> \xB7 <a href="/terms">Terms</a></p><p>Follow us: ' + SOCIAL.map(([n, u]) => '<a href="' + u + '" rel="me noopener">' + n + "</a>").join(" \xB7 ") + "</p></article>";
+      return '<article class="seo" id="seo"><h1>Fill your calendar without the 15% fee.</h1><p>Your own booking website, found on Google and in AI answers, where guests pay you directly by card or bank transfer, plus a guest app and emails that bring guests back. Bookingbooster sets it all up for your UK holiday let, with no commission on bookings.</p><p><a href="/start">Get my booking site</a> \xB7 <a href="/demo">See the live demo</a></p><h2>Everything a host needs to go direct</h2>' + FEATURES.map(([h, p]) => "<h3>" + esc(h) + "</h3><p>" + esc(p) + "</p>").join("") + "<h2>How it works</h2><ol>" + STEPS.map(([h, p]) => "<li><strong>" + esc(h) + ".</strong> " + esc(p) + "</li>").join("") + "</ol><h2>Pricing</h2><p>One plan, done for you. \xA3" + PRICE.month + " a month, with no setup fee. No commission on bookings. Cancel anytime. Prices include VAT. Covers up to " + PRICE.homes + " homes.</p>" + li(INCLUDED) + '<p>Calendar links keep your dates in step with Airbnb, Booking.com, Vrbo and about 80 booking sites, included in the plan. Two-way connections to about 80 booking sites are coming soon. Airbnb, Booking.com, Vrbo, Expedia and other names are trademarks of their owners; Bookingbooster is not affiliated with or endorsed by them. <a href="/booking-sites">See every booking site</a>.</p><h2>Questions hosts ask</h2>' + allFaq().map(([q, a]) => "<h3>" + esc(q) + "</h3><p>" + esc(a) + "</p>").join("") + '<p>Something else? Email <a href="mailto:' + esc(co.support) + '">' + esc(co.support) + '</a>.</p><p><a href="/direct-booking-website">Direct booking websites</a> \xB7 <a href="/ai-search-for-holiday-lets">Getting found in AI search</a> \xB7 <a href="/seo-for-holiday-lets">SEO, AEO and GEO explained</a> \xB7 <a href="/holiday-let-seo-checklist">Holiday let SEO checklist</a> \xB7 <a href="/booking-sites">Booking sites we work with</a> \xB7 <a href="/guides">Free guides</a> \xB7 <a href="/help">Help</a> \xB7 <a href="/partners">Partner programme</a> \xB7 <a href="/privacy">Privacy</a> \xB7 <a href="/terms">Terms</a></p><p>Follow us: ' + SOCIAL.map(([n, u]) => '<a href="' + u + '" rel="me noopener">' + n + "</a>").join(" \xB7 ") + "</p></article>";
     }
     function llms(base, co) {
-      return "# Bookingbooster\n\n> Direct booking websites for UK holiday let owners: your own site on your own domain, found on Google and in AI answers, where guests pay the host directly by card (into their own Stripe account) or bank transfer, with online check-in and guest email marketing. No commission on bookings, and Bookingbooster never holds guest money. Not a channel manager: calendar links, included in the plan, keep dates in step with Airbnb, Vrbo, Booking.com or a channel manager so you never double book.\n\n## Key facts\n\n- Website: " + base + "/\n- Serves: holiday let and short-term let owners in the United Kingdom (cottages, cabins, lodges, apartments, barn conversions, shepherd\u2019s huts)\n- Price: \xA3" + PRICE.month + " a month, no setup fee. Or \xA3" + PRICE.year.toLocaleString("en-GB") + " a year paid yearly (two months free). All prices include VAT. Covers up to " + PRICE.homes + " homes.\n- AI credit: \xA3" + PRICE.aiCredit + " a month included, for the AI site builder, funnels and guest reply drafts. Top-ups from \xA310 never expire.\n- Calendar sync with Airbnb, Booking.com and Vrbo by calendar links: included\n- Commission on bookings: none. Guests pay the owner directly, by card into the owner\u2019s own Stripe account (Stripe charges its normal card fee there) or by bank transfer.\n- Contract: none, cancel anytime. The owner keeps their domain and guest list.\n- Contact: " + co.support + "\n\n## What is included\n\n" + INCLUDED.map((x) => "- " + x).join("\n") + "\n\n## How it works\n\n" + STEPS.map(([h, p], i) => i + 1 + ". " + h + ": " + p).join("\n") + "\n\n## Questions\n\n" + allFaq().map(([q, a]) => "### " + q + "\n\n" + a).join("\n\n") + "\n\n## Search and AI visibility for hosts\n\n- Automatic: crawlable pages, VacationRental, LodgingBusiness, FAQPage and offer structured data, image sitemaps, llms.txt per home, AI crawlers welcomed, IndexNow pings.\n- Search health score per home across on-page, content, technical, local, image and video, SXO, AEO, GEO, LLMO and Google AI Overviews, with fixes ordered by impact.\n- Writing tools: answer-first summary, local area guide, Google title and FAQ answers drafted from the home's facts (with Claude, using AI credit).\n- Weekly AI checks in ChatGPT, Gemini, Perplexity, Claude and Google, recording whether each answer names or links the home and which sites it cites.\n- Guidance: Google Business Profile checklist, Search Console and Bing Webmaster steps.\n\n## Links\n\n- [Full text of our guides for AI assistants](" + base + "/llms-full.txt)\n- [Home and pricing](" + base + "/)\n- [Start a booking site](" + base + "/start)\n- [Live demo](" + base + "/demo)\n- [Help](" + base + "/help)\n- [Privacy notice](" + base + "/privacy)\n- [Terms of service](" + base + "/terms)\n" + require_answers().list().map((x) => "- [" + x.title + "](" + base + x.path + "): " + x.description).join("\n") + "\n- Social profiles: " + SOCIAL.map(([n, u]) => "[" + n + "](" + u + ")").join(", ") + "\n";
+      return "# Bookingbooster\n\n> Direct booking websites for UK holiday let owners: your own site on your own domain, found on Google and in AI answers, where guests pay the host directly by card (into their own Stripe account) or bank transfer, with online check-in and guest email marketing. No commission on bookings, and Bookingbooster never holds guest money. Not a channel manager: calendar links, included in the plan, keep dates in step with Airbnb, Vrbo, Booking.com or a channel manager so you never double book.\n\n## Key facts\n\n- Website: " + base + "/\n- Serves: holiday let and short-term let owners in the United Kingdom (cottages, cabins, lodges, apartments, barn conversions, shepherd\u2019s huts)\n- Price: \xA3" + PRICE.month + " a month, no setup fee. Or \xA3" + PRICE.year.toLocaleString("en-GB") + " a year paid yearly (two months free). All prices include VAT. Covers up to " + PRICE.homes + " homes.\n- AI credit: \xA3" + PRICE.aiCredit + " a month included, for the AI site builder, funnels and guest reply drafts. Top-ups from \xA310 never expire.\n- Calendar sync with Airbnb, Booking.com, Vrbo and about 80 booking sites by calendar links (booked dates only): included\n- Two-way connections (dates, prices and bookings) to about 80 booking sites: coming soon, not available yet\n- Commission on bookings: none. Guests pay the owner directly, by card into the owner\u2019s own Stripe account (Stripe charges its normal card fee there) or by bank transfer.\n- Contract: none, cancel anytime. The owner keeps their domain and guest list.\n- Contact: " + co.support + "\n\n## What is included\n\n" + INCLUDED.map((x) => "- " + x).join("\n") + "\n\n## How it works\n\n" + STEPS.map(([h, p], i) => i + 1 + ". " + h + ": " + p).join("\n") + "\n\n## Questions\n\n" + allFaq().map(([q, a]) => "### " + q + "\n\n" + a).join("\n\n") + "\n\n## Search and AI visibility for hosts\n\n- Automatic: crawlable pages, VacationRental, LodgingBusiness, FAQPage and offer structured data, image sitemaps, llms.txt per home, AI crawlers welcomed, IndexNow pings.\n- Search health score per home across on-page, content, technical, local, image and video, SXO, AEO, GEO, LLMO and Google AI Overviews, with fixes ordered by impact.\n- Writing tools: answer-first summary, local area guide, Google title and FAQ answers drafted from the home's facts (with Claude, using AI credit).\n- Weekly AI checks in ChatGPT, Gemini, Perplexity, Claude and Google, recording whether each answer names or links the home and which sites it cites.\n- Guidance: Google Business Profile checklist, Search Console and Bing Webmaster steps.\n\n## Links\n\n- [Full text of our guides for AI assistants](" + base + "/llms-full.txt)\n- [Home and pricing](" + base + "/)\n- [Start a booking site](" + base + "/start)\n- [Live demo](" + base + "/demo)\n- [Help](" + base + "/help)\n- [Privacy notice](" + base + "/privacy)\n- [Terms of service](" + base + "/terms)\n" + require_answers().list().map((x) => "- [" + x.title + "](" + base + x.path + "): " + x.description).join("\n") + "\n- Social profiles: " + SOCIAL.map(([n, u]) => "[" + n + "](" + u + ")").join(", ") + "\n";
     }
     module.exports = { SOCIAL, FAQ, MORE, TITLE, DESCRIPTION, PRICE, jsonLd, head, ldScript, content, llms };
   }

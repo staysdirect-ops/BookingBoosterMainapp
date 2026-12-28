@@ -219,6 +219,24 @@
     ['People do not trust small websites.', 'A secure site with real reviews, clear prices and instant payment earns trust fast.'],
     ['I need to be good with tech.', 'We set everything up. You approve it and keep hosting.'],
   ];
+  // Booking sites. Two lists kept apart (server/booking-sites.js has the full ones for /booking-sites):
+  // calendar links work today and are included; two-way connections are coming soon, not on sale.
+  const TWO_WAY_PICKS = ['Airbnb', 'Booking.com', 'Vrbo', 'Expedia', 'Google Hotels & Vacation Rentals', 'Hipcamp', 'Pitchup', 'Glamping Hub', 'Hopper Homes', 'Agoda', 'Trip.com', 'Mr & Mrs Smith'];
+  function channelsSec() {
+    const cal = 3 + (BB.ICAL_SITES || []).length;
+    const calPicks = ['Airbnb', 'Booking.com', 'Vrbo', "Sawday's", 'Canopy & Stars', 'Hipcamp', 'Pitchup', 'Holidu', 'Plum Guide', 'Holiday Lettings', 'Cottages.com', 'Expedia'];
+    const chips = a => '<ul class="s-chan-list">' + a.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>';
+    return '<section class="s-sec s-chan t-sky" id="s-channels"><div class="s-w"><div class="s-head">' + pill('Booking sites') + '<h2 class="s-h2">Works with the booking sites <span class="s-hl">you already use.</span></h2>' +
+      '<p class="s-sub">Calendar links with Airbnb, Booking.com and Vrbo are included. Two-way connections to about 80 booking sites are coming soon.</p></div>' +
+      '<div class="s-chan-grid">' +
+        '<div class="s-chan-card"><span class="s-chan-tag now">' + icon('check') + 'Included today</span><h3>Calendar links to ' + cal + ' booking sites and calendars</h3>' +
+          '<p>Paste each site’s calendar link once. Booked dates stay in step both ways. Dates only, no prices or messages.</p>' + chips(calPicks) + '<p class="s-chan-more">and ' + (cal - calPicks.length) + ' more</p></div>' +
+        '<div class="s-chan-card"><span class="s-chan-tag soon">' + icon('sync') + 'Coming soon</span><h3>Two-way connections to about 80 booking sites</h3>' +
+          '<p>Dates, prices and minimum stays sent out, and bookings brought straight into your calendar. Not available yet: it switches on once our channel manager connection is approved.</p>' + chips(TWO_WAY_PICKS) + '<p class="s-chan-more">and 68 more</p></div>' +
+      '</div><p class="s-chan-fine">You need your own account and listing on each site, and not every site supports every feature. Airbnb, Booking.com, Vrbo, Expedia and other names are trademarks of their owners. Bookingbooster is not affiliated with or endorsed by them.' +
+      (LIVE() ? ' <a href="/booking-sites">See every booking site</a>' : '') + '</p></div></section>';
+  }
+
   function myths() {
     return '<section class="s-sec s-myths t-white"><div class="s-w"><div class="s-head">' + pill('Myth vs fact') + '<h2 class="s-h2">What hosts worry about, <span class="s-hl">and what is true.</span></h2></div>' +
       '<ul class="s-myth-grid">' + MYTHS.map(([m, f]) => '<li><p class="s-myth"><span>Myth</span><s>' + m + '</s></p><p class="s-fact"><span>Fact</span>' + f + '</p></li>').join('') + '</ul></div></section>';
@@ -423,7 +441,7 @@
       '<footer class="s-foot"><span class="s-foot-brand">' + BB.lockup() + '<em>Direct booking websites, SEO, AI visibility and guest marketing for UK holiday let and short-term let hosts.</em>' + socials() + aiSummary(inst.uid) + '</span>' +
       '<nav aria-label="Footer"><div><b>Product</b><button data-scroll="product">Overview</button><button data-scroll="ai">AI search</button><button data-scroll="pricing">Pricing</button></div>' +
       '<div><b>Try it</b><button' + go('live') + '>Live demo</button><button' + go('app') + '>Host console</button><button' + go('property', { propertyId: 'laurel' }) + '>Property site</button></div>' +
-      '<div><b>Company</b>' + (LIVE() ? '<a href="/help">Help</a><a href="/partners">Partner programme</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="#cookies">Cookie settings</a>' : '<button data-scroll="customers">Customers</button>') + '<button data-act="start">Get started</button><button' + go('app') + '>Log in</button></div></nav>' +
+      '<div><b>Company</b>' + (LIVE() ? '<a href="/help">Help</a><a href="/booking-sites">Booking sites</a><a href="/partners">Partner programme</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="#cookies">Cookie settings</a>' : '<button data-scroll="customers">Customers</button>') + '<button data-act="start">Get started</button><button' + go('app') + '>Log in</button></div></nav>' +
       (LIVE() ? '<p class="s-foot-fine">© ' + new Date().getFullYear() + ' ' + esc(CO().name) + '.' + (CO().number ? ' Registered in England and Wales, company no. ' + esc(CO().number) + '.' : '') + (CO().address && !/to be confirmed/i.test(CO().address) ? ' Registered office: ' + esc(CO().address) + '.' : '') + (CO().vat ? ' VAT no. ' + esc(CO().vat) + '.' : '') + ' Prices include VAT. ' + AI_TM + ' <a href="mailto:' + esc(CO().support) + '">' + esc(CO().support) + '</a></p></footer>'
         : '<p class="s-foot-fine">© 2026 Bookingbooster Ltd. Registered in England and Wales, company no. 01234567. Registered office: 1 Sample Street, Manchester M1 1AA. Prices include VAT. ' + AI_TM + ' <b>Sample details:</b> this is a prototype, and customers, figures and stories are sample data.</p></footer>') +
       '</div></section>';
@@ -432,7 +450,7 @@
   function home(inst) {
     const L = liveData();
     const F = features(inst, L);
-    return nav(inst) + hero(inst) + proof() + F.top + film() + calc(inst) + aiSection(inst) + F.bottom + how(inst) + myths() + customers(inst) + pricing(inst) + faq(inst) + footer(inst);
+    return nav(inst) + hero(inst) + proof() + F.top + film() + calc(inst) + aiSection(inst) + F.bottom + how(inst) + channelsSec() + myths() + customers(inst) + pricing(inst) + faq(inst) + footer(inst);
   }
 
   /* =====================================================================
