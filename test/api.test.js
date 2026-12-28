@@ -117,7 +117,7 @@ test('calendar sync reads a calendar link and blocks the dates', async () => {
   const blocks = await until(async () => { const st = (await call('/api/state')).body.state; const b = st.blocks.filter(k => k.sync === 'airbnb'); return b.length ? b : null; });
   assert.ok(blocks, 'dates from the calendar link are blocked');
   assert.equal(blocks[0].from.replace(/-/g, ''), IN(20));
-  const st = (await call('/api/state')).body.state; assert.equal(st.account.addon, true);
+  const st = (await call('/api/state')).body.state; assert.ok(!st.account.addon, 'calendar links are included in the plan: no add-on charge');
 });
 
 test('each home publishes a calendar feed others can read', async () => {

@@ -220,7 +220,6 @@ module.exports = function ({ ws, secrets, log, host }) {
       // link homes whose name matches a listing, so most hosts have nothing more to do
       const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
       for (const p of s.properties) if (!i.map[p.id]) { const l = i.listings.find(x => norm(x.name) && (norm(x.name) === norm(p.name) || norm(x.name) === norm(p.short))) || (s.properties.length === 1 && i.listings.length === 1 ? i.listings[0] : null); if (l) i.map[p.id] = l.id; }
-      s.account.addon = true;
       BB.log('sync', i.name, 'Connected your ' + i.name + ' account. Found ' + i.listings.length + (i.listings.length === 1 ? ' listing' : ' listings') + '.', id);
       BB.store.commit({ type: 'integration', id });
     });
