@@ -18836,9 +18836,11 @@ If you want it, start here: {link}. If you have a question first, just reply to 
       // One-off test, approved by the owner on 12 Dec 2026 (decision card in the sales thread): one email each to 17 hosts
       // whose own site shows they are a limited company or LLP (PECR allows business email to companies, with an opt-out).
       // Only the listed lead ids can ever be enrolled; nothing goes before `startAt`, and only through a real email provider.
+      // Paused 28 Dec 2026: Resend's acceptable use policy bans cold outreach, even where PECR allows it, and can close the
+      // account (taking booking and guest emails with it). These must not go through Resend; a separate sales mailbox is being set up.
       "company-test-a": {
         name: "Company test A: hosts without online booking",
-        active: true,
+        active: false,
         sources: [],
         leads: [51, 309, 144, 121, 440, 462, 451, 263, 437, 755, 69],
         startAt: Date.UTC(2026, 11, 14, 8, 0),
@@ -18860,7 +18862,7 @@ You're getting this because {property_name} lists this address publicly for busi
       },
       "company-test-b": {
         name: "Company test B: hosts with a booking system",
-        active: true,
+        active: false,
         sources: [],
         leads: [202, 226, 120, 718, 154, 264],
         startAt: Date.UTC(2026, 11, 14, 9, 30),
