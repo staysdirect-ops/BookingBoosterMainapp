@@ -363,7 +363,6 @@
     i.links = i.links || {}; url = String(url || '').trim();
     if (url) i.links[pid] = url; else delete i.links[pid];
     if (url && !i.connected) { i.connected = true; i.lastSync = stamp(); }
-    if (url && S().live) S().account.addon = true;
     if (!url && !Object.keys(i.links).length) i.connected = false;
     BB.log('sync', i.name, (url ? 'Saved the calendar link for ' : 'Removed the calendar link for ') + P(pid).short + '.', id);
     if (url) BB.fx('ical.sync', { id });
@@ -481,7 +480,7 @@
   BB.act.leaveAllChannels = function () {
     const s = S(); const i = BB.q.integration('hub'); if (!i || !i.connected) return { ok: false };
     i.connected = false; delete s.account.tier;
-    if (!(s.integrations || []).some(x => x.addon && !x.hub && x.connected)) s.account.addon = false;
+    s.account.addon = false; // calendar links and channel manager keys are included in the plan; only All channels is paid
     BB.log('sync', 'All channels', 'Switched off All channels. Bookings already taken stay on your calendar.', 'hub');
     BB.fx('hub.run', {}); BB.fx('billing.addon', {});
     BB.store.commit({ type: 'integration', id: 'hub' });
@@ -613,6 +612,8 @@
   BB.ensureChannels = function (s) {
     if (!s || !Array.isArray(s.integrations)) return;
     BB.SYNC_EXTRA.forEach(x => { if (!s.integrations.some(i => i.id === x.id)) s.integrations.push(Object.assign({}, x)); });
+    // Calendar links and channel manager keys are included in the plan (28 Dec 2026). Only All channels adds a charge.
+    if (s.account && s.account.addon && !s.integrations.some(i => i.hub && i.connected)) s.account.addon = false;
   };
   try { BB.registerSites(); BB.ensureChannels(S()); } catch (_) {}
 

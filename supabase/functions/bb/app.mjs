@@ -2073,14 +2073,14 @@ var require_bb_embedded_files = __commonJS({
             (feed ? '<p class="ag-calf-x"><small>Paste this into ' + (i.id === 'other' ? 'that site' : 'your ' + esc(i.name)) + ' (import calendar) so it closes dates booked on your site' + (i.id === 'cm' ? '' : ' and on your other synced calendars') + ':</small><code class="mono" id="' + fid + '-x">' + esc(feed) + '</code><button type="button" class="btn sm ghost" data-ag="cn-copy" data-v="' + esc(feed) + '" data-el="' + fid + '-x">Copy</button></p>' : '') + '</div>'; }).join('') +
           (i.where ? '<p class="ag-note">' + I('cal') + '<span>Where to find it in ' + esc(i.name) + ': ' + esc(i.where) + '.</span></p>' : '') +
           (i.id === 'cm' ? '<p class="ag-note">' + I('bolt') + '<span>If your channel manager already connects to Airbnb, Vrbo or Booking.com, add only its link here, not theirs as well. If it is Beds24, Smoobu, Hostaway, Guesty or Lodgify, connect it directly below instead: it is faster.</span></p>' : '') +
-          (S().account.addon ? '' : '<p class="ag-note">' + I('bolt') + '<span>Saving a link adds the calendar sync add-on, \xA315 a month, to your plan.</span></p>') + '</div>';
+          '</div>';
       // Channel manager API: the key form, then which listing is which home.
       const apiForm = (inst, i) => {
         const info = CN[i.id] || {};
         if (!i.connected) return st.cn_open === i.id ? '<div class="ag-calf">' + (info.fields || []).map(([k, label, secret]) => '<div class="ag-calf-r"><label class="field"><span>' + esc(i.name) + ' ' + esc(label.toLowerCase()) + '</span><input id="' + ID(inst, 'api-' + i.id + '-' + k) + '" type="' + (secret ? 'password' : 'text') + '" autocomplete="off" placeholder="Paste your ' + esc(label.toLowerCase()) + '"></label></div>').join('') +
           '<div class="ag-acts-row"><button class="btn sm primary" data-ag="cn-api" data-v="' + i.id + '">' + (st.cn_busy === i.id ? 'Checking\u2026' : 'Connect ' + esc(i.name)) + '</button></div>' +
           '<p class="ag-secure">' + I('lock') + 'Secure connection: sent over HTTPS, checked with ' + esc(i.name) + ', stored encrypted, never shown again</p><p class="ag-note">' + I('key') + '<span>' + esc(info.how || '') + ' The key is checked with ' + esc(i.name) + ', kept encrypted, and never shown again. We only read and close dates: no guest details, prices or messages.</span></p>' +
-          (S().account.addon ? '' : '<p class="ag-note">' + I('bolt') + '<span>Connecting adds the calendar sync add-on, \xA315 a month, to your plan.</span></p>') + '</div>' : '';
+          '</div>' : '';
         const ls = i.listings || [];
         const base = (BB.BOOT && BB.BOOT.icalFeeds) || {};
         return '<div class="ag-calf">' + S().properties.map(p => { const cur = (i.map || {})[p.id] || '';
@@ -2114,7 +2114,7 @@ var require_bb_embedded_files = __commonJS({
         return '<section class="a-card ag-card ag-cx' + (on ? ' on' : '') + '" id="all-channels"><div class="ag-cx-top"><div><span class="eyebrow">' + (on ? 'On \xB7 ' + (tier === 'prices' ? 'dates and prices' : 'dates') + ' on every site' : 'Recommended add-on') + '</span><h3 class="disp">All channels</h3><p>Keep your existing listings on every big booking site in sync and run them all from here. One calendar, one price list, every booking in one place.</p></div>' +
           (on ? (i.error && !waiting ? BB.pill('warn', 'Needs a look') : waiting ? BB.pill('muted', 'Switching on soon') : BB.pill('good', 'On')) : BB.pill('muted', 'Not added')) + '</div>' +
           '<ul class="ag-cx-pros">' + pros.map(([ic, t, d]) => '<li>' + I(ic) + '<span><b>' + t + '</b><small>' + d + '</small></span></li>').join('') + '</ul>' +
-          '<div class="ag-cx-plans">' + plan('dates', 'Calendar sync', BB.ALL_CHANNELS.addon, 'Your open dates kept in step on every site you connect. The same add-on as the calendar links and channel manager keys below.') + plan('prices', 'All channels', BB.ALL_CHANNELS.price, 'Everything in Calendar sync, plus your prices and minimum stays sent to every site. Replaces the \xA3' + BB.ALL_CHANNELS.addon + ' add-on.') + '</div>' +
+          '<div class="ag-cx-plans">' + plan('dates', 'Calendar sync', BB.ALL_CHANNELS.addon, 'Your open dates kept in step on every site you connect, through one connection.') + plan('prices', 'All channels', BB.ALL_CHANNELS.price, 'Everything in Calendar sync, plus your prices and minimum stays sent to every site.') + '</div>' +
           (waiting && on ? '<p class="ag-note">' + I('sync') + '<span><b>You are on the list.</b> All channels switches on for everyone as soon as enough hosts have joined' + (g && g.need ? ' (' + Math.min(g.paying, g.need) + ' of ' + g.need + ' so far)' : '') + '. Your listings are linked automatically the moment it does, and we email you. Until then the calendar links below keep you covered.</span></p>' : '') +
           (waiting && !on ? '<p class="ag-note">' + I('sync') + '<span>Join now and your listings are linked automatically the moment All channels switches on' + (g && g.need ? ', once ' + g.need + ' hosts have joined (' + Math.min(g.paying, g.need) + ' so far)' : '') + '. You only pay the add-on price, and calendar links work in the meantime.</span></p>' : '') +
           (on ? '<div class="ag-cx-homes">' + homes + '</div>' : '') +
@@ -2183,17 +2183,17 @@ var require_bb_embedded_files = __commonJS({
         (path === 'cm' ? '<p class="ag-cn-answer">' + I('bolt') + '<span><b>Connect your channel manager once.</b> If it is Beds24, Smoobu, Hostaway, Guesty or Lodgify, paste your API key below: it is the fastest way. Any other channel manager works with its calendar link. Do not add Airbnb or Booking.com links as well, because your channel manager already covers them.</span></p>' : '') +
         '</section>';
       const icalCards = addons.filter(i => !i.api && (!i.site || i.shown || i.connected)).filter(i => (path !== 'cm' || i.id === 'cm' || i.connected) && (path !== 'ota' || i.id !== 'cm' || i.connected));
-      const icalBlock = showIcal && path !== 'direct' ? '<section class="ag-group ag-addons"><div class="ag-addon-h"><div><span class="eyebrow">' + (path === 'cm' ? 'Any other channel manager' : 'Works today \xB7 \xA3' + BB.ALL_CHANNELS.addon + '/month add-on') + '</span><h3 class="disp">' + (path === 'cm' ? 'Use its calendar link' : 'Calendar links') + '</h3>' +
+      const icalBlock = showIcal && path !== 'direct' ? '<section class="ag-group ag-addons"><div class="ag-addon-h"><div><span class="eyebrow">' + (path === 'cm' ? 'Any other channel manager' : 'Works today \xB7 included in your plan') + '</span><h3 class="disp">' + (path === 'cm' ? 'Use its calendar link' : 'Calendar links') + '</h3>' +
           '<ol class="ag-cn-how"><li><b>1</b><span>Copy the calendar link (iCal) from ' + (path === 'cm' ? 'your channel manager' : 'Airbnb, Booking.com, Vrbo or any site') + ' and paste it here.</span></li><li><b>2</b><span>Dates booked there close on your own site.</span></li><li><b>3</b><span>Paste the link we give you back into that site, so it closes the nights booked with you.</span></li></ol>' +
           '<p>We check every few minutes, and again the moment a guest starts booking. Dates only: never guests, prices or messages.</p></div>' + (syncing.length ? BB.pill('good', 'On for ' + syncing.length + (syncing.length === 1 ? ' calendar' : ' calendars')) : BB.pill('muted', 'Not added')) + '</div>' +
           '<div class="ag-icards">' + icalCards.map(icard).join('') + '</div>' + (path === 'cm' ? '' : sitePick(inst)) + '</section>' : '';
-      const apiBlock = showApi && path !== 'direct' && addons.some(i => i.api) ? '<section class="ag-group ag-addons"><div class="ag-addon-h"><div><span class="eyebrow">Fastest \xB7 included in the \xA3' + BB.ALL_CHANNELS.addon + '/month add-on</span><h3 class="disp">Connect your channel manager directly</h3><p>Use Beds24, Smoobu, Hostaway, Guesty or Lodgify? Paste your API key instead of calendar links. Dates booked anywhere close on your site within minutes, and your direct bookings close the same nights in your channel manager, which passes them on to Airbnb, Booking.com and Vrbo.</p></div></div><div class="ag-icards">' + addons.filter(i => i.api).map(icard).join('') + '</div></section>' : '';
+      const apiBlock = showApi && path !== 'direct' && addons.some(i => i.api) ? '<section class="ag-group ag-addons"><div class="ag-addon-h"><div><span class="eyebrow">Fastest \xB7 included in your plan</span><h3 class="disp">Connect your channel manager directly</h3><p>Use Beds24, Smoobu, Hostaway, Guesty or Lodgify? Paste your API key instead of calendar links. Dates booked anywhere close on your site within minutes, and your direct bookings close the same nights in your channel manager, which passes them on to Airbnb, Booking.com and Vrbo.</p></div></div><div class="ag-icards">' + addons.filter(i => i.api).map(icard).join('') + '</div></section>' : '';
       const pick = (k, ic, t, price, d) => '<button type="button" class="ag-cn-opt" data-ag="cn-path" data-v="' + k + '">' + I(ic) + '<span><b>' + t + '</b><small>' + d + '</small></span><em>' + price + '</em></button>';
       const g0 = (BB.BOOT && BB.BOOT.hub) || null; const hubWaiting = S().live && (!g0 || !g0.live);
-      const overview = '<section class="a-card ag-card ag-cn-ask"><div><span class="eyebrow">Your options</span><h3>Three ways to keep other sites in step</h3><p>All optional. You do not need any of them to take direct bookings.</p></div><div class="ag-cn-opts">' +
-        pick('ota', 'cal', 'Calendar links', '\xA3' + BB.ALL_CHANNELS.addon + '/month', 'Paste each site\u2019s calendar link. Dates booked on Airbnb, Booking.com or Vrbo close on your site, and the other way round. Works today.') +
-        pick('cm', 'sync', 'Connect your channel manager', 'Same \xA3' + BB.ALL_CHANNELS.addon + ' add-on', 'Already use Beds24, Smoobu, Hostaway, Guesty or Lodgify? Paste your API key once. Fastest way to close dates.') +
-        pick('ota', 'globe', 'All channels', '\xA3' + BB.ALL_CHANNELS.price + '/month', 'Keeps your existing listings in sync: dates, prices and minimum stays, all set from here.' + (hubWaiting ? ' Switches on once enough hosts have joined. Calendar links cover you until then.' : '')) +
+      const overview = '<section class="a-card ag-card ag-cn-ask"><div><span class="eyebrow">Your options</span><h3>Keep other sites in step</h3><p>All optional. You do not need any of them to take direct bookings.</p></div><div class="ag-cn-opts">' +
+        pick('ota', 'cal', 'Calendar links', 'Included', 'Paste each site\u2019s calendar link. Dates booked on Airbnb, Booking.com or Vrbo close on your site, and the other way round. Works today.') +
+        pick('cm', 'sync', 'Connect your channel manager', 'Included', 'Already use Beds24, Smoobu, Hostaway, Guesty or Lodgify? Paste your API key once. Fastest way to close dates.') +
+        (S().live && !(g0 && g0.sale) ? '' : pick('ota', 'globe', 'All channels', '\xA3' + BB.ALL_CHANNELS.price + '/month', 'Keeps your existing listings in sync: dates, prices and minimum stays, all set from here.' + (hubWaiting ? ' Switches on once enough hosts have joined. Calendar links cover you until then.' : ''))) +
         '</div></section>';
       const nothingYet = !path && !hubOn && !syncing.length && !addons.some(i => i.connected);
       const sitesTab = chooser + (nothingYet ? overview : path === 'cm' ? apiBlock + icalBlock : (hubWaiting && !hubOn ? icalBlock + (showHub && path !== 'direct' ? hub(inst) : '') : (showHub && path !== 'direct' ? hub(inst) : '') + icalBlock) + apiBlock);
@@ -4161,8 +4161,8 @@ var require_bb_embedded_files = __commonJS({
         '<div class="a-cal-foot"><div class="a-legend">' + chans.map(c => '<span><i class="c-' + c + '"></i>' + (c === 'direct' ? 'Direct booking' : BB.CHANNEL[c]) + '</span>').join('') + (addonOn() || s.blocks.some(k => k.sync) ? '<span><i class="blk syn"></i>Booked elsewhere (calendar sync)</span>' : '') + '<span><i class="blk"></i>Blocked</span><span><i class="sel"></i>Your selection</span></div><span class="muted">Click a night, or drag across nights, to block them or add a booking.</span></div>' + panel + '</div>' +
         '<div class="a-grid a-mt">' +
           '<div class="a-s8">' + card('Gap nights', 'Next 30 days', gaps.length ? '<div class="a-list">' + gaps.map(gp => '<div class="a-row"><span class="a-ico">' + ic('cal') + '</span><span class="a-row-t"><b>' + esc(gp.p.short + ' \xB7 ' + D.fmt(gp.from, { weekday: 'short' }) + ' \u2013 ' + D.fmt(gp.to)) + '</b><span>' + plural(gp.n, 'night') + ' between two stays' + (gp.n < gp.p.minNights ? ', shorter than your ' + gp.p.minNights + '-night minimum' : '') + ' \xB7 ' + BB.money(gp.value) + ' at your rates</span></span><span class="a-row-m"><button class="btn sm" data-calgap="' + gp.p.id + '|' + gp.from + '|' + gp.to + '">Select</button><button class="btn sm" data-a="nav" data-view="campaigns">Offer to past guests</button></span></div>').join('') + '</div>' : '<div class="a-empty"><p>No short gaps in the next 30 days.</p></div>') + '</div>' +
-          '<div class="a-s4">' + (addonOn() ? card('Calendar sync add-on', '', '<div class="a-list">' + ADDONS.filter(c => BB.q.connected(c)).map(c => { const i = BB.q.integration(c); return '<div class="a-row"><span class="a-ico">' + ic('sync') + '</span><span class="a-row-t"><b>' + esc(i.name) + '</b><span>Checked ' + esc(BB.ago(i.lastSync || s.today + 'T' + s.clock)) + '</span></span><span class="a-row-m">' + BB.pill('good', 'On') + '</span></div>'; }).join('') + '</div><p class="a-note">Dates booked there show here as blocked, so you never double book. We read dates only, never guests, prices or messages.</p>')
-            : card('Your calendar', '', '<div class="a-own"><span class="a-ico">' + ic('lock') + '</span><p><b>Your sites are the only place to book.</b> Every stay here was booked direct, so nothing can double book.</p></div><p class="a-note">Still taking bookings elsewhere while you grow direct? The calendar sync add-on (\xA315/month) reads the calendar from your channel manager, Airbnb, Vrbo or Booking.com and blocks those dates here.</p><button class="btn sm" data-a="nav" data-view="connections" data-id="sites">See the add-on' + ic('arrow') + '</button>')) + '</div>' +
+          '<div class="a-s4">' + (addonOn() ? card('Calendar sync', '', '<div class="a-list">' + ADDONS.filter(c => BB.q.connected(c)).map(c => { const i = BB.q.integration(c); return '<div class="a-row"><span class="a-ico">' + ic('sync') + '</span><span class="a-row-t"><b>' + esc(i.name) + '</b><span>Checked ' + esc(BB.ago(i.lastSync || s.today + 'T' + s.clock)) + '</span></span><span class="a-row-m">' + BB.pill('good', 'On') + '</span></div>'; }).join('') + '</div><p class="a-note">Dates booked there show here as blocked, so you never double book. We read dates only, never guests, prices or messages.</p>')
+            : card('Your calendar', '', '<div class="a-own"><span class="a-ico">' + ic('lock') + '</span><p><b>Your sites are the only place to book.</b> Every stay here was booked direct, so nothing can double book.</p></div><p class="a-note">Still taking bookings elsewhere while you grow direct? Calendar sync, included in your plan, reads the calendar from your channel manager, Airbnb, Vrbo or Booking.com and blocks those dates here.</p><button class="btn sm" data-a="nav" data-view="connections" data-id="sites">See the add-on' + ic('arrow') + '</button>')) + '</div>' +
         '</div>';
     },
     click(ev, inst) {
@@ -4293,7 +4293,7 @@ var require_bb_embedded_files = __commonJS({
       // timeline
       const evs = s.events.filter(e => e.ref === b.id || (th && e.ref === th.id));
       const tl = evs.map(e => '<li class="tk-' + e.kind + '"><span class="a-tl-i">' + ic(KIND_ICON[e.kind] || 'spark') + '</span><div><p>' + (e.kind === 'ai' ? BB.aiText(e.text) : esc(e.text)) + '</p><span class="num">' + esc(BB.ago(e.at)) + ' \xB7 ' + esc(e.source) + '</span></div></li>').join('') +
-        '<li class="tk-booking"><span class="a-tl-i">' + ic('cal') + '</span><div><p>' + (b.channel === 'direct' ? (b.status === 'request' || b.declined ? 'Requested direct' : 'Booked direct') + (b.source === 'console' ? ' in the host console' : b.source === 'mobile' ? ' in the host app' : ' on ' + p.domain + ', found via ' + BB.sourceLabel(b).toLowerCase()) : 'Synced from ' + BB.CHANNEL[b.channel] + ' by the calendar sync add-on') + ', for ' + BB.money(b.total) + '.</p><span class="num">' + D.fmt(b.createdAt, { year: 'numeric' }) + '</span></div></li>';
+        '<li class="tk-booking"><span class="a-tl-i">' + ic('cal') + '</span><div><p>' + (b.channel === 'direct' ? (b.status === 'request' || b.declined ? 'Requested direct' : 'Booked direct') + (b.source === 'console' ? ' in the host console' : b.source === 'mobile' ? ' in the host app' : ' on ' + p.domain + ', found via ' + BB.sourceLabel(b).toLowerCase()) : 'Synced from ' + BB.CHANNEL[b.channel] + ' by calendar sync') + ', for ' + BB.money(b.total) + '.</p><span class="num">' + D.fmt(b.createdAt, { year: 'numeric' }) + '</span></div></li>';
       const confirm = st.bk_cancel === b.id ? '<div class="a-confirm" role="alert"><div><b>Cancel ' + b.id + ' and refund ' + BB.money(b.total) + '?</b><p>' + esc(fst(g.name)) + ' gets an email, and ' + D.fmt(b.checkIn) + ' \u2013 ' + D.fmt(b.checkOut) + ' reopens on your booking sites. This cannot be undone.</p></div><div class="a-acts"><button class="btn sm" data-bkkeep>Keep booking</button><button class="btn sm a-danger" data-bkcancel="' + b.id + '">Yes, cancel and refund</button></div></div>' : '';
       const sub = '<span class="num">' + b.id + '</span> \xB7 ' + esc(p.name) + ' \xB7 ' + BB.dates(b) + ' \xB7 ' + plural(n, 'night');
       return '<button class="a-back" data-a="nav" data-view="reservations">' + ic('back') + 'Reservations</button>' +
@@ -6635,7 +6635,7 @@ button { cursor: pointer; }
   function syncAll(inst, only) {
     if (inst.st.syncing) return;
     const ids = (only ? [only] : CHANNELS).filter(id => BB.q.connected(id));
-    if (!ids.length) { BB.toast('Calendar sync is an optional add-on. Switch it on in the console.'); return; }
+    if (!ids.length) { BB.toast('Calendar sync is optional and included in your plan. Add your calendar links in the console.'); return; }
     inst.set({ syncing: true });
     setTimeout(() => {
       if (!inst.alive) return;
@@ -11459,7 +11459,6 @@ body.p-lock { overflow: hidden; }
     i.links = i.links || {}; url = String(url || '').trim();
     if (url) i.links[pid] = url; else delete i.links[pid];
     if (url && !i.connected) { i.connected = true; i.lastSync = stamp(); }
-    if (url && S().live) S().account.addon = true;
     if (!url && !Object.keys(i.links).length) i.connected = false;
     BB.log('sync', i.name, (url ? 'Saved the calendar link for ' : 'Removed the calendar link for ') + P(pid).short + '.', id);
     if (url) BB.fx('ical.sync', { id });
@@ -11577,7 +11576,7 @@ body.p-lock { overflow: hidden; }
   BB.act.leaveAllChannels = function () {
     const s = S(); const i = BB.q.integration('hub'); if (!i || !i.connected) return { ok: false };
     i.connected = false; delete s.account.tier;
-    if (!(s.integrations || []).some(x => x.addon && !x.hub && x.connected)) s.account.addon = false;
+    s.account.addon = false; // calendar links and channel manager keys are included in the plan; only All channels is paid
     BB.log('sync', 'All channels', 'Switched off All channels. Bookings already taken stay on your calendar.', 'hub');
     BB.fx('hub.run', {}); BB.fx('billing.addon', {});
     BB.store.commit({ type: 'integration', id: 'hub' });
@@ -11709,6 +11708,8 @@ body.p-lock { overflow: hidden; }
   BB.ensureChannels = function (s) {
     if (!s || !Array.isArray(s.integrations)) return;
     BB.SYNC_EXTRA.forEach(x => { if (!s.integrations.some(i => i.id === x.id)) s.integrations.push(Object.assign({}, x)); });
+    // Calendar links and channel manager keys are included in the plan (28 Dec 2026). Only All channels adds a charge.
+    if (s.account && s.account.addon && !s.integrations.some(i => i.hub && i.connected)) s.account.addon = false;
   };
   try { BB.registerSites(); BB.ensureChannels(S()); } catch (_) {}
 
@@ -14394,7 +14395,7 @@ Images in guest-img/ are stand-ins for {{property_hero_image}} (the host's own p
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="px" style="padding:12px 40px 26px 40px;"><p style="margin:0 0 14px 0;font-family:'Geist Mono', 'SFMono-Regular', Menlo, Consolas, 'Courier New', monospace;font-size:12px;line-height:16px;letter-spacing:1.4px;text-transform:uppercase;color:#2747F5;font-weight:500;">Day 2 &middot; Your 15 minutes</p><h1 class="h1" style="margin:0 0 16px 0;font-family:'Bricolage Grotesque', Helvetica, Arial, sans-serif;font-size:40px;line-height:44px;font-weight:800;letter-spacing:-1.2px;color:#0F1630;word-break:break-word;">Six things, and your site is ready for guests.</h1><p style="margin:0 0 22px 0;font-family:'Geist', Helvetica, Arial, sans-serif;font-size:17px;line-height:27px;color:#5A6386;font-weight:400;text-align:left;">Hi {{first_name}}, this is the only part of setup that needs you. It all happens in your console, in any order. Here is where {{property_name}} is up to.</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background-color:#F5F7FF;border-radius:14px;border:1px solid #E3E7F5;"><tr><td style="padding:16px 18px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 0 8px 0;font-family:'Geist Mono', 'SFMono-Regular', Menlo, Consolas, 'Courier New', monospace;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#5A6386;">{{items_received}} of 6 done</td><td align="right" style="padding:0 0 8px 0;font-family:'Geist Mono', 'SFMono-Regular', Menlo, Consolas, 'Courier New', monospace;font-size:12px;color:#5A6386;">Free trial ends {{checklist_due_date}}</td></tr>
 <tr><td colspan="2"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background-color:#E4E9FF;border-radius:6px;"><tr><td width="{{progress_pct}}%" style="height:10px;line-height:10px;font-size:0;background-color:#2747F5;border-radius:6px;">&nbsp;</td><td style="height:10px;line-height:10px;font-size:0;">&nbsp;</td></tr></table></td></tr></table></td></tr></table></td></tr></table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="px" style="padding:0 40px 22px 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{{{checklist_rows}}}</table></td></tr></table>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="px" style="padding:0 40px 36px 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background-color:#E4E9FF;border-radius:14px;"><tr><td style="padding:16px 18px;"><p style="margin:0 0 0px 0;font-family:'Geist', Helvetica, Arial, sans-serif;font-size:14px;line-height:22px;color:#0F1630;font-weight:400;text-align:left;"><strong style="color:#0F1630;">Optional extra:</strong> if you also take bookings on Airbnb or Vrbo, paste their calendar links in Connections and the &pound;15 calendar sync add-on keeps your dates in step, so you never double-book.</p></td></tr></table><div style="height:24px;line-height:24px;font-size:0;">&nbsp;</div><table role="presentation" cellpadding="0" cellspacing="0" border="0" class="btn-full" style="margin:0;border-collapse:separate;"><tr><td align="center" bgcolor="#2747F5" style="border-radius:12px;background-color:#2747F5;mso-padding-alt:15px 26px;"><a href="{{checklist_url}}" target="_blank" style="display:inline-block;padding:15px 26px;font-family:'Geist', Helvetica, Arial, sans-serif;font-size:16px;line-height:20px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:12px;">Open my console</a></td></tr></table><div style="height:16px;line-height:16px;font-size:0;">&nbsp;</div><p style="margin:0 0 24px 0;font-family:'Geist', Helvetica, Arial, sans-serif;font-size:13px;line-height:20px;color:#5A6386;font-weight:400;text-align:left;">We never ask for card or bank numbers by email.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="px" style="padding:0 40px 36px 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background-color:#E4E9FF;border-radius:14px;"><tr><td style="padding:16px 18px;"><p style="margin:0 0 0px 0;font-family:'Geist', Helvetica, Arial, sans-serif;font-size:14px;line-height:22px;color:#0F1630;font-weight:400;text-align:left;"><strong style="color:#0F1630;">Optional extra:</strong> if you also take bookings on Airbnb or Vrbo, paste their calendar links in Connections and calendar sync, included in your plan, keeps your dates in step, so you never double-book.</p></td></tr></table><div style="height:24px;line-height:24px;font-size:0;">&nbsp;</div><table role="presentation" cellpadding="0" cellspacing="0" border="0" class="btn-full" style="margin:0;border-collapse:separate;"><tr><td align="center" bgcolor="#2747F5" style="border-radius:12px;background-color:#2747F5;mso-padding-alt:15px 26px;"><a href="{{checklist_url}}" target="_blank" style="display:inline-block;padding:15px 26px;font-family:'Geist', Helvetica, Arial, sans-serif;font-size:16px;line-height:20px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:12px;">Open my console</a></td></tr></table><div style="height:16px;line-height:16px;font-size:0;">&nbsp;</div><p style="margin:0 0 24px 0;font-family:'Geist', Helvetica, Arial, sans-serif;font-size:13px;line-height:20px;color:#5A6386;font-weight:400;text-align:left;">We never ask for card or bank numbers by email.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
 <td width="44" valign="middle"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="36" height="36" align="center" valign="middle" style="width:36px;height:36px;border-radius:18px;background-color:#E4E9FF;font-family:'Bricolage Grotesque', Helvetica, Arial, sans-serif;font-size:14px;font-weight:800;color:#2747F5;">{{setup_lead_initials}}</td></tr></table></td>
 <td valign="middle"><p style="margin:0;font-family:'Geist', Helvetica, Arial, sans-serif;font-size:15px;line-height:20px;font-weight:600;color:#0F1630;">{{setup_lead_name}}</p><p style="margin:0;font-family:'Geist', Helvetica, Arial, sans-serif;font-size:13px;line-height:18px;color:#5A6386;">Bookingbooster</p></td></tr></table></td></tr></table>
 
@@ -16534,7 +16535,7 @@ var require_answers = __commonJS({
         ],
         faq: [
           ["Is a direct booking website worth it for one holiday let?", "Usually, yes, once a home takes more than about \xA313,000 a year through Airbnb: at the 15.5% host-only fee that is roughly \xA32,000 in fees, more than a year of Bookingbooster on annual billing (\xA31,970). Every direct stay after that is money you keep."],
-          ["Do I have to leave Airbnb to take direct bookings?", "No. Most hosts keep their listings and move repeat guests and search traffic to their own site over time. The calendar sync add-on blocks dates booked on the platforms so you never double book."],
+          ["Do I have to leave Airbnb to take direct bookings?", "No. Most hosts keep their listings and move repeat guests and search traffic to their own site over time. Calendar sync, included in the plan, blocks dates booked on the platforms so you never double book."],
           ["Does Bookingbooster take commission?", "No. " + PRICE_LINE + " Guests pay you directly through your own Stripe account."],
           ["How long does it take to set up?", "Your site can be live the same day on a free address. Connecting your own domain, local SEO pages and importing your guest list takes about a week."]
         ]
@@ -18998,9 +18999,11 @@ If you want it, start here: {link}. If you have a question first, just reply to 
       // One-off test, approved by the owner on 12 Dec 2026 (decision card in the sales thread): one email each to 17 hosts
       // whose own site shows they are a limited company or LLP (PECR allows business email to companies, with an opt-out).
       // Only the listed lead ids can ever be enrolled; nothing goes before `startAt`, and only through a real email provider.
+      // Paused 28 Dec 2026: Resend's acceptable use policy bans cold outreach, even where PECR allows it, and can close the
+      // account (taking booking and guest emails with it). These must not go through Resend; a separate sales mailbox is being set up.
       "company-test-a": {
         name: "Company test A: hosts without online booking",
-        active: true,
+        active: false,
         sources: [],
         leads: [51, 309, 144, 121, 440, 462, 451, 263, 437, 755, 69],
         startAt: Date.UTC(2026, 11, 14, 8, 0),
@@ -19022,7 +19025,7 @@ You're getting this because {property_name} lists this address publicly for busi
       },
       "company-test-b": {
         name: "Company test B: hosts with a booking system",
-        active: true,
+        active: false,
         sources: [],
         leads: [202, 226, 120, 718, 154, 264],
         startAt: Date.UTC(2026, 11, 14, 9, 30),
@@ -19994,7 +19997,7 @@ var require_host_emails = __commonJS({
       }
       async function report(w, from, to) {
         const s = w.state, W = week(s, from, to), P = week(s, addDays(from, -7), addDays(to, -7)), F = week(s, addDays(from, -21), to);
-        const ytd = week(s, from.slice(0, 4) + "-01-01", to);
+        const ytd = week(s, to.slice(0, 4) + "-01-01", to);
         const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], per = days.map((k, i) => {
           const d = addDays(from, i), x = W.bs.filter((b) => String(b.createdAt).slice(0, 10) === d);
           return [x.filter((b) => b.channel === "direct").length, x.filter((b) => b.channel !== "direct").length];
@@ -23425,7 +23428,6 @@ var require_channels = __commonJS({
             const l = i.listings.find((x) => norm(x.name) && (norm(x.name) === norm(p.name) || norm(x.name) === norm(p.short))) || (s.properties.length === 1 && i.listings.length === 1 ? i.listings[0] : null);
             if (l) i.map[p.id] = l.id;
           }
-          s.account.addon = true;
           BB.log("sync", i.name, "Connected your " + i.name + " account. Found " + i.listings.length + (i.listings.length === 1 ? " listing" : " listings") + ".", id);
           BB.store.commit({ type: "integration", id });
         });
@@ -29467,10 +29469,10 @@ var require_legal = __commonJS({
       const terms = "<h1>Terms of service</h1><p>These terms are between you, the host, and " + co + " (\u201Cwe\u201D). " + reg + "</p>" + sec(
         "The service",
         "Bookingbooster gives you booking websites for your holiday lets, a host console and phone app, a guest app for check-in, payments through your own Stripe account, guest emails and campaigns, and AI visibility checks.",
-        "Bookingbooster is not a channel manager. The only sync is the optional calendar sync add-on, which reads calendar links (iCal) from your channel manager, Airbnb, Vrbo or Booking.com to block dates. It moves dates only. Those sites can be slow to update their own calendar links, so you remain responsible for avoiding double bookings."
+        "Bookingbooster is not a channel manager. The only sync is optional calendar sync, included in the plan, which reads calendar links (iCal) from your channel manager, Airbnb, Vrbo or Booking.com to block dates. It moves dates only. Those sites can be slow to update their own calendar links, so you remain responsible for avoiding double bookings."
       ) + sec(
         "Plans and payment",
-        "Bookingbooster costs \xA3197 a month, or \xA31,970 a year. There is no setup fee. The calendar sync add-on is \xA315 a month (\xA3180 a year). All prices include VAT. There is no minimum term.",
+        "Bookingbooster costs \xA3197 a month, or \xA31,970 a year. There is no setup fee. Calendar sync is included. All prices include VAT. There is no minimum term.",
         "Your first month (or year) is paid when you sign up, before you start setting up your account.",
         "We take payment monthly in advance through Stripe. If a payment fails, we will email you and may pause your account until it is paid. We will give you at least 30 days' notice of any price change.",
         "You can cancel at any time from your console. Your plan runs to the end of the month you have paid for. We do not refund part periods, except where the law says we must."
@@ -30180,9 +30182,8 @@ var require_server = __commonJS({
       }
       if (b.addon || b.annual || b.allChannels) await ws.withWs(wid, (BB) => {
         const a2 = BB.store.get().account;
-        if (b.addon) a2.addon = true;
         if (b.annual) a2.annual = true;
-        if (b.allChannels) BB.act.joinAllChannels(b.allChannels === "prices");
+        if (b.addon || b.allChannels) BB.act.joinAllChannels(b.allChannels === "prices");
         BB.store.commit({});
       });
       await ws.setMeta(wid, { plan, billing_status: "trial" });
@@ -30387,7 +30388,7 @@ var require_server = __commonJS({
     function addonLine(s) {
       if (!s.account.addon) return "";
       const all = s.account.tier === "all", m = all ? 29 : 15;
-      return '<p style="margin:6px 0 0">Plus ' + (all ? "All channels, with dates and prices kept in step on every booking site" : "the calendar sync add-on") + ", " + (s.account.annual ? "\xA3" + m * 12 + " a year" : "\xA3" + m + " a month") + ".</p>";
+      return '<p style="margin:6px 0 0">Plus ' + (all ? "All channels, with dates and prices kept in step on every booking site" : "All channels, with your open dates kept in step on every booking site") + ", " + (s.account.annual ? "\xA3" + m * 12 + " a year" : "\xA3" + m + " a month") + ".</p>";
     }
     async function planPaidTags(w, u) {
       if (u.searchParams.get("paid") !== "1" || (w.row || {}).billing_status !== "active") return "";
