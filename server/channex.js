@@ -26,13 +26,30 @@ module.exports = function ({ cfg, ws, db, log }) {
   const payingRows = db.prepare("SELECT state FROM workspaces WHERE kind = 'live' AND billing_status = 'active'");
   const hookSecret = () => C.hookSecret || crypto.createHmac('sha256', String(cfg.secret || 'bb')).update('channex-hook').digest('hex').slice(0, 40);
 
+  // Every call goes through here. Channex allows 20 price and availability updates a minute per property: ariSlot()
+  // spaces them out, and a 429 or 5xx answer is retried with a growing wait (Retry-After when Channex gives one).
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const WAITS = C.retryWaits || [2000, 5000, 15000];
   async function api(method, path, { body, query } = {}) {
     if (!ready()) throw new ApiError('is not set up on this server yet.');
     const qs = query ? '?' + new URLSearchParams(query).toString() : '';
-    let r;
-    try {
-      r = await fetch(base() + '/api/v1' + path + qs, { method, headers: { 'user-api-key': C.key, accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'Bookingbooster (+https://booking-booster.co.uk)' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) });
-    } catch (e) { throw new ApiError(e.name === 'TimeoutError' ? 'took too long to answer.' : 'could not be reached.'); }
+    for (let attempt = 0; ; attempt++) {
+      let r;
+      try {
+        r = await fetch(base() + '/api/v1' + path + qs, { method, headers: { 'user-api-key': C.key, accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'Bookingbooster (+https://booking-booster.co.uk)' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+      } catch (e) {
+        if (attempt < WAITS.length) { await sleep(WAITS[attempt]); continue; }
+        throw new ApiError(e.name === 'TimeoutError' ? 'took too long to answer.' : 'could not be reached.');
+      }
+      if ((r.status === 429 || r.status >= 500) && attempt < WAITS.length) {
+        const ra = +r.headers.get('retry-after'); await r.text().catch(() => {});
+        log('channex retry', method, path, r.status, 'attempt', attempt + 1);
+        await sleep(ra > 0 ? Math.min(ra * 1000, 60000) : WAITS[attempt]); continue;
+      }
+      return await answer(r);
+    }
+  }
+  async function answer(r) {
     const text = await r.text(); let j = null; try { j = text ? JSON.parse(text) : null; } catch (_) {}
     if (r.status === 429) throw new ApiError('asked us to slow down. We will send it again shortly.', 429);
     if (!r.ok) {
@@ -42,6 +59,16 @@ module.exports = function ({ cfg, ws, db, log }) {
     return j;
   }
   const idOf = j => j && j.data && (j.data.id || (j.data.attributes && j.data.attributes.id));
+  const taskOf = j => [].concat((j && j.data) || []).map(x => x && x.type === 'task' ? x.id : null).filter(Boolean);
+  // At most 18 price and availability calls a minute for one property (Channex's limit is 20), waiting for a free slot.
+  const ari = new Map();
+  async function ariSlot(prop) {
+    for (;;) {
+      const now = Date.now(); const list = (ari.get(prop) || []).filter(t => now - t < 60000);
+      if (list.length < (C.ariPerMinute || 18)) { list.push(now); ari.set(prop, list); return; }
+      await sleep(60000 - (now - list[0]) + 50);
+    }
+  }
 
   /* ---------- the gate: on only once it pays for itself ---------- */
   let gateCache = null;
@@ -103,26 +130,39 @@ module.exports = function ({ cfg, ws, db, log }) {
     }
     return out;
   }
-  const hash = x => crypto.createHash('sha1').update(JSON.stringify(x)).digest('hex').slice(0, 16);
+  // Only what changed goes to Channex. The last values sent are kept per home as date ranges; a change is compared night
+  // by night and only the nights that differ are sent, grouped into ranges, in one call for open nights and one for
+  // prices. A new day entering the 500 day window is just one more changed night. A full send happens when a home is
+  // first set up, or when asked for (force), never on a timer.
+  const expand = runs => { const m = new Map(); for (const r of runs || []) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) m.set(d, r.v); return m; };
+  const changed = (prev, next) => { if (!prev) return next; const old = expand(prev); const out = []; for (const r of next) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) if (old.get(d) !== r.v) { const last = out[out.length - 1]; if (last && last.v === r.v && ical.addDay(last.to, 1) === d) last.to = d; else out.push({ from: d, to: d, v: r.v }); } return out; };
   async function push(w, { force } = {}) {
-    const i = w.state.integrations.find(x => x.id === 'hub'); const sent = Object.assign({}, i.sent || {}); const status = {};
+    const i = w.state.integrations.find(x => x.id === 'hub'); const last = Object.assign({}, i.last || {}); const status = {}; const tasks = [];
     for (const [pid, P] of Object.entries(plan(w))) {
-      const st = { checked: new Date().toISOString() };
+      const st = { checked: new Date().toISOString() }; const was = force ? {} : (last[pid] || {});
       try {
-        const ha = hash(P.avail), hr = P.rates ? hash(P.rates) : null; const was = sent[pid] || {};
-        const stale = !was.at || Date.now() - was.at > 20 * 3600e3; // a fresh full send once a day keeps the 500 day window rolling
-        if (force || stale || was.a !== ha) await api('POST', '/availability', { body: { values: P.avail.map(r => ({ property_id: P.m.property, room_type_id: P.m.room, date_from: r.from, date_to: r.to, availability: r.v })) } });
-        if (hr && (force || stale || was.r !== hr)) await api('POST', '/restrictions', { body: { values: P.rates.filter(r => +r.v.split('/')[0] > 0).map(r => { const [rate, min] = r.v.split('/'); return { property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to, rate, min_stay_arrival: +min }; }) } });
-        sent[pid] = { a: ha, r: hr, at: (force || stale || was.a !== ha || (hr && was.r !== hr)) ? Date.now() : was.at };
-        st.ok = st.checked;
+        const da = changed(was.avail, P.avail);
+        if (da.length) {
+          await ariSlot(P.m.property);
+          tasks.push(...taskOf(await api('POST', '/availability', { body: { values: da.map(r => ({ property_id: P.m.property, room_type_id: P.m.room, date_from: r.from, date_to: r.to, availability: r.v })) } })));
+        }
+        const dr = P.rates ? changed(was.rates, P.rates).filter(r => +r.v.split('/')[0] > 0) : [];
+        if (dr.length) {
+          await ariSlot(P.m.property);
+          tasks.push(...taskOf(await api('POST', '/restrictions', { body: { values: dr.map(r => { const [rate, min] = r.v.split('/'); return { property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to, rate, min_stay_arrival: +min }; }) } })));
+        }
+        last[pid] = { avail: P.avail, rates: P.rates || null, at: (da.length || dr.length) ? Date.now() : (was.at || Date.now()) };
+        st.ok = st.checked; if (da.length || dr.length) st.sent = { nights: da.length, prices: dr.length };
       } catch (e) { st.error = 'The channel connection ' + e.message; log('channex push', w.id, pid, e.message); }
       status[pid] = st;
     }
+    if (tasks.length) log('channex tasks', w.id, tasks.join(','));
     await save(w.id, x => {
-      x.sent = sent; x.status = Object.assign({}, x.status || {}, status);
+      x.last = last; delete x.sent; x.status = Object.assign({}, x.status || {}, status);
       const err = Object.values(x.status).map(v => v.error).find(Boolean) || null;
       x.error = err; const s = w.state; if (!err) x.lastSync = s.today + 'T' + s.clock;
     });
+    return { tasks };
   }
 
   /* ---------- pull: bookings from every site ---------- */
