@@ -40,7 +40,7 @@ test.before(async () => {
   mock = http.createServer((q, s) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => { try { mails.push(JSON.parse(raw)); } catch (_) {} s.writeHead(200, { 'content-type': 'application/json' }); s.end('{"id":"m_' + mails.length + '"}'); }); }).listen(0);
   const env = { RESEND_API_KEY: 're_test_fake', EMAIL_API_BASE: 'http://localhost:' + mock.address().port, ADMIN_EMAILS: 'host@example.co.uk', ALLOW_TEST_CLOCK: '1' };
   off = await start(env); await off.signup();
-  on = await start(Object.assign({ OUTREACH_TEST_ON: 'outreach-a,outreach-b', COMPANY_NUMBER: '12345678', COMPANY_ADDRESS: '1 Test Street, Bude EX23 8AA' }, env)); await on.signup();
+  on = await start(Object.assign({ OUTREACH_TEST_ON: 'outreach-a,outreach-b,company-test-a,company-test-b', COMPANY_NUMBER: '12345678', COMPANY_ADDRESS: '1 Test Street, Bude EX23 8AA' }, env)); await on.signup();
 });
 test.after(() => { off.stop(); on.stop(); mock.close(); });
 
@@ -61,7 +61,7 @@ test('while inactive nobody can be enrolled, and a row put there by hand still s
 test('the template gallery shows every draft as inactive, merge fields in curly brackets, footer and unsubscribe link', async () => {
   const page = await off.call('/admin/emails');
   assert.match(page.body, /To imported leads: outreach sequences \(inactive drafts\)/);
-  assert.equal((page.body.match(/Inactive draft, cannot send/g) || []).length, 7);
+  assert.equal((page.body.match(/Inactive draft, cannot send/g) || []).length, 9);
   for (const k of ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3']) {
     const seq = k[0] === 'A' ? 'outreach-a' : 'outreach-b';
     const r = await off.call('/admin/emails/out.' + seq + '.' + k + '/preview');
@@ -141,13 +141,12 @@ test('the approved company test: only the listed hosts, not before Monday 8am, w
   assert.match(m.text, /How we use your details: \S+\/privacy/);
 });
 
-test('the company test waits for the company details and skips bank holidays', async () => {
+test('the company test is paused, and when switched on skips bank holidays', async () => {
   const B = OUT.series['company-test-b'], c = B.leads[1];
   await off.sql("INSERT INTO leads (id, kind, email, name, source, data, created_at) VALUES (?, 'import', ?, ?, 'scraped', ?, 1)", c, 'info@nodetails.example.co.uk', 'No Details', JSON.stringify({ 'Business / property name': 'No Details', Town: 'Bude' }));
   await runAt(off, Date.UTC(2026, 11, 29, 10, 0)); await new Promise(r => setTimeout(r, 300));
-  assert.equal(to('info@nodetails.example.co.uk').length, 0, 'no company number or registered office: nothing sends');
-  const row = (await off.sql('SELECT status, vars FROM lead_seq WHERE lead_id = ?', c))[0];
-  assert.equal(row.status, 'waiting'); assert.deepEqual(JSON.parse(row.vars).missing, ['company details']);
+  assert.equal(to('info@nodetails.example.co.uk').length, 0, 'paused in the code (Resend bans cold email): nothing sends');
+  assert.equal((await off.sql('SELECT count(*)::int AS n FROM lead_seq WHERE lead_id = ?', c))[0].n, 0, 'and nobody is enrolled');
   await on.sql("INSERT INTO leads (id, kind, email, name, source, data, created_at) VALUES (?, 'import', ?, ?, 'scraped', ?, 1)", c, 'info@holiday.example.co.uk', 'Holiday Test', JSON.stringify({ 'Business / property name': 'Holiday Test', Town: 'Bude' }));
   await runAt(on, Date.UTC(2026, 11, 28, 10, 0)); await new Promise(r => setTimeout(r, 300));
   assert.equal(to('info@holiday.example.co.uk').length, 0, 'nothing on the Monday 28 December bank holiday');
