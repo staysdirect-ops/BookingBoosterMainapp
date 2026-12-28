@@ -5,6 +5,7 @@
 'use strict';
 const { esc } = require('./pages');
 const mkt = require('./marketing');
+const sites = require('./booking-sites');
 
 const P = mkt.PRICE;
 const AIRBNB_FEE = 0.155; // Airbnb's host-only fee, the same figure the savings calculator on the home page uses
@@ -128,6 +129,31 @@ const PAGES = {
       ['Should my holiday let have its own website if it is on Airbnb?', 'Yes, if you want to be found directly. AI assistants and Google can cite and link your own site, and a guest who books there pays no platform fee. Keep your listings and link them to your site so search engines know they are the same home.'],
     ],
   },
+  '/booking-sites': {
+    title: 'Booking sites that work with Bookingbooster: Airbnb, Booking.com, Vrbo and more · Bookingbooster',
+    h1: 'Works with the booking sites you already use',
+    description: 'Keep Airbnb, Booking.com, Vrbo and ' + (sites.calendarCount() - 3) + ' more booking sites in step with your own booking website by calendar link, included in the plan. Two-way connections to about ' + sites.TWO_WAY.length + ' booking sites are coming soon.',
+    lead: 'Most hosts keep some platform listings while their direct bookings grow. Bookingbooster keeps your own booking website in step with them, so a night booked anywhere is closed everywhere else. Calendar links to ' + sites.calendarCount() + ' booking sites and calendars work today and are included in your plan. Two-way connections to about ' + sites.TWO_WAY.length + ' booking sites, which will also carry prices and bookings, are coming soon.',
+    sections: [
+      ['Available now: calendar links, included in your plan', '<p>Paste each site’s calendar link (iCal) into Connections in your console, then paste your home’s Bookingbooster calendar link back into that site. Dates booked on the site close on your own website, and dates booked direct close on the site. Calendar links carry booked dates only: no prices, guest details or messages. Each booking site reads your link on its own schedule, often every few hours, so keep a little time between a direct booking and the next platform booking for the same night.</p>' +
+        '<p><strong>The big three:</strong> ' + sites.CALENDAR_MAIN.map(esc).join(', ') + '.</p>' +
+        sites.CALENDAR.map(([g, a]) => '<h3>' + esc(g) + '</h3><p>' + a.map(esc).join(', ') + '.</p>').join('') +
+        '<p>Not listed? Any site or channel manager that gives you a calendar link works with <em>Other calendar</em>.</p>'],
+      ['Coming soon: two-way connections to about ' + sites.TWO_WAY.length + ' booking sites', '<p>We are building two-way connections on Channex, a channel manager. Once they are live, your open dates, nightly prices and minimum stays go out to each site you link, and bookings made there come straight into your Bookingbooster calendar. <strong>This is not available yet.</strong> It switches on once Channex has approved our connection and our live account is open. Until then, calendar links keep your dates in step.</p>' +
+        '<p>We plan to start with ' + sites.LAUNCH_FIRST.map(esc).join(', ').replace(/, ([^,]*)$/, ' and $1') + ', then add ' + sites.LAUNCH_NEXT.map(esc).join(', ').replace(/, ([^,]*)$/, ' and $1') + '.</p>' +
+        '<h3>The ones most useful for UK holiday lets</h3><ul>' + sites.TWO_WAY_PICKS.map(([g, a]) => '<li><strong>' + esc(g) + ':</strong> ' + a.map(esc).join(', ') + '</li>').join('') + '</ul>' +
+        '<h3>All ' + sites.TWO_WAY.length + ' booking sites, A to Z</h3><p>' + sites.TWO_WAY.map(esc).join(', ') + '.</p>' +
+        '<p>Most of the rest are hotel wholesalers or regional sites, such as Hotelbeds, MakeMyTrip and Traveloka, which matter less for holiday lets.</p>'],
+      ['Good to know', '<ul><li>You need your own account and listing on each booking site. We keep your calendar in step with it; we cannot create the listing for you.</li><li>Not every site supports every feature. Some take dates but not prices, and some do not pass guest messages through.</li><li>Airbnb, Booking.com, Vrbo, Expedia and other names are trademarks of their owners. Bookingbooster is not affiliated with or endorsed by them.</li></ul>'],
+    ],
+    faq: [
+      ['Does Bookingbooster work with Airbnb, Booking.com and Vrbo?', 'Yes. Calendar links, included in the plan, keep your dates in step with Airbnb, Booking.com, Vrbo and ' + (sites.calendarCount() - 3) + ' more sites today, so you never double book. Two-way connections that also send prices and bring bookings in are coming soon.'],
+      ['Is Bookingbooster a channel manager?', 'Not yet. Today it is a direct booking website with marketing built in, and it keeps your other listings in step by calendar link. Two-way connections to about ' + sites.TWO_WAY.length + ' booking sites, built on Channex, are coming soon.'],
+      ['Do calendar links cost extra?', 'No. Calendar links are included in the £' + P.month + ' a month plan.'],
+      ['When will two-way connections be ready?', 'They switch on once Channex has approved our connection and our live account is open. We do not have a date yet, and we will not charge for them before they work.'],
+      ['Can Bookingbooster create my listing on Booking.com or Vrbo?', 'No. You need your own account and listing on each booking site. Once it exists, we keep it in step with your own booking website.'],
+    ],
+  },
   '/guides': {
     title: 'Free guides for UK holiday let hosts · Bookingbooster',
     h1: 'Free guides for UK holiday let hosts',
@@ -149,11 +175,12 @@ function jsonLd(base, path, pg) {
   if (path === '/seo-for-holiday-lets') graph.push({ '@type': 'DefinedTermSet', '@id': url + '#terms', name: 'Search optimisation for holiday lets', hasDefinedTerm: TERMS.map(([n, d]) => ({ '@type': 'DefinedTerm', name: n, description: d, url: url + '#' + n.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') })) });
   if (path === '/holiday-let-seo-checklist') graph.push({ '@type': 'ItemList', '@id': url + '#steps', name: pg.h1, itemListOrder: 'https://schema.org/ItemListOrderAscending', itemListElement: CHECKLIST.map(([h, why], i) => ({ '@type': 'ListItem', position: i + 1, name: h, description: why })) });
   graph[0].speakable = { '@type': 'SpeakableSpecification', cssSelector: ['article > p:first-of-type'] };
+  if (path === '/booking-sites') graph.push({ '@type': 'ItemList', '@id': url + '#calendar-links', name: 'Booking sites kept in step by calendar link (available now)', itemListElement: sites.CALENDAR_MAIN.concat(...sites.CALENDAR.map(x => x[1])).map((n, i) => ({ '@type': 'ListItem', position: i + 1, name: n })) });
   if (path === '/guides') graph.push({ '@type': 'ItemList', name: pg.h1, itemListElement: GUIDES.map(([f, t], i) => ({ '@type': 'ListItem', position: i + 1, name: t, url: base + '/guides/' + f })) });
   return { '@context': 'https://schema.org', '@graph': graph };
 }
 
-const NAV = [['/', 'Home and pricing'], ['/direct-booking-website', 'Direct booking websites'], ['/ai-search-for-holiday-lets', 'Getting found in AI search'], ['/seo-for-holiday-lets', 'SEO, AEO and GEO explained'], ['/holiday-let-seo-checklist', 'SEO checklist'], ['/guides', 'Free guides']];
+const NAV = [['/', 'Home and pricing'], ['/direct-booking-website', 'Direct booking websites'], ['/ai-search-for-holiday-lets', 'Getting found in AI search'], ['/seo-for-holiday-lets', 'SEO, AEO and GEO explained'], ['/holiday-let-seo-checklist', 'SEO checklist'], ['/booking-sites', 'Booking sites we work with'], ['/guides', 'Free guides']];
 
 function render(base, path) {
   const pg = PAGES[path]; if (!pg) return null;

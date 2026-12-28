@@ -292,3 +292,20 @@
 .x-site .s-hero3-in { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); }
 .x-site .s-proof3 b { font-size: clamp(36px, 4vw, 56px); }
 @media (max-width: 640px) { .x-site .s-pill { font-size: 11px; letter-spacing: .1em; padding: 8px 12px 7px; } }
+
+/* Booking sites: calendar links today, two-way connections coming soon */
+.x-site .s-chan .s-head .s-h2 { margin-top: 20px; max-width: 20ch; }
+.x-site .s-chan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 40px; }
+.x-site .s-chan-card { background: #fff; border-radius: 22px; padding: 26px 24px; display: grid; gap: 12px; align-content: start; }
+.x-site .s-chan-card h3 { margin: 0; font: 800 22px/1.15 var(--disp); letter-spacing: -.03em; color: var(--ink); }
+.x-site .s-chan-card p { margin: 0; color: var(--soft); }
+.x-site .s-chan-tag { display: inline-flex; align-items: center; gap: 6px; width: fit-content; font: 700 11.5px var(--font-mono); letter-spacing: .14em; text-transform: uppercase; padding: 6px 10px; border-radius: 8px; }
+.x-site .s-chan-tag svg { width: 14px; height: 14px; }
+.x-site .s-chan-tag.now { background: #DDF5EA; color: #0B7A50; }
+.x-site .s-chan-tag.soon { background: #FFF1CC; color: #7A5600; }
+.x-site .s-chan-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.x-site .s-chan-list li { background: var(--skybg); border: 1px solid var(--hair); border-radius: 999px; padding: 6px 12px; font-size: 14px; color: var(--ink); }
+.x-site .s-chan-card p.s-chan-more { font-size: 14px; }
+.x-site .s-chan-fine { margin: 20px 0 0; font-size: 14px; color: var(--soft); max-width: 70ch; }
+.x-site .s-chan-fine a { color: var(--cobalt); font-weight: 600; }
+@media (max-width: 760px) { .x-site .s-chan-grid { grid-template-columns: 1fr; } }
