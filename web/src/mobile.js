@@ -463,7 +463,7 @@
   function syncAll(inst, only) {
     if (inst.st.syncing) return;
     const ids = (only ? [only] : CHANNELS).filter(id => BB.q.connected(id));
-    if (!ids.length) { BB.toast('Calendar sync is an optional add-on. Switch it on in the console.'); return; }
+    if (!ids.length) { BB.toast('Calendar sync is optional and included in your plan. Add your calendar links in the console.'); return; }
     inst.set({ syncing: true });
     setTimeout(() => {
       if (!inst.alive) return;

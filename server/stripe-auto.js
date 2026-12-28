@@ -6,7 +6,7 @@
 'use strict';
 const crypto = require('crypto');
 
-// One plan: £197 a month, paid from the first month (no setup fee). The calendar sync add-on is £15 a month on top.
+// One plan: £197 a month, paid from the first month (no setup fee). Calendar links are included; only All channels (when on sale) adds a charge.
 const PLANS = [
   ['GROWTH', 'Bookingbooster Growth', 197],
   ['CALENDAR_SYNC', 'Bookingbooster calendar sync add-on', 15],

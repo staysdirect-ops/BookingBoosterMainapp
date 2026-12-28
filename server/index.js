@@ -431,7 +431,7 @@ async function signup(req, res) {
   if (b.property && b.property.name) await addFirstHome(wid, b, { name, email, business: a.business }, wantsBuy);
   // Pay first sends only the account: the plan choices still go to checkout.
   if (!effects.channex.pub().sale) { b.addon = false; b.allChannels = ''; } // All channels is off sale: never bill for it
-  if (b.addon || b.annual || b.allChannels) await ws.withWs(wid, BB => { const a = BB.store.get().account; if (b.addon) a.addon = true; if (b.annual) a.annual = true; if (b.allChannels) BB.act.joinAllChannels(b.allChannels === 'prices'); BB.store.commit({}); });
+  if (b.addon || b.annual || b.allChannels) await ws.withWs(wid, BB => { const a = BB.store.get().account; if (b.annual) a.annual = true; if (b.addon || b.allChannels) BB.act.joinAllChannels(b.allChannels === 'prices'); BB.store.commit({}); });
   await ws.setMeta(wid, { plan, billing_status: 'trial' });
   if (wantsFounding(req, b)) await kvSetQ.run('founding:' + wid, JSON.stringify({ at: Date.now() }));
   await aff.attach(wid, ref);
@@ -594,7 +594,7 @@ async function mustPay(req, w) {
 function addonLine(s) {
   if (!s.account.addon) return '';
   const all = s.account.tier === 'all', m = all ? 29 : 15;
-  return '<p style="margin:6px 0 0">Plus ' + (all ? 'All channels, with dates and prices kept in step on every booking site' : 'the calendar sync add-on') + ', ' + (s.account.annual ? '£' + m * 12 + ' a year' : '£' + m + ' a month') + '.</p>';
+  return '<p style="margin:6px 0 0">Plus ' + (all ? 'All channels, with dates and prices kept in step on every booking site' : 'All channels, with your open dates kept in step on every booking site') + ', ' + (s.account.annual ? '£' + m * 12 + ' a year' : '£' + m + ' a month') + '.</p>';
 }
 // Back from paying for the plan (/app/pay/done adds paid=1): our Meta Pixel and GA4 count the sale, on that one view only.
 async function planPaidTags(w, u) {
