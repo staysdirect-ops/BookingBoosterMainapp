@@ -568,7 +568,7 @@
         const cells = days.map(d => {
           const w = D.dow(d), taken = bl.has(d), past = d < t, on = sel && sel.pid === p.id && d >= sel.a && d < sel.b;
           const price = BB.nightPrice(p, d);
-          return '<button type="button" class="a-cal-c' + (w === 0 || w === 6 ? ' wk' : '') + (past ? ' past' : '') + (taken ? ' taken' : '') + (on ? ' sel' : '') + (d === t ? ' tod' : '') + '" data-cell="' + p.id + '|' + d + '"' + (past || taken ? ' tabindex="-1"' : '') + ' aria-label="' + esc(p.short + ', night of ' + D.fmt(d, { weekday: 'long', month: 'long' }) + (taken ? ', booked' : past ? '' : ', open at ' + BB.money(price))) + '">' + (!taken && !past && span <= 14 ? '<small class="num">' + BB.money(price) + '</small>' : '') + '</button>';
+          return '<button type="button" class="a-cal-c' + (w === 0 || w === 6 ? ' wk' : '') + (past ? ' past' : '') + (taken ? ' taken' : '') + (on ? ' sel' : '') + (d === t ? ' tod' : '') + '" data-cell="' + p.id + '|' + d + '"' + (past || taken ? ' tabindex="-1"' : '') + ' aria-label="' + esc(p.short + ', night of ' + D.fmt(d, { weekday: 'long', month: 'long' }) + (taken ? ', booked' : past ? '' : ', open at ' + BB.money(price))) + '">' + (!taken && !past && span <= 14 ? '<small class="num">' + BB.money(price, price % 1 !== 0) + '</small>' : '') + '</button>';
         }).join('');
         const bars = [];
         s.bookings.filter(b => b.propertyId === p.id && b.status !== 'cancelled' && b.checkOut > start && b.checkIn < end).forEach(b => {

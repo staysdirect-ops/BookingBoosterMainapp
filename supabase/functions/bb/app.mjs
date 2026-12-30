@@ -4151,7 +4151,7 @@ var require_bb_embedded_files = __commonJS({
         const cells = days.map(d => {
           const w = D.dow(d), taken = bl.has(d), past = d < t, on = sel && sel.pid === p.id && d >= sel.a && d < sel.b;
           const price = BB.nightPrice(p, d);
-          return '<button type="button" class="a-cal-c' + (w === 0 || w === 6 ? ' wk' : '') + (past ? ' past' : '') + (taken ? ' taken' : '') + (on ? ' sel' : '') + (d === t ? ' tod' : '') + '" data-cell="' + p.id + '|' + d + '"' + (past || taken ? ' tabindex="-1"' : '') + ' aria-label="' + esc(p.short + ', night of ' + D.fmt(d, { weekday: 'long', month: 'long' }) + (taken ? ', booked' : past ? '' : ', open at ' + BB.money(price))) + '">' + (!taken && !past && span <= 14 ? '<small class="num">' + BB.money(price) + '</small>' : '') + '</button>';
+          return '<button type="button" class="a-cal-c' + (w === 0 || w === 6 ? ' wk' : '') + (past ? ' past' : '') + (taken ? ' taken' : '') + (on ? ' sel' : '') + (d === t ? ' tod' : '') + '" data-cell="' + p.id + '|' + d + '"' + (past || taken ? ' tabindex="-1"' : '') + ' aria-label="' + esc(p.short + ', night of ' + D.fmt(d, { weekday: 'long', month: 'long' }) + (taken ? ', booked' : past ? '' : ', open at ' + BB.money(price))) + '">' + (!taken && !past && span <= 14 ? '<small class="num">' + BB.money(price, price % 1 !== 0) + '</small>' : '') + '</button>';
         }).join('');
         const bars = [];
         s.bookings.filter(b => b.propertyId === p.id && b.status !== 'cancelled' && b.checkOut > start && b.checkIn < end).forEach(b => {
@@ -23965,12 +23965,25 @@ var require_channex = __commonJS({
         if (i.cxGroup) q.set("group_id", i.cxGroup);
         return String(C.frameBase || base()).replace(/\/+$/, "") + "/auth/exchange?" + q.toString();
       }
-      const running = /* @__PURE__ */ new Map(), waiting = /* @__PURE__ */ new Map();
+      const running = /* @__PURE__ */ new Map(), waiting = /* @__PURE__ */ new Map(), due = /* @__PURE__ */ new Map();
       function run(w, opts = {}) {
-        if (!opts.force && waiting.has(w.id)) return waiting.get(w.id);
+        const ms = +C.batchMs > 0 ? +C.batchMs : 0;
+        if (!opts.force && waiting.has(w.id)) {
+          const d2 = due.get(w.id);
+          if (d2) d2.at = Math.min(d2.first + 6e4, Date.now() + ms);
+          return waiting.get(w.id);
+        }
         const prev = running.get(w.id) || Promise.resolve();
-        const next = prev.then(() => +C.batchMs > 0 ? sleep(+C.batchMs) : null).then(() => {
-          if (waiting.get(w.id) === next) waiting.delete(w.id);
+        const d = { first: Date.now(), at: Date.now() + ms };
+        if (!opts.force) due.set(w.id, d);
+        const settle = async () => {
+          while (ms && Date.now() < d.at) await sleep(Math.max(50, d.at - Date.now()));
+        };
+        const next = prev.then(settle).then(() => {
+          if (waiting.get(w.id) === next) {
+            waiting.delete(w.id);
+            due.delete(w.id);
+          }
           return runNow(w.id, opts);
         }).catch((e) => log("hub", w.id, e.message));
         if (!opts.force) waiting.set(w.id, next);
