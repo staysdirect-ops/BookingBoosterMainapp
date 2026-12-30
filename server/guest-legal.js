@@ -29,6 +29,14 @@ function page(title, body, s, p, base) {
     '<div class="who"><p style="margin:0"><b>' + esc(t.business || t.owner) + '</b>' + (t.owner && t.business ? ', run by ' + esc(t.owner) : '') + '<br>' + (t.address ? esc(t.address) + '<br>' : '') +
     (t.email ? 'Email: <a href="mailto:' + esc(t.email) + '">' + esc(t.email) + '</a>' : '') + (t.phone ? '<br>Phone: <a href="tel:' + esc(tel(t.phone)) + '">' + esc(t.phone) + '</a>' : '') + '</p></div>' + body + '</main></body></html>';
 }
+// The host's cancellation policy in words (set in Payments; the same rule as BB.cancelTerms in web/src/store-ext.js).
+function cancelPolicy(s) {
+  const c = ((s && s.account) || {}).cancel || {}, ok = [1, 3, 7, 14, 30, 60, 0];
+  const d = c.days !== null && c.days !== '' && ok.includes(+c.days) ? +c.days : 7, note = String(c.note || '').trim();
+  const t = d === 0 ? 'Bookings are non-refundable: once booked, a stay cannot be cancelled for a refund.'
+    : 'You can cancel for a full refund up to ' + d + ' day' + (d === 1 ? '' : 's') + ' before arrival. After that, no refund. If you book with less notice than that, you can cancel within 24 hours of booking for a full refund.';
+  return note ? t + ' ' + note.replace(/\.?$/, '.') : t;
+}
 const sec = (h, ...ps) => '<h2>' + h + '</h2>' + ps.map(x => Array.isArray(x) ? '<ul>' + x.map(i => '<li>' + i + '</li>').join('') + '</ul>' : '<p>' + x + '</p>').join('');
 
 function terms(s, p, base) {
@@ -45,7 +53,7 @@ function terms(s, p, base) {
       ['Check-in is from ' + esc(p.checkinTime || '4pm') + ' and checkout is by ' + esc(p.checkoutTime || '10am') + '.', 'The home sleeps up to ' + (+p.maxGuests || 2) + ' guests. The minimum stay is ' + (+p.minNights || 1) + ' night' + (+p.minNights === 1 ? '' : 's') + ', and can be longer on some dates.',
         p.petsAllowed ? 'Dogs are welcome' + (+p.petFee ? ' for ' + money(p.petFee) + ' a stay' : '') + '.' : 'Pets are not allowed.'].concat(rules)) +
     sec('Changes and cancelling',
-      (p.cancellation ? esc(p.cancellation) : 'Ask ' + who + ' about cancelling before you book. Your booking confirmation email sets out the cancellation terms for your stay.'),
+      esc(cancelPolicy(s)) + ' Your booking confirmation email repeats the terms for your stay.',
       'Because this is accommodation for fixed dates, the 14-day cancellation right in the Consumer Contracts Regulations does not apply. Your other legal rights are not affected.') +
     sec('Questions and complaints', 'Contact ' + who + ' using the details at the top of this page. If something is wrong during your stay, tell the host as soon as you can so they can put it right.') +
     sec('The law', 'These terms are governed by the law of the part of the United Kingdom where the home is, and its courts can hear any dispute.'), s, p, base);

@@ -36,7 +36,7 @@ Booking Booster` },
 A fair question about any monthly fee is what you get for it. For Booking Booster it is this:
 
 - Your own booking website on your own domain, with live availability and instant booking. Guests pay you directly, by card into your own Stripe account or by bank transfer, so we never hold your money.
-- Local pages published every month so the site can be found on Google.
+- Google and Bing set up, with an area guide and guest FAQs, so the site can be found on Google.
 - A guest check-in app with door codes, plus emails to bring past guests back.
 - One plan covers up to 3 homes.
 
@@ -117,7 +117,7 @@ If you want it, start here: {link}. If you have a question first, just reply to 
 
 I was looking at {property_name} in {town}. You have a lovely site, but a guest who wants to book has to send an enquiry and wait for a reply. Plenty of them move on to a listing site while they wait, and you pay commission when they book there.
 
-Booking Booster adds live availability and instant booking to your own domain. Guests pay you directly by card, and we take no commission. We also publish local pages each month so you show up on Google and in ChatGPT-style searches.
+Booking Booster adds live availability and instant booking to your own domain. Guests pay you directly by card, and we take no commission. We also set your site up for Google, Bing and ChatGPT-style searches.
 
 It is £197 a month including VAT. There's no setup fee and no contract.
 
@@ -135,7 +135,7 @@ You're getting this because {property_name} lists this address publicly for busi
 
 I was looking at {property_name} in {town}. You already take bookings online, which puts you ahead of most. The harder part is getting guests to find you before they find you on a listing site that charges commission.
 
-Booking Booster publishes local pages for your area each month and sets your site up so Google, ChatGPT and other AI search tools can read and recommend it. Guests who find you that way book with you directly. We take no commission.
+Booking Booster sets your site up so Google, ChatGPT and other AI search tools can read and recommend it, with an area guide and answers to the questions guests ask. Guests who find you that way book with you directly. We take no commission.
 
 It is £197 a month including VAT. There's no setup fee and no contract.
 

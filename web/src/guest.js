@@ -182,14 +182,13 @@
   function payView(inst, p) {
     const st = inst.st, k = st.bk, c = st.card, u = inst.uid;
     const q = BB.quote(p.id, k.a, k.b, k); if (!q) return bookView(inst, p);
-    const cancelBy = D.add(k.a, -7);
     const stripeErr = st.err && /Stripe/.test(st.err), bankOnly = payHow() === 'transfer';
     const body = '<p class="g-step">Step 3 of 3 · Review and pay</p><h2 class="g-h">' + esc(D.fmt(k.a)) + ' – ' + esc(D.fmt(k.b)) + ' · ' + nightsWord(q.nights) + '</h2>' +
       '<div class="g-cmp"><div><span>With Airbnb’s guest fee (est.)</span><s>' + money(q.airbnb) + '</s></div><div class="win"><span>Booking direct</span><b>' + money(q.total) + '</b></div><div class="g-cmp-s">' + BB.icon('tag') + 'You saved about ' + money(q.guestSaves) + '</div></div>' +
       '<div class="g-sum"><div><span>' + money(q.avg) + ' × ' + nightsWord(q.nights) + '</span><span>' + money(q.nightly) + '</span></div><div><span>Cleaning</span><span>' + money(q.cleaning) + '</span></div>' +
       (q.pet ? '<div><span>Dog fee</span><span>' + money(q.pet) + '</span></div>' : '') + (q.discount ? '<div class="g-disc"><span>Code ' + esc(q.promo) + ', ' + q.promoPct + '% off</span><span>' + money(-q.discount) + '</span></div>' : '') +
       '<div class="g-tot"><span>' + (bankOnly ? 'Total, by bank transfer' : 'Total, charged today') + '</span><span>' + money(q.total) + '</span></div></div>' +
-      '<p class="g-fine">' + esc(partyText(k)) + ' · ' + (cancelBy > S().today ? 'Free cancellation until ' + esc(D.fmt(cancelBy)) + '.' : 'Cancel within 24 hours for a full refund.') + '</p>' +
+      '<p class="g-fine">' + esc(partyText(k)) + ' · ' + '<b>Cancellation:</b> ' + esc(BB.cancelTerms(k.a, S().today)) + '</p>' +
       (bankOnly ? '<div class="g-alert g-bank"><b>Pay by bank transfer</b><p>' + esc(first(S().account.owner) || 'Your host') + ' takes payment by bank transfer. Book now and you get an invoice with the bank details and your payment reference. Pay within ' + transferDays() + ' day' + (transferDays() === 1 ? '' : 's') + ' to keep the booking.</p></div>' : '<button type="button" class="g-apple" data-g="pay" data-m="Apple Pay"' + (st.paying ? ' disabled' : '') + '>' + BB.icon('lock') + 'Pay with Apple Pay</button>' +
       '<div class="g-or"><span>or pay by card</span></div>' +
       '<div class="g-cardf"><label class="g-fld"><span>Card number</span><span class="g-cardn"><input id="gCn-' + u + '" data-f="cnum" inputmode="numeric" value="' + esc(c.num) + '" autocomplete="cc-number"><i class="g-visa">VISA</i></span></label>' +
@@ -276,22 +275,19 @@
     if (ci === 1) {
       if (!st.names) st.names = [g.name];
       if (REAL()) return realId(inst, p, b, prog, party);
-      const idDone = c.id || !!st.idImg, selfieDone = c.selfie || st.selfie === 'ok', guestsDone = c.guests || (st.names[0] || '').trim();
-      const idBox = c.id && !st.idImg ? '<div class="g-idc done">' + BB.icon('id') + '<span><b>ID verified</b><small>Checked on file. Nothing more to do here.</small></span>' + okDot(true) + '</div>' :
+      const idDone = c.id || !!st.idImg, selfieDone = true, guestsDone = c.guests || (st.names[0] || '').trim();
+      const idBox = c.id && !st.idImg ? '<div class="g-idc done">' + BB.icon('id') + '<span><b>ID received</b><small>Your host has it. Nothing more to do here.</small></span>' + okDot(true) + '</div>' :
         st.idImg ? '<div class="g-idc has">' + (st.idImg === 'sample' ? '<div class="g-idsample" aria-label="Sample UK driving licence"><i class="pic"></i><span><b>' + esc(g.name.toUpperCase()) + '</b><em></em><em></em><em class="s"></em></span></div>' : '<img src="' + st.idImg + '" alt="Your ID photo">') +
-          '<span class="g-idok">' + BB.icon('check') + 'Readable. Name matches the booking.</span><button type="button" class="g-link" data-g="idclear">Retake</button></div>' :
+          '<span class="g-idok">' + BB.icon('check') + 'Photo added.</span><button type="button" class="g-link" data-g="idclear">Retake</button></div>' :
         '<div class="g-idc"><label class="g-up" for="gFile-' + inst.uid + '">' + BB.icon('camera') + '<b>Photo of your ID</b><small>Passport photo page or UK driving licence</small></label><input type="file" accept="image/*" id="gFile-' + inst.uid + '" data-g-file class="g-file">' +
           '<button type="button" class="g-link" data-g="sampleid">Use sample ID</button></div>';
-      const selfie = selfieDone ? row('user', 'Selfie match', 'Matched to your ID', okDot(true)) :
-        st.selfie === 'matching' ? '<div class="g-row g-match"><span class="g-face"><i></i></span><span class="g-rt"><b>Matching your face</b><span>Hold still for a moment</span></span><span class="g-spin d"></span></div>' :
-        row('user', 'Selfie match', idDone ? 'Takes about 2 seconds' : 'Add your ID first', '<span class="g-mini' + (idDone ? '' : ' off') + '">Take selfie</span>', 'data-g="selfie"' + (idDone ? '' : ' disabled'));
       const names = c.guests && !st.editNames ? row('users', 'Guest names', party + ' of ' + party + ' added', okDot(true)) :
         '<div class="g-names"><p class="g-lab">' + BB.icon('users') + 'Guest names <span>' + st.names.filter(x => x.trim()).length + ' of ' + party + '</span></p>' +
         st.names.map((nm, i) => '<label class="g-fld"><span class="sr">Guest ' + (i + 1) + '</span><input id="gNm-' + inst.uid + '-' + i + '" data-f="gname" data-i="' + i + '" value="' + esc(nm) + '" placeholder="' + (i ? 'Guest ' + (i + 1) + ' full name' : 'Lead guest') + '"' + (i === 0 ? ' readonly' : '') + '></label>').join('') +
         (st.names.length < party ? '<button type="button" class="g-link" data-g="addname">' + BB.icon('plus') + 'Add a guest</button>' : '') + '</div>';
       const can = idDone && selfieDone && guestsDone;
-      return { body: prog + '<p class="g-step">Step 1 of 4 · Who is staying</p><h2 class="g-h">Verify your ID</h2><p class="g-sub">Only the lead guest does this. We check your passport or UK driving licence automatically and never share it.</p>' + idBox + '<div class="g-list">' + selfie + '</div>' + names + powered(),
-        cta: '<button class="g-btn" data-g="ci1"' + (can ? '' : ' disabled') + '>' + (can ? 'Continue' : !idDone ? 'Add your ID to continue' : !selfieDone ? 'Take a selfie to continue' : 'Add the lead guest name') + '</button>', back: true };
+      return { body: prog + '<p class="g-step">Step 1 of 4 · Who is staying</p><h2 class="g-h">Add your ID</h2><p class="g-sub">Only the lead guest does this. Only your host can see the photo, and it is deleted 30 days after checkout.</p>' + idBox + names + powered(),
+        cta: '<button class="g-btn" data-g="ci1"' + (can ? '' : ' disabled') + '>' + (can ? 'Continue' : !idDone ? 'Add your ID to continue' : 'Add the lead guest name') + '</button>', back: true };
     }
     if (ci === 2) {
       const rules = p.rules || []; const allOk = c.agreement || rules.every((_, i) => st.rules[i]); const signed = c.agreement || st.strokes.length > 0;
@@ -391,7 +387,7 @@
     const list = s.bookings.filter(b => b.status !== 'cancelled' && b.checkOut >= t).sort((a, b) => a.checkIn.localeCompare(b.checkIn)).slice(0, 10);
     return '<aside class="g-side"><p class="eyebrow">Guest app</p><h1 class="disp">From “book direct” to the door code</h1>' +
       '<p class="muted">A web app guests open from their confirmation email or text. No download. It carries the property’s own brand, and everything a guest does here lands in the host console and activity feed at once.</p>' +
-      '<ul class="g-feat">' + [['cal', 'Books direct with live prices and the saving against Airbnb'], ['id', 'Checks in: ID and selfie, signed agreement, deposit hold'], ['key', 'Gets the smart-lock code the moment check-in is done'], ['sms', 'Messages the host, buys extras, rates the stay']].map(([i, x]) => '<li>' + BB.icon(i) + '<span>' + x + '</span></li>').join('') + '</ul>' +
+      '<ul class="g-feat">' + [['cal', 'Books direct with live prices and the saving against Airbnb'], ['id', 'Checks in: ID photo, signed agreement, damage deposit'], ['key', 'Gets the smart-lock code the moment check-in is done'], ['sms', 'Messages the host, buys extras, rates the stay']].map(([i, x]) => '<li>' + BB.icon(i) + '<span>' + x + '</span></li>').join('') + '</ul>' +
       '<div class="g-demo"><div class="g-demo-h"><b>Demo as</b><span class="muted">Upcoming and current stays</span></div><div class="g-demo-l" id="gDemo-' + inst.uid + '">' +
       list.map(b => { const g = BB.q.guest(b.guestId), p = BB.q.property(b.propertyId); return '<button type="button" data-g="demo" data-id="' + esc(b.id) + '" aria-pressed="' + (inst.st.bid === b.id) + '">' + BB.avatar(g.name, 'sm') + '<span class="g-dt"><b>' + esc(g.name) + '</b><span>' + esc(p.short) + ' · ' + esc(BB.dates(b)) + '</span></span>' + BB.statusPill(b) + '</button>'; }).join('') + '</div>' +
       '<div class="g-demo-h"><b>Book a new stay</b></div><div class="g-demo-p">' + s.properties.map(p => '<button type="button" class="btn sm" data-g="newstay" data-pid="' + esc(p.id) + '" aria-pressed="' + (!inst.st.bid && inst.st.pid === p.id) + '"><i style="background:' + esc(theme(p).acc) + '"></i>' + esc(p.short) + '</button>').join('') + '</div></div>' +

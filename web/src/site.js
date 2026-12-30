@@ -11,7 +11,7 @@
   /* ---------- static content ---------- */
   const PLANS = [
     // One plan: a monthly price including VAT. No setup fee.
-    { id: 'growth', name: 'Growth', price: 197, setup: 0, tag: 'Done for you', hot: true, blurb: 'We set it up and keep growing it.', feats: ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you'], cta: 'Start with Growth' },
+    { id: 'growth', name: 'Growth', price: 197, setup: 0, tag: 'Done for you', hot: true, blurb: 'We set it up and keep growing it.', feats: ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'Google and Bing set up, with search-ready pages', 'AI visibility tracking and fixes', 'Campaigns written and sent for you'], cta: 'Start with Growth' },
   ];
   const ADDON = { name: 'All channels add-on', price: 15, all: 29 };
   // What the add-on adds a month: £15 for dates on every site, £29 with prices and minimum stays too (instead, not on top).
@@ -43,7 +43,7 @@
     ['Do I have to leave Airbnb or Vrbo?', 'No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, calendar links (included in your plan) keep your dates in step with Airbnb, Booking.com and Vrbo, so you never double book. We never change anything on those sites.'],
     ['How do guests pay?', 'By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. Security deposits are card holds that release on their own after checkout.'],
     ['What is AI visibility?', 'How often your holiday let shows up in ChatGPT, Gemini, Perplexity and Google when travellers ask where to stay. We check the questions guests ask about your area every week and fix the gaps.'],
-    ['How long does setup take?', 'Paste your listing link and your site is live the same day on a free address. Connecting your own .co.uk domain, SEO pages and your guest list takes us about a week.'],
+    ['How long does setup take?', 'Add your home’s details and your site can be live the same day on a free address. Connecting your own .co.uk domain, Google and Bing, and your guest list takes us about a week.'],
     ['Who owns the guest list?', 'You do. Every guest who books direct, and every past guest you import, is yours to export at any time. We handle their data under UK GDPR.'],
     ['Do prices include VAT?', 'Yes. Every price on this page includes VAT. It is £197 a month, with no setup fee. There is no contract, and you can cancel from your console at any time. Your domain stays yours.'],
   ];
@@ -177,8 +177,8 @@
         vis: frame('shot-site2', 'tidewatercottage.co.uk', 's-fv-main') + phoneF('phone-site', 's-fv-phone') + ncard('Booked direct', 'No platform fee', 'good', 's-fv-nc'),
         cta: ['See a host site', go('property', { propertyId: L.p.id })] },
       { t: 't-sky', pill: 'Google SEO', h: 'Get found on Google for the stays <span class="s-hl">guests search.</span>',
-        p: 'Your listing can’t rank on Google. Your website can. Every month we write and publish local pages for the searches guests really make near you, like “cabin with hot tub Lake District”.',
-        pts: ['Local pages and area guides, written for you', 'Google Business Profile set up and kept fresh', 'Search Console connected, with a monthly report'],
+        p: 'Your listing can’t rank on Google. Your website can. We build it to be found: structured data, sitemaps, an area guide and answers to the questions guests search for, like “cabin with hot tub Lake District”.',
+        pts: ['Area guide and guest FAQs on your site', 'Google Business Profile set up and kept fresh', 'Search Console connected, with a monthly report'],
         alt: 'The website and SEO screen in the host console',
         vis: frame('shot-seo', 'booking-booster.co.uk/app', 's-fv-main') + ncard('Example search ranking', '#4 for “cabin hot tub lake district”', 'up', 'dark s-fv-nc'),
         cta: ['See website and SEO', go('app', { view: 'website' })] },
@@ -186,7 +186,7 @@
     const G = [
       { t: 't-yellow', pill: 'Guest app', h: 'Your house guide in <span class="s-hl">every guest’s pocket.</span>',
         p: 'No download. Guests open it from their booking email, check in online in about three minutes, and the door code arrives on its own when they are done.',
-        pts: ['ID check, rental agreement and deposit hold', 'Door codes for Nuki smart locks', 'House guide, local tips and messages in one place'],
+        pts: ['ID photo, rental agreement and damage deposit', 'Door codes for Nuki smart locks', 'House guide, local tips and messages in one place'],
         alt: 'The guest app on two phones: the trip page and messages',
         vis: phoneF('phone-guest', 's-fv-p1') + phoneF('phone-inbox', 's-fv-p2') + ncard('Check-in done', 'Door code sent', 'key', 's-fv-nc'),
         cta: ['Open the guest app', go('guest', { bookingId: (BB.q.upcoming()[0] || {}).id })] },
@@ -212,9 +212,9 @@
   }
 
   const MYTHS = [
-    ['SEO takes years.', 'Local pages for specific searches can rank in months, especially in smaller towns.'],
+    ['SEO takes years.', 'A page that answers a specific search can rank in months, especially in smaller towns.'],
     ['I would have to leave the platforms.', 'Keep them if you like. The optional calendar sync blocks dates booked there, so you never double book.'],
-    ['Direct bookings are risky.', 'Card payments, ID checks, rental agreements and security deposits protect every direct stay.'],
+    ['Direct bookings are risky.', 'Card payments, ID photos, rental agreements and damage deposits protect every direct stay.'],
     ['My guests do not use apps.', 'No download needed. The guest app opens from a link in their booking confirmation.'],
     ['People do not trust small websites.', 'A secure site with real reviews, clear prices and instant payment earns trust fast.'],
     ['I need to be good with tech.', 'We set everything up. You approve it and keep hosting.'],
@@ -333,7 +333,7 @@
       '<div class="s-ai2-weekly"><h3>What we do for you, every week</h3><ul>' +
         '<li><b>Ask the questions guests ask.</b><span>We put travellers’ questions about your area to each assistant and read every answer.</span></li>' +
         '<li><b>Make your site easy for AI to read.</b><span>Structured data, clear answers about your home, a sitemap and an llms.txt file.</span></li>' +
-        '<li><b>Fill the gaps.</b><span>When an assistant recommends someone else, we add the local pages and facts that were missing.</span></li>' +
+        '<li><b>Fill the gaps.</b><span>When an assistant recommends someone else, we add the facts and answers that were missing.</span></li>' +
         '<li><b>Show you the score.</b><span>A weekly AI visibility report in your console, so you can see it move.</span></li>' +
       '</ul></div>' +
       '<div class="s-ai2-shot"><div>' + pill('Your weekly AI report') + '<h3>Mentioned in 6 of 8 <span>AI answers.</span></h3><p>See which questions name you, which name a competitor, and the fixes that win you the next one. Example report with sample data.</p></div>' +
@@ -367,16 +367,16 @@
 
   function how(inst) {
     const steps = [
-      ['Paste your listing link', 'We copy your photos, reviews and house rules from an Airbnb or Vrbo listing in about a minute. Nothing is connected or changed there.', 'link'],
-      ['We build and tune it', 'Your booking site, local SEO pages, AI-ready answers and your guest list, set up and kept up for you.', 'build'],
+      ['Tell us about your home', 'Add your photos, rooms, prices and house rules in a few minutes. Your Airbnb or Vrbo listing stays as it is, and reviews start fresh on your own site.', 'link'],
+      ['We build and tune it', 'Your booking site, Google and Bing set-up, AI-ready answers and your guest list, set up and kept up for you.', 'build'],
       ['Bookings come direct', 'Guests find you on Google and in AI answers, pay you, check in on your app, and are invited back next season.', 'book'],
     ];
     return '<section class="s-sec"><div class="s-w"><div class="s-head">' + pill('How it works') + '<h2 class="s-h2">Live the same day. You barely lift a finger.</h2></div>' +
       '<ol class="s-steps">' + steps.map(([h, p, k], i) => '<li><span class="s-step-n num">' + (i + 1) + '</span><h3>' + h + '</h3><p>' + p + '</p>' +
         (k === 'link' ? '<div class="s-step-viz"><span class="s-url-demo">' + icon('globe') + 'airbnb.co.uk/rooms/48213907</span></div>' :
-         k === 'build' ? '<div class="s-step-viz s-chk">' + ['Booking site', 'SEO pages', 'AI answers', 'Guest list'].map(x => '<span>' + icon('check') + x + '</span>').join('') + '</div>' :
+         k === 'build' ? '<div class="s-step-viz s-chk">' + ['Booking site', 'Google and Bing', 'AI answers', 'Guest list'].map(x => '<span>' + icon('check') + x + '</span>').join('') + '</div>' :
          '<div class="s-step-viz"><span class="s-bk-demo">' + BB.chan('direct') + '<b class="num">+£980</b><em>no platform fee</em></span></div>') + '</li>').join('') + '</ol>' +
-      '<div class="s-how-cta"><button class="btn primary lg" data-act="start">Paste my listing link' + icon('arrow') + '</button></div></div></section>';
+      '<div class="s-how-cta"><button class="btn primary lg" data-act="start">Start my site' + icon('arrow') + '</button></div></div></section>';
   }
 
   function customers(inst) {
@@ -461,7 +461,7 @@
     airbnb: { url: 'https://www.airbnb.co.uk/rooms/48213907', name: 'Bracken Howe Cottage', area: 'Keswick, Cumbria', nightly: 165, sleeps: 6, bedrooms: 3, pets: true, theme: 'cabin' },
     vrbo: { name: 'Gull Rock Cottage', area: 'Padstow, Cornwall', nightly: 195, sleeps: 4, bedrooms: 2, pets: false, theme: 'lake' },
   };
-  const LAUNCH = ['Publishing your site', 'Writing 6 local SEO pages', 'Adding AI-ready answers', 'Setting up guest check-in', 'Starting your guest list'];
+  const LAUNCH = ['Publishing your site', 'Drafting your area guide and FAQs', 'Adding AI-ready answers', 'Setting up guest check-in', 'Starting your guest list'];
   const CONNECT = [
     ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay into your own Stripe account, and save deposit cards there. Stripe pays out to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
     ['lock', 'lock', 'Smart lock', 'Recommended', 'Nuki smart locks. A unique door code for every stay, sent when check-in is done. Add it from your console any time.', ['Create and remove door codes', 'Read lock battery and status']],
@@ -751,7 +751,7 @@
     const on = k => ob.conn[k] === 'on';
     const auto = [
       ['web', 'Hosts your booking site on ' + p.domain + ' with a live calendar and instant booking', true],
-      ['search', 'Publishes local pages so guests searching ' + town(p.area) + ' find you on Google', true],
+      ['search', 'Sets up Google and Bing so guests searching ' + town(p.area) + ' can find you', true],
       ['card', on('stripe') ? 'Takes payments and deposit holds through Stripe' : 'Payments start when you connect Stripe', on('stripe')],
       ['mail', 'Emails the confirmation and the check-in link after every booking', true],
       ['key', on('lock') ? 'Creates a unique door code when a guest finishes check-in' : 'Door codes start when you connect your lock', on('lock')],
@@ -763,7 +763,7 @@
         '<div class="s-done-copy"><span class="s-burst">' + icon('check') + '</span><p class="eyebrow">' + esc(p.name) + '</p><h1 class="s-ob-h s-done-h">Your site is live.</h1>' +
         (ob.dMode === 'own' ? '<p class="s-ob-sub">Guests can book <b>' + esc(p.name) + '</b> on your free address right now, with no platform fee. Add the DNS records shown in your console and your site moves to <b class="s-dom-live">' + esc(p.domain) + '</b> by itself.</p>' : '<p class="s-ob-sub">Guests can book <b>' + esc(p.name) + '</b> at <b class="s-dom-live">' + esc(p.domain) + '</b> right now, with no platform fee. We also told your console, so it is ready when you log in.</p>') +
         '<div class="s-cta"><button class="btn primary lg"' + go('property', { propertyId: p.id }) + '>' + icon('out') + 'Open your site</button><button class="btn lg"' + go('app', { view: 'website' }) + '>' + icon('dash') + 'Go to your console</button></div>' +
-        '<div class="s-done-stats"><span><b class="num">' + p.maxGuests + '</b>guests it sleeps</span><span><b class="num">6</b>SEO pages for ' + esc(town(p.area)) + '</span><span><b class="num">' + $(Math.round(p.nightly * 0.155 * 3)) + '</b>kept on a 3-night stay</span></div>' +
+        '<div class="s-done-stats"><span><b class="num">' + p.maxGuests + '</b>guests it sleeps</span><span><b class="num">2</b>search engines set up for ' + esc(town(p.area)) + '</span><span><b class="num">' + $(Math.round(p.nightly * 0.155 * 3)) + '</b>kept on a 3-night stay</span></div>' +
         '<button class="btn ghost s-again" data-act="again">' + icon('plus') + 'Add another home</button></div>' +
         '<div class="s-done-r">' + miniSite({ theme: p.theme, name: p.name, domain: p.domain, price: p.nightly, save: Math.round(p.nightly * 3 * 0.142), cls: 's-done-browser' }) +
         '<div class="s-auto"><h2>What Bookingbooster now does for you</h2><ul>' + auto.map(([ic, t, ok, ai]) => '<li class="' + (ok ? 'ok' : 'wait') + '"><span>' + icon(ok ? 'check' : ic) + '</span>' + (ai ? BB.aiText(t) : esc(t)) + '</li>').join('') + '</ul>' + BB.aiTm() + '</div></div>' +

@@ -49,6 +49,10 @@ test('a published design shows who guests book with, how to reach them, the book
   assert.match(site.body, /"terms":"[^"]+\/terms"/, 'the terms are linked next to the pay button');
   const terms = await t.call(new URL(url).pathname + '/terms');
   assert.equal(terms.status, 200); assert.match(terms.body, /Booking terms/); assert.match(terms.body, /4 Henrietta Street/); assert.match(terms.body, /14-day cancellation right/);
+  assert.match(terms.body, /cancel for a full refund up to 7 days before arrival/, 'the default cancellation policy is stated');
+  await t.act('setCancelPolicy', 0, '');
+  assert.match((await t.call(new URL(url).pathname + '/terms')).body, /Bookings are non-refundable/, 'and follows the host\'s choice');
+  await t.act('setCancelPolicy', 7, '');
   const priv = await t.call(new URL(url).pathname + '/privacy');
   assert.equal(priv.status, 200); assert.match(priv.body, /controller/); assert.match(priv.body, /30 days after checkout/);
   // a bad guest email is refused

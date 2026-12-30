@@ -98,6 +98,32 @@
     BB.log('payment', 'Payments', mode === 'card' ? 'Guests now pay by card through Stripe only.' : mode === 'transfer' ? 'Guests now book and pay by bank transfer only.' : 'Guests can now choose to pay by card or by bank transfer.', null, ['Payments']);
     BB.store.commit({ type: 'account' }); return { ok: true };
   };
+  // The host's cancellation policy, shown to guests before they pay, on Stripe's payment page and in the confirmation.
+  // days: a full refund up to this many days before arrival (0 = non-refundable). Seven days is the default, as before.
+  BB.CANCEL_DAYS = [1, 3, 7, 14, 30, 60, 0];
+  BB.cancelPolicy = function (s) {
+    const c = (s || S()).account.cancel || {};
+    return { days: BB.CANCEL_DAYS.includes(+c.days) && c.days !== null && c.days !== '' ? +c.days : 7, note: String(c.note || '').trim().slice(0, 300) };
+  };
+  BB.cancelName = d => d === 0 ? 'No refund once booked' : 'Full refund up to ' + d + ' day' + (d === 1 ? '' : 's') + ' before arrival';
+  // The words a guest sees for a stay starting on checkIn, booked today.
+  BB.cancelTerms = function (checkIn, today, s) {
+    const c = BB.cancelPolicy(s); today = today || (s || S()).today;
+    let t;
+    if (c.days === 0) t = 'Non-refundable: once booked, this stay cannot be cancelled for a refund.';
+    else {
+      const by = D.add(checkIn, -c.days);
+      t = by > today ? 'Free cancellation until ' + D.fmt(by) + ' (' + c.days + ' day' + (c.days === 1 ? '' : 's') + ' before arrival). After that, no refund.'
+        : 'Cancel within 24 hours of booking for a full refund. After that, no refund.';
+    }
+    return c.note ? t + ' ' + c.note.replace(/\.?$/, '.') : t;
+  };
+  BB.act.setCancelPolicy = function (days, note) {
+    days = +days; if (!BB.CANCEL_DAYS.includes(days)) return { ok: false, error: 'Choose one of the cancellation options.' };
+    S().account.cancel = { days, note: String(note == null ? '' : note).replace(/\s+/g, ' ').trim().slice(0, 300) };
+    BB.log('payment', 'Payments', 'Cancellation policy for new bookings: ' + BB.cancelName(days) + '.', null, ['Booking site']);
+    BB.store.commit({ type: 'account' }); return { ok: true };
+  };
   BB.act.saveBankTransfer = function (patch) {
     const a = S().account, k = Object.assign({}, a.bank || {});
     patch = patch || {};

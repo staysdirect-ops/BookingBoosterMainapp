@@ -9,13 +9,13 @@ const FAQ = [
   ['Do I have to leave Airbnb or Vrbo?', 'No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, calendar links (included in your plan) keep your dates in step with Airbnb, Booking.com and Vrbo, so you never double book. We never change anything on those sites.'],
   ['How do guests pay?', 'By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. Security deposits are card holds that release on their own after checkout.'],
   ['What is AI visibility?', 'How often your holiday let shows up in ChatGPT, Gemini, Perplexity and Google when travellers ask where to stay. We check the questions guests ask about your area every week and fix the gaps.'],
-  ['How long does setup take?', 'Paste your listing link and your site is live the same day on a free address. Connecting your own .co.uk domain, SEO pages and your guest list takes us about a week.'],
+  ['How long does setup take?', 'Add your home’s details and your site can be live the same day on a free address. Connecting your own .co.uk domain, Google and Bing, and your guest list takes us about a week.'],
   ['Who owns the guest list?', 'You do. Every guest who books direct, and every past guest you import, is yours to export at any time. We handle their data under UK GDPR.'],
   ['Do prices include VAT?', 'Yes. Every price on this page includes VAT. It is £197 a month, with no setup fee. There is no contract, and you can cancel from your console at any time. Your domain stays yours.'],
 ];
 // Extra answers for search engines and AI assistants. They are true of the product today.
 const MORE = [
-  ['What is Bookingbooster?', 'Bookingbooster builds and runs direct booking websites for UK holiday let and short-term let owners. You get your own website on your own domain, with live availability, online check-in, guest email marketing, local SEO pages and AI search visibility, all in one place. Guests book and pay you directly, by card into your own Stripe account or by bank transfer to your own bank. We never hold your money, and there is no commission.'],
+  ['What is Bookingbooster?', 'Bookingbooster builds and runs direct booking websites for UK holiday let and short-term let owners. You get your own website on your own domain, with live availability, online check-in, guest email marketing, search engine set-up and AI search visibility, all in one place. Guests book and pay you directly, by card into your own Stripe account or by bank transfer to your own bank. We never hold your money, and there is no commission.'],
   ['Does Bookingbooster take commission on bookings?', 'No. You pay a flat £197 a month, with no setup fee. Guests pay you directly, by card into your own Stripe account or by bank transfer to your bank, and you keep every booking. Stripe charges its normal card fee to your own Stripe account; we add nothing.'],
   ['Is Bookingbooster a channel manager?', 'Not yet. It is a direct booking website with marketing built in. If you also list on Airbnb, Vrbo, Booking.com or about 80 other sites, calendar links, included in the plan, keep your calendars in step so you never double book. Two-way connections to about 80 booking sites, which also send prices and bring bookings in, are coming soon.'],
   ['Is there a yearly plan?', 'Yes. The plan is £197 a month, or £1,970 a year if you pay yearly, which is two months free. There is no setup fee either way, and prices include VAT.'],
@@ -25,14 +25,14 @@ const MORE = [
 ];
 const FEATURES = [
   ['Your own booking website', 'Your domain, live availability and instant booking. Guests pay you directly, by card into your own Stripe account or by bank transfer, so the money goes straight to you. Guests skip the platform service fee, so they pick you.'],
-  ['Found on Google', 'Local pages for the searches guests really make near you, written and published every month.'],
+  ['Found on Google', 'Structured data, sitemaps, an area guide and guest FAQs, with Google Search Console and Bing set up for you.'],
   ['Recommended by AI', 'Structured so your holiday let shows up in ChatGPT, Gemini, Perplexity and Google AI answers, with a link that books direct.'],
   ['Guests who return', 'A check-in app, door codes and emails that turn one stay into three, sent from your own name.'],
 ];
-const INCLUDED = ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'New local SEO pages every month', 'AI visibility tracking and fixes', 'Campaigns written and sent for you'];
+const INCLUDED = ['Booking site on your own domain', 'Guests pay you directly, by card or bank transfer', 'Guest check-in app and door codes', 'Google and Bing set up, with search-ready pages', 'AI visibility tracking and fixes', 'Campaigns written and sent for you'];
 const STEPS = [
-  ['Paste your listing link', 'We copy your photos, reviews and house rules from an Airbnb or Vrbo listing in about a minute. Nothing is connected or changed there.'],
-  ['We build and tune it', 'Your booking site, local SEO pages, AI-ready answers and your guest list, set up and kept up for you.'],
+  ['Tell us about your home', 'Add your photos, rooms, prices and house rules in a few minutes. Your Airbnb or Vrbo listing stays as it is, and reviews start fresh on your own site.'],
+  ['We build and tune it', 'Your booking site, Google and Bing set-up, AI-ready answers and your guest list, set up and kept up for you.'],
   ['Bookings come direct', 'Guests find you on Google and in AI answers, pay you, check in on your app, and are invited back next season.'],
 ];
 const TITLE = 'Bookingbooster · Direct booking websites for UK holiday lets';

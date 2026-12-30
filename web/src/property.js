@@ -445,6 +445,7 @@
         '<section class="p-card"><h3><span class="p-num">1</span>Your details</h3><div class="p-fgrid">' +
           fld('name', 'Full name', 'text', 'name', 'Jordan Avery') + fld('email', 'Email', 'email', 'email', 'you@example.com') + fld('phone', 'Mobile phone', 'tel', 'tel', 'For your check-in link and door code') +
         '</div><label class="p-check"><input type="checkbox" id="' + ID(inst, 'f-optin') + '" data-f="optin"' + (f.optin ? ' checked' : '') + '><span>Send me early access to open dates and returning-guest offers from ' + esc(p.short) + '. Unsubscribe any time.</span></label></section>' +
+        (BB.cancelTerms && st.sel && st.sel.a ? '<p class="p-fine p-cxl">' + BB.icon('cal') + '<span><b>Cancellation policy.</b> ' + esc(BB.cancelTerms(st.sel.a, BB.store.get().today)) + '</span></p>' : '') +
         (REALSITE() ? realPay(inst, p, q, stripe) : !cardOn() && bankOn() ? bankPay(inst, q) :
         '<section class="p-card"><h3><span class="p-num">2</span>Payment</h3>' +
           '<div class="p-wallets"><button type="button" class="p-wal apple" data-x="wallet" data-m="Apple Pay"' + (st.paying ? ' disabled' : '') + '>Apple Pay</button><button type="button" class="p-wal google" data-x="wallet" data-m="Google Pay"' + (st.paying ? ' disabled' : '') + '><b>G</b>oogle Pay</button></div>' +
@@ -521,11 +522,11 @@
     ] : req ? [
       ['Now', 'Request sent to ' + host, 'No card was charged. ' + host + ' gets a notification and replies within the hour.'],
       ['Within 1 hour', 'Secure payment link', 'Pay by card, Apple Pay or Google Pay to confirm ' + b.id + '.'],
-      ['After payment', 'Check-in link', 'Verify your ID, sign the agreement and place the deposit hold in about 3 minutes.'],
+      ['After payment', 'Check-in link', 'Add an ID photo, sign the agreement and save a card for the deposit in about 3 minutes.'],
       [D.fmt(b.checkIn, { weekday: 'short' }), 'Door code on arrival day', 'Your code works from ' + p.checkinTime + '. Self check-in, no keys to collect.'],
     ] : [
       ['Now', 'Confirmation email', (BB.q.connected('email') ? 'Sent to ' + g.email + (S().live ? ' with your booking details.' : ' with your receipt and a wallet pass.') : 'Your host emails your receipt shortly.')],
-      ['Today', 'Check-in link', (BB.q.connected('sms') && g.phone ? 'Texted to ' + g.phone + '. ' : 'In your confirmation email. ') + (S().live ? 'Add an ID photo and agree to the house rules in a few minutes.' : 'Verify your ID, sign the agreement and place the deposit hold in about 3 minutes.')],
+      ['Today', 'Check-in link', (BB.q.connected('sms') && g.phone ? 'Texted to ' + g.phone + '. ' : 'In your confirmation email. ') + (S().live ? 'Add an ID photo and agree to the house rules in a few minutes.' : 'Add an ID photo, sign the agreement and save a card for the deposit in about 3 minutes.')],
       [D.fmt(D.add(b.checkIn, -3)), 'Reminder', 'A nudge to finish check-in if you have not yet, plus directions and parking.'],
       [D.fmt(b.checkIn, { weekday: 'short' }), lockLive ? 'Door code on arrival day' : 'Arrival details', lockLive ? 'Your code arrives once check-in is done and works from ' + p.checkinTime + '.' : 'Shown in your guest app once check-in is done.'],
     ];

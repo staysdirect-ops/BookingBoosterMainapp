@@ -442,6 +442,7 @@
       code: p.lockPrefix + String(10 + ((S().seq * 37) % 89)), review: null, source: input.source || 'website',
     };
     if (input.extras) b.extras = input.extras;
+    if (channel === 'direct' && BB.cancelTerms) b.cancel = BB.cancelTerms(b.checkIn, S().today); // the terms the guest agreed to, kept with the booking
     if (transfer) { b.paid = false; b.payBy = 'transfer'; b.invoice = { no: 'INV-' + bid, issued: S().today, due: BB.transferDue(b) }; }
     S().bookings.push(b); tick(1);
     if (pending) {
@@ -492,7 +493,7 @@
     const b = BB.q.booking(id); if (!b) return;
     Object.assign(b.checkin, patch); tick(1);
     const g = BB.q.guest(b.guestId);
-    if (patch.id) log('checkin', 'Guest app', g.name + ' verified their ID.', b.id, ['Guest app', 'ID check']);
+    if (patch.id) log('checkin', 'Guest app', g.name + ' added their ID photo.', b.id, ['Guest app', 'ID photo']);
     if (patch.agreement) log('checkin', 'Guest app', g.name + ' signed the rental agreement.', b.id, ['Guest app', 'Agreement']);
     if (patch.deposit) { fx('payment.deposit', { bookingId: id }); b.deposit = 'held'; log('payment', 'Stripe', 'Placed a ' + BB.money(200) + ' deposit hold on ' + g.name.split(' ')[0] + "'s card, released 3 days after checkout.", b.id, ['Guest app', 'Stripe']); }
     if (patch.arrival) log('checkin', 'Guest app', g.name + ' will arrive ' + patch.arrival + '.', b.id);
@@ -660,8 +661,8 @@
     if (S().live) p.launch = { state: 'building', since: S().today + 'T' + S().clock }; else delete p.launch;
     S().properties.push(p); S().website.visitors[id] = 0;
     if (S().live) { S().account.onboarded = true; if (BB.aiQuestionsFor) S().ai.questions.push(...BB.aiQuestionsFor(p)); fx('property.added', { propertyId: id }); }
-    log('site', 'Onboarding', 'Imported ' + p.name + ' with photos, ' + p.reviews + ' reviews and house rules.', id, ['Listing link', 'Bookingbooster']);
-    log('site', 'Website builder', S().live ? p.domain + ' is built with booking, check-in and SEO pages. Finish the site checklist to go live.' : p.domain + ' is live with booking, check-in and SEO pages.', id, ['Bookingbooster', p.domain]);
+    log('site', 'Onboarding', 'Imported ' + p.name + ' with photos and house rules.', id, ['Listing link', 'Bookingbooster']);
+    log('site', 'Website builder', S().live ? p.domain + ' is built with booking, check-in and search set-up. Finish the site checklist to go live.' : p.domain + ' is live with booking, check-in and search set-up.', id, ['Bookingbooster', p.domain]);
     BB.store.commit({ type: 'property', id }); return p;
   };
   A.completeAiTask = function (taskId) {
