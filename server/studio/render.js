@@ -5,6 +5,7 @@
 const D = require('./design');
 const { esc } = require('../pages');
 const seo = require('../seo');
+const legal = require('../guest-legal');
 
 const money = n => '£' + Number(n || 0).toLocaleString('en-GB');
 const plural = (n, w, pl) => n + ' ' + (n === 1 ? w : (pl || w + 's'));
@@ -206,6 +207,7 @@ dialog.lb p{color:#ddd;font-size:14px;text-align:center;margin:12px 0 0}
 .cl{position:relative;min-height:70vh;display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;overflow:hidden;isolation:isolate}.cl img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
 .cl::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,.62),rgba(0,0,0,.42) 70%);z-index:-1}.cl .disp{text-shadow:0 2px 24px rgba(0,0,0,.35)}.cl.np{background:var(--ac);color:var(--acInk)}.cl.np::before{display:none}.cl .disp{max-width:14em;margin:0 auto 34px}.cl .btn{background:#fff;color:#111;border-color:#fff}
 .ft{background:var(--deep);color:var(--deepInk);padding:clamp(70px,9vw,120px) 0 40px}.ft .big{font-size:calc(clamp(3rem,10vw,10rem) * var(--ds));margin-bottom:60px}
+.ft .lg-block{font-size:14px;color:var(--deepMut);margin:0 0 26px;max-width:62ch}.ft .lg-block p{margin:0 0 6px}.ft .lg-block b{color:var(--deepInk)}.ft .lg-block a{text-decoration:underline}
 .ft .cols{display:flex;flex-wrap:wrap;justify-content:space-between;gap:24px;border-top:1px solid var(--deepLine);padding-top:26px;font-size:14px;color:var(--deepMut)}.ft a{text-decoration:none}.ft a:hover{text-decoration:underline}
 .mbar{display:none}
 @media(max-width:820px){.mbar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:60;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px 10px 20px;border-radius:max(var(--rb),12px);background:var(--ink);color:var(--bg);box-shadow:0 18px 40px -16px rgba(0,0,0,.5);transform:translateY(140%);transition:transform .5s cubic-bezier(.2,.7,.1,1)}.mbar.on{transform:none}.mbar b{font:var(--dw) 1.3rem/1 var(--fd)}.mbar small{display:block;font-size:12px;opacity:.75}.mbar .btn{min-height:44px}body{padding-bottom:0}}
@@ -434,8 +436,8 @@ function nav(f, c, types, overlay, kind, onDeep) {
   const cls = (kind === 'centered' ? ' n-cen' : kind === 'minimal' ? ' n-min' : '') + (onDeep ? ' ovt' : '');
   return '<nav class="nav' + (overlay ? ' ov' : ' solid') + cls + '" id="nav" aria-label="Main"><div class="w">' + (kind === 'centered' ? ul + wm + bt : kind === 'minimal' ? wm + bt : wm + ul + bt) + '</div></nav>';
 }
-function footer(f, c, url) {
-  return '<footer class="ft"><div class="w"><p class="disp big">' + esc(f.name) + '</p><div class="cols"><span>' + esc(f.area) + '</span><span>' + esc(c.footerLine || 'Book direct with your host. No platform fees.') + '</span><span>' + esc(f.business) + ' · <a href="' + esc(url.replace(/\/$/, '') + '/llms.txt') + '">llms.txt</a></span></div></div></footer>' +
+function footer(f, c, url, s) {
+  return '<footer class="ft"><div class="w"><p class="disp big">' + esc(f.name) + '</p>' + (s ? legal.block(s, url) : '') + '<div class="cols"><span>' + esc(f.area) + '</span><span>' + esc(c.footerLine || 'Book direct with your host. No platform fees.') + '</span><span>' + esc(f.business) + ' · <a href="' + esc(url.replace(/\/$/, '') + '/llms.txt') + '">llms.txt</a></span></div></div></footer>' +
     '<div class="mbar" id="mbar"><div><small>From</small><b class="num">' + money(f.nightly) + '</b> <small style="display:inline">night</small></div><a class="btn" href="#book">Check dates</a></div>';
 }
 
@@ -450,12 +452,14 @@ var blocked=new Set(K.blocked||[]),st={a:null,b:null,m:null,promo:(qs.get('promo
 function iso(x){return x.toISOString().slice(0,10)}function P(s){var p=s.split('-');return new Date(Date.UTC(+p[0],+p[1]-1,+p[2]))}function add(s,n){var x=P(s);x.setUTCDate(x.getUTCDate()+n);return iso(x)}
 function nights(a,b){var o=[];for(var x=a;x<b;x=add(x,1))o.push(x);return o}function free(a,b){return nights(a,b).every(function(x){return!blocked.has(x)})}
 function fnv(s){var h=0x811c9dc5;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}return h.toString(36)}
-function gbp(n){return '£'+Math.round(n).toLocaleString('en-GB')}var MO=['January','February','March','April','May','June','July','August','September','October','November','December'];
+function he(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}function gbp(n){return '£'+Math.round(n).toLocaleString('en-GB')}var MO=['January','February','March','April','May','June','July','August','September','October','November','December'];
 if(!st.m){st.m=K.today.slice(0,7)}
 // dates passed in the link (from an event ad or funnel) are picked for the guest when they are still free
 (function(){var ci=qs.get('checkin')||'',co=qs.get('checkout')||'';if(ci.length===10&&co.length===10&&!isNaN(P(ci))&&!isNaN(P(co))&&ci>K.today&&co>ci&&free(ci,co)){st.a=ci;st.b=co;st.m=ci.slice(0,7)}})();
-function quote(){if(!st.a||!st.b)return null;var ns=nights(st.a,st.b),n=ns.reduce(function(s,x){var w=P(x).getUTCDay();return s+K.nightly+((w===5||w===6)?K.weekend:0)},0);var g=val('ad')+val('ch'),pet=K.pets&&chk('pt')?K.petFee:0;var pc=st.promo&&K.promos[fnv(st.promo)]||0,disc=Math.round(n*pc/100);
-var pr=[];if(ns.length<K.minNights)pr.push('The minimum stay is '+K.minNights+' nights.');if(g>K.maxGuests)pr.push('This home sleeps '+K.maxGuests+'.');if(!free(st.a,st.b))pr.push('Some of those nights are taken.');
+// a night's price and minimum stay: the host's own setting for that date, as the booking server charges, else the usual
+function price(x){var r=(K.rates||{})[x];if(r&&r[0]>0)return r[0];var w=P(x).getUTCDay();return K.nightly+((w===5||w===6)?K.weekend:0)}function minOf(a){var r=(K.rates||{})[a];return r&&r[1]>0?r[1]:Math.max(1,K.minNights)}
+function quote(){if(!st.a||!st.b)return null;var ns=nights(st.a,st.b),n=ns.reduce(function(s,x){return s+price(x)},0),mn=minOf(st.a);var g=val('ad')+val('ch'),pet=K.pets&&chk('pt')?K.petFee:0;var pc=st.promo&&K.promos[fnv(st.promo)]||0,disc=Math.round(n*pc/100);
+var pr=[];if(ns.length<mn)pr.push('The minimum stay is '+mn+' nights'+(mn!==K.minNights?' when you arrive on that day':'')+'.');if(g>K.maxGuests)pr.push('This home sleeps '+K.maxGuests+'.');if(!free(st.a,st.b))pr.push('Some of those nights are taken.');
 return{n:ns.length,nightly:n,clean:K.cleaning,pet:pet,pc:pc,disc:disc,total:n+K.cleaning+pet-disc,pr:pr}}
 function val(id){var e=d.getElementById('bw-'+id);return e?(+e.value||0):(id==='ad'?2:0)}function chk(id){var e=d.getElementById('bw-'+id);return!!(e&&e.checked)}function txt(id){var e=d.getElementById('bw-'+id);return e?e.value.trim():''}
 function month(ym){var y=+ym.slice(0,4),m=+ym.slice(5,7)-1,first=new Date(Date.UTC(y,m,1)),pad=(first.getUTCDay()+6)%7,days=new Date(Date.UTC(y,m+1,0)).getUTCDate(),h='<div class="mo"><b>'+MO[m]+' '+y+'</b><div class="dw">'+['M','T','W','T','F','S','S'].map(function(x){return'<span>'+x+'</span>'}).join('')+'</div><div class="dd">';
@@ -467,7 +471,7 @@ var opt=function(n,a){var h='';for(var i=a;i<=n;i++)h+='<option>'+i+'</option>';
 W.innerHTML='<h3><span>'+(st.a?(st.b?fmt(st.a)+' – '+fmt(st.b):'Now pick your checkout'):'Pick your arrival date')+'</span><span class="cal nv"><button type="button" class="cal-btn" data-m="-1" aria-label="Earlier months">‹</button><button type="button" class="cal-btn" data-m="1" aria-label="Later months">›</button></span></h3><div class="cal">'+month(st.m)+month(nextM(st.m,1))+'</div>'+
 '<div class="fr"><label>Adults<select id="bw-ad">'+opt(K.maxGuests,1)+'</select></label><label>Children<select id="bw-ch">'+opt(Math.max(0,K.maxGuests-1),0)+'</select></label>'+(K.pets?'<label class="chk full"><input type="checkbox" id="bw-pt"> Bringing a dog ('+gbp(K.petFee)+' per stay)</label>':'')+'</div>'+
 (q?'<div class="qt">'+(q.pr.length?'<div class="err">'+q.pr[0]+'</div>':'<div><span>'+q.n+' nights</span><span class="num">'+gbp(q.nightly)+'</span></div><div><span>Cleaning</span><span class="num">'+gbp(q.clean)+'</span></div>'+(q.pet?'<div><span>Dog</span><span class="num">'+gbp(q.pet)+'</span></div>':'')+(q.disc?'<div><span>Code '+st.promo+' ('+q.pc+'% off)</span><span class="num">−'+gbp(q.disc)+'</span></div>':'')+'<div class="tot"><span>Total</span><span class="num">'+gbp(q.total)+'</span></div>')+'</div>':'')+
-(q&&!q.pr.length?'<div class="fr"><label class="full">Your name<input id="bw-nm" autocomplete="name" required></label><label>Email<input id="bw-em" type="email" autocomplete="email" required></label><label>Phone<input id="bw-ph" type="tel" autocomplete="tel"></label><label class="full">Promo code<input id="bw-pr" autocapitalize="characters"></label><label class="chk full"><input type="checkbox" id="bw-sb" checked> Send me the odd offer from '+esc(K.business)+'. Unsubscribe any time.</label></div>'+(st.err?'<p class="qt err" role="alert">'+esc(st.err)+'</p>':'')+'<button type="button" class="btn" id="bw-go"'+(st.busy?' disabled':'')+'>'+(st.busy?'One moment…':K.stripe?'Book and pay securely':'Send booking request')+'</button>'+(K.bank?'<button type="button" class="btn gh" id="bw-tr"'+(st.busy?' disabled':'')+'>Book and pay by bank transfer</button>':'')+'<p class="fine">'+(K.stripe?'Secure card payment by Stripe. ':'Your host confirms, then sends a secure payment link. ')+(K.bank?'Bank transfer: pay within '+K.bank.days+' days. ':'')+'No platform booking fee.</p>':'<p class="fine">From '+gbp(K.nightly)+' a night · minimum '+K.minNights+' nights</p>');
+(q&&!q.pr.length?'<div class="fr"><label class="full">Your name<input id="bw-nm" autocomplete="name" required></label><label>Email<input id="bw-em" type="email" autocomplete="email" required></label><label>Phone<input id="bw-ph" type="tel" autocomplete="tel"></label><label class="full">Promo code<input id="bw-pr" autocapitalize="characters"></label><label class="chk full"><input type="checkbox" id="bw-sb" checked> Send me the odd offer from '+esc(K.business)+'. Unsubscribe any time.</label></div>'+(st.err?'<p class="qt err" role="alert">'+esc(st.err)+'</p>':'')+'<button type="button" class="btn" id="bw-go"'+(st.busy?' disabled':'')+'>'+(st.busy?'One moment…':K.stripe?'Book and pay securely':'Send booking request')+'</button>'+(K.bank?'<button type="button" class="btn gh" id="bw-tr"'+(st.busy?' disabled':'')+'>Book and pay by bank transfer</button>':'')+'<p class="fine">'+(K.stripe?'Secure card payment by Stripe. ':'Your host confirms, then sends a secure payment link. ')+(K.bank?'Bank transfer: pay within '+K.bank.days+' days. ':'')+'No platform booking fee.'+(K.terms?' You are booking with '+he(K.business)+'. By booking you agree to the <a href="'+he(K.terms)+'">booking terms</a>.':'')+'</p>':'<p class="fine">From '+gbp(K.nightly)+' a night · minimum '+K.minNights+' nights</p>');
 if(!('ad' in keep)&&K.maxGuests>=2)d.getElementById('bw-ad').value='2';Object.keys(keep).forEach(function(k){var e=d.getElementById('bw-'+k);if(e&&keep[k]!=null)e.value=keep[k]});var pt=d.getElementById('bw-pt');if(pt)pt.checked=kp;var sb=d.getElementById('bw-sb');if(sb)sb.checked=ks;var pr=d.getElementById('bw-pr');if(pr&&!pr.value)pr.value=st.promo;if(fd&&d.getElementById(fd))d.getElementById(fd).focus()}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function fmt(s){var x=P(s);return x.getUTCDate()+' '+MO[x.getUTCMonth()].slice(0,3)}
@@ -534,12 +538,20 @@ function site(s, p, spec, ctx) {
   const overlay = heroSec && heroSec.variant === 'cinematic';
   const typeHero = heroSec && heroSec.variant === 'type';
   const title = c.seoTitle || seo.titleOf(p), description = c.seoDescription || seo.descOf(p);
-  const boot = { book: { url: ctx.bookUrl, pid: p.id, nightly: f.nightly, weekend: f.weekend, cleaning: f.cleaning, pets: f.pets, petFee: f.petFee, minNights: f.minNights, maxGuests: f.maxGuests, today: ctx.today, blocked: ctx.blocked || [], promos: ctx.promos || {}, stripe: !!ctx.stripe, bank: ctx.bank && ctx.bank.on ? { days: ctx.bank.days || 7 } : null, business: f.business } };
+  const boot = { book: { url: ctx.bookUrl, pid: p.id, nightly: f.nightly, weekend: f.weekend, cleaning: f.cleaning, pets: f.pets, petFee: f.petFee, minNights: f.minNights, maxGuests: f.maxGuests, rates: rates(p, ctx.today), terms: String(ctx.url || '').replace(/\/$/, '') + '/terms', today: ctx.today, blocked: ctx.blocked || [], promos: ctx.promos || {}, stripe: !!ctx.stripe, bank: ctx.bank && ctx.bank.on ? { days: ctx.bank.days || 7 } : null, business: f.business } };
   return head({ look: L, title, description, robots: ctx.preview ? 'noindex' : null, preload: overlay || (heroSec && heroSec.variant !== 'type') ? (f.photos[0] || {}).url : null, extra: ctx.preview ? '' : seo.head(s, p, ctx.url) }) +
-    '<body><a class="skip" href="#book">Skip to booking</a>' + nav(f, c, types, overlay || typeHero, L.nav, typeHero && !overlay) + '<main>' + body + '</main>' + footer(f, c, ctx.url) +
+    '<body><a class="skip" href="#book">Skip to booking</a>' + nav(f, c, types, overlay || typeHero, L.nav, typeHero && !overlay) + '<main>' + body + '</main>' + footer(f, c, ctx.url, s) +
     (ctx.banner ? '<div style="position:fixed;left:50%;top:86px;transform:translateX(-50%);z-index:70;background:#111;color:#fff;font:600 13px/1 system-ui;padding:10px 16px;border-radius:999px;box-shadow:0 10px 30px -10px rgba(0,0,0,.4)">' + ctx.banner + '</div>' : '') +
     '<script>window.__ST__=' + JSON.stringify(boot).replace(/</g, '\\u003c') + '</script><script>' + CLIENT + '</script>' +
     (ctx.edit ? '<script>window.__COPY__=' + JSON.stringify(c).replace(/</g, '\\u003c') + '</script><script>' + EDIT + '</script>' : '') + '</body></html>';
 }
 
-module.exports = { site, facts, head, css, R, CLIENT, ARROW, fmtInline, headline, img, money, footer };
+// The host's own price and minimum stay for single dates (Calendar), from today on: [price, minimum stay], 0 where unset.
+// The widget quotes with these, the same way the booking server charges (store.js nightPrice and nightMin).
+function rates(p, today) {
+  const out = {};
+  for (const [d, o] of Object.entries(p.nights || {})) { if (!o || (today && d < today)) continue; const pr = +o.price > 0 ? +o.price : 0, mn = +o.min > 0 ? Math.round(+o.min) : 0; if (pr || mn) out[d] = [pr, mn]; }
+  return out;
+}
+
+module.exports = { site, rates, facts, head, css, R, CLIENT, ARROW, fmtInline, headline, img, money, footer };
