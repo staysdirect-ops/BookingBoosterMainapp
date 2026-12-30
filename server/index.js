@@ -82,6 +82,7 @@ const adminUi = require('./admin-shell');
 const social = require('./social')({ db });
 const adminContent = require('./admin-content');
 const adminUsers = require('./admin-users');
+const adminInbox = require('./admin-inbox'); // /admin/inbox and /admin/mail: the team's Unified Inbox and Mail workspace
 const stripeAuto = require('./stripe-auto').auto({ cfg, stripe, db, log });
 const flows = require('./flows')({ db, cfg, msg, auth, ws, leads, hostMail, stripe, log }); // sales automation flows, /admin/flows
 const emailOps = require('./email-ops')({ db, cfg, msg, log: (...a) => log(...a) }); // Resend key, domains, webhook, bounces, /admin/sending
@@ -435,6 +436,7 @@ async function signup(req, res) {
   await ws.setMeta(wid, { plan, billing_status: 'trial' });
   if (wantsFounding(req, b)) await kvSetQ.run('founding:' + wid, JSON.stringify({ at: Date.now() }));
   await aff.attach(wid, ref);
+  try { await saveSignupLead(email, name, Object.assign({ business: a.business, plan, billing: b.annual ? 'yearly' : 'monthly', finished: 'yes' }, utmFields(b.utm))); } catch (e) { log('signup lead', e.message); } // the same lead as their unfinished sign-up, now marked finished
   const utm = attribution.clean(b.utm); // the post or ad that brought them, from their first visit
   if (utm) await ws.withWs(wid, BB => { BB.store.get().account.utm = Object.assign(utm, { at: new Date().toISOString().slice(0, 10) }); BB.store.commit({}); });
   const token = await auth.startSession(uid), set = { 'set-cookie': cookie('bb_s', token, 30 * 86400) };
@@ -935,7 +937,7 @@ async function route(req, res) {
     const offerCookie = founding && u.searchParams.get('offer') === 'founding' ? { 'set-cookie': cookie('bb_offer', 'founding', 30 * 86400) } : {};
     return send(res, 200, pages.page({ title: p === '/start' ? 'Start your booking site · Bookingbooster' : mkt.TITLE, description: mkt.DESCRIPTION,
       head: await ourTags() + mkt.head(cfg.baseUrl, p) + (p === '/' ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : '') + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : '') + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : '') : ''), content: p === '/' ? mkt.content(cfg.baseUrl, co) : '',
-      boot: { mode: 'marketing', state: marketing(), opts: Object.assign({ view }, pre), company: co, aiCheck: { live: ai.available().length > 0, url: '/api/ai-check' }, signupUrl: '/api/signup', hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', payFirst: stripe.enabled, loggedIn: !!await me(req) } }), 'text/html; charset=utf-8', Object.assign({ 'cache-control': 'no-cache' }, offerCookie));
+      boot: { mode: 'marketing', state: marketing(), opts: Object.assign({ view }, pre), company: co, aiCheck: { live: ai.available().length > 0, url: '/api/ai-check' }, signupUrl: '/api/signup', signupLeadUrl: '/api/signup-lead', hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: '/api/domains/search', payFirst: stripe.enabled, loggedIn: !!await me(req) } }), 'text/html; charset=utf-8', Object.assign({ 'cache-control': 'no-cache' }, offerCookie));
   }
   if (m === 'GET' && Object.hasOwn(answers.PAGES, p)) { const a = answers.render(cfg.baseUrl, p); return send(res, 200, pages.plain({ title: a.title, head: await ourTags() + a.head, body: a.body, wide: 'read', index: true }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' }); }
   if (p === '/robots.txt') return send(res, 200, seo.robots(cfg.baseUrl + '/sitemap.xml'), 'text/plain; charset=utf-8');
@@ -981,6 +983,7 @@ async function route(req, res) {
   }
   if (p === '/admin/sites' || p.startsWith('/admin/sites/')) { if (!await isAdmin(req)) return notFound(res); if (await sitesAdmin(req).route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/outreach' || p.startsWith('/admin/outreach/')) { if (!await isAdmin(req)) return notFound(res); if (await outreachAdmin({ db, E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res); return; }
+  if (p === '/admin/inbox' || p.startsWith('/admin/inbox/') || p === '/admin/mail' || p.startsWith('/admin/mail/')) { if (!await isAdmin(req)) return notFound(res); if (await inbox().route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/manychat') { if (!await isAdmin(req)) return notFound(res); return await manychatAdmin(req, res, m, u); }
   if (p === '/admin/sales' || p.startsWith('/admin/sales/')) { if (!await isAdmin(req)) return notFound(res); if (await sales(req).route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/dialler' || p.startsWith('/admin/dialler/')) { if (!await isAdmin(req)) return notFound(res); if (await dialler(req)(req, res, p, m, u) === false) return notFound(res); return; }
@@ -1003,6 +1006,7 @@ async function route(req, res) {
     return await adminPost(req, res, p);
   }
   if (p === '/api/leads' && (m === 'POST' || m === 'OPTIONS')) return lead(req, res);
+  if (p === '/api/signup-lead' && m === 'POST') return signupLead(req, res);
   if (p === '/api/ai-check' && m === 'POST') return aiAreaCheck(req, res);
 
   /* demo */
@@ -1248,6 +1252,8 @@ const isAdminEmail = async email => { email = String(email || '').toLowerCase();
   const r = await db.prepare('SELECT v FROM kv WHERE k = ?').get('config:admins'); return !!r && String(r.v).toLowerCase().split(/[\s,]+/).includes(email); };
 const isAdmin = async req => { const u = await me(req); return isAdminEmail(u && u.email); };
 const emailFinder = require('./email-finder')({ db, log });
+let inboxMod = null;
+const inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log }));
 const sales = req => require('./sales')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (((req && await me(req)) || {}).email) });
 const dialler = req => require('./dialler')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, log, email: async () => ((await me(req)) || {}).email });
 const sitesAdmin = req => require('./admin-sites')({ db, ws, urls, ui: adminUi, E, send, redirect, formBody, email: async () => ((await me(req)) || {}).email });
@@ -1462,6 +1468,39 @@ async function aiAreaCheck(req, res) {
   await kvSet.run(key, JSON.stringify(out));
   return json(res, Object.assign({ live: true, question }, out));
 }
+// Unfinished sign-ups. The sign-up form sends the name and email here as soon as both are typed, so the team sees
+// people who stop before paying on the Leads page (form "signup"). One lead per email: typing again, or finishing the
+// sign-up, updates the same lead (finished: yes), never a second one. No email series starts and team campaigns
+// skip it (they only reach leads on a series), so nobody is sent marketing because they started signing up.
+const signupFind = db.prepare("SELECT id, data FROM leads WHERE kind = 'signup' AND lower(email) = lower(?) ORDER BY id DESC LIMIT 1");
+const signupUpd = db.prepare('UPDATE leads SET name = ?, data = ? WHERE id = ?');
+async function saveSignupLead(email, name, more) {
+  email = String(email || '').trim().toLowerCase().slice(0, 160); name = String(name || '').trim().slice(0, 120);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return null;
+  const add = {}; Object.entries(more || {}).forEach(([k, v]) => { v = String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 300); if (v) add[k] = v; });
+  const was = await signupFind.get(email);
+  if (was) {
+    let d = {}; try { d = JSON.parse(was.data || '{}') || {}; } catch (_) {}
+    if (d.finished === 'yes') delete add.finished; // a later visit to the form does not undo a finished sign-up
+    Object.keys(add).filter(k => k.startsWith('utm_') && d[k]).forEach(k => delete add[k]); // keep the first campaign that brought them
+    await signupUpd.run(name || was.name || '', JSON.stringify(Object.assign(d, add)), was.id);
+    return { id: was.id, isNew: false };
+  }
+  const id = Number((await leadIns.run('signup', email, name, JSON.stringify(Object.assign({ page: 'start', finished: 'no' }, add)), Date.now())).lastInsertRowid);
+  return { id, isNew: true };
+}
+// The campaign tags as lead fields (utm_source, ..., utm_landing), the way the website forms send them.
+const utmFields = o => { const t = attribution.clean(o) || {}, r = {}; Object.keys(t).forEach(k => r[k === 'landing' ? 'utm_landing' : k] = t[k]); return r; };
+async function signupLead(req, res) {
+  if (!auth.limit('signup-lead:' + ip(req), 30, 3600e3)) return json(res, { error: 'Too many requests' }, 429);
+  const b = await jsonBody(req, 8e3);
+  if (b.company_website) return json(res, { ok: true }); // honeypot
+  const name = String(b.name || '').trim();
+  if (name.length < 2) return json(res, { error: 'Enter your name.' }, 400);
+  const r = await saveSignupLead(b.email, name, Object.assign({ business: b.business, plan: b.plan, billing: b.annual ? 'yearly' : b.annual === false ? 'monthly' : '', offer: b.offer, listing: /^https?:\/\//.test(String(b.listing || '')) ? b.listing : '' }, utmFields(b.utm)));
+  if (!r) return json(res, { error: 'Enter a valid email.' }, 400);
+  json(res, { ok: true });
+}
 async function lead(req, res) {
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type' };
   if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', cors);
@@ -1631,6 +1670,7 @@ async function runTick(t) {
   bg('host email', hostMail.run(t));
   bg('campaigns', campaigns.run(t));
   bg('flows', flows.run(t));
+  bg('team mail', inbox().run(t)); // emails the team scheduled in /admin/mail
   if (last.domains === t) bg('tps', dialler(null).screen(25)); // TPS and CTPS screening before anyone calls (only with an API key, within the monthly cap)
   if (last.domains === t) bg('sales', sales(null).nextSteps(t));
   if (!process.env.TEST_SQL || process.env.EMAIL_FINDER === '1') bg('email finder', emailFinder.run(15, 5).then(() => emailFinder.companies(15, 5))); // public contact emails for the call list, from hosts' own websites (research only, sends nothing) // every open deal keeps a next step (every 10 minutes)

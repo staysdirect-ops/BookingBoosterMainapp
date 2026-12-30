@@ -234,11 +234,15 @@ module.exports = function ({ cfg, ws, db, log }) {
   /* ---------- one workspace, from a change or the scheduled tick ---------- */
   // Changes made close together (a host saving several prices in a row) wait a few seconds and go as one update.
   // One run per workspace at a time; a run that has not started yet takes in every change made before it starts.
-  const running = new Map(), waiting = new Map();
+  // The wait restarts with each new change, up to a minute in all, so a host editing several nights goes as one update.
+  const running = new Map(), waiting = new Map(), due = new Map();
   function run(w, opts = {}) {
-    if (!opts.force && waiting.has(w.id)) return waiting.get(w.id);
+    const ms = +C.batchMs > 0 ? +C.batchMs : 0;
+    if (!opts.force && waiting.has(w.id)) { const d = due.get(w.id); if (d) d.at = Math.min(d.first + 60000, Date.now() + ms); return waiting.get(w.id); }
     const prev = running.get(w.id) || Promise.resolve();
-    const next = prev.then(() => (+C.batchMs > 0 ? sleep(+C.batchMs) : null)).then(() => { if (waiting.get(w.id) === next) waiting.delete(w.id); return runNow(w.id, opts); }).catch(e => log('hub', w.id, e.message));
+    const d = { first: Date.now(), at: Date.now() + ms }; if (!opts.force) due.set(w.id, d);
+    const settle = async () => { while (ms && Date.now() < d.at) await sleep(Math.max(50, d.at - Date.now())); };
+    const next = prev.then(settle).then(() => { if (waiting.get(w.id) === next) { waiting.delete(w.id); due.delete(w.id); } return runNow(w.id, opts); }).catch(e => log('hub', w.id, e.message));
     if (!opts.force) waiting.set(w.id, next);
     running.set(w.id, next); next.finally(() => { if (running.get(w.id) === next) running.delete(w.id); if (waiting.get(w.id) === next) waiting.delete(w.id); });
     return next;
