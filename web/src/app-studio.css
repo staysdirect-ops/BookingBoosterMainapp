@@ -245,3 +245,11 @@
 .sb .sb-tip { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 0 0 12px; color: var(--muted); }
 .sb .sb-tip .ic { width: 16px; height: 16px; flex: none; margin-top: 2px; }
 .sb .sb-left { display: grid; gap: 0; min-width: 0; }
+
+/* what the last "Ask for changes" did */
+.sb .sb-ask > small { display: block; font-size: 12px; margin-top: 6px; }
+.sb .sb-askres { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
+.sb .sb-askres li { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.4; }
+.sb .sb-askres li > .ic { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+.sb .sb-askres li.ok > .ic { color: var(--good, #1f9d55); } .sb .sb-askres li.no > .ic { color: var(--warn, #c98a00); }
+.sb .sb-tries { margin-top: 8px; } .sb .sb-tries .chip { font-size: 12px; background: var(--surface); }

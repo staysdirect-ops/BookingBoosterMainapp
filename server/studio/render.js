@@ -44,6 +44,8 @@ function css(L) {
   let x = '';
   x += L.texture === 'grain' ? 'body::after{opacity:.06}' : L.texture === 'paper' ? 'body::after{opacity:.045}' : 'body::after{display:none}';
   if (L.dark) x += 'body::after{mix-blend-mode:screen;opacity:.035}';
+  // on a dark page the words-only top banner stays dark too (on a light page it is the one dark band)
+  if (L.dark) x += '.h-type{--deep:var(--bg2);--deepInk:var(--ink);--deepMut:var(--mut);--acD:var(--acT);--dBtn:var(--ac);--dBtnI:var(--acInk)}.nav.ov.ovt{color:var(--ink)}.nav.ov.ovt .btn{background:var(--ac);color:var(--acInk);border-color:var(--ac)}';
   if (L.italicHead) x += '.disp{font-style:italic}.disp em{font-style:normal}';
   // buttons: the booking card, phone bar and forms always keep a solid button, so the main action never fades
   const keep = ':not(.card .btn):not(.mbar .btn):not(.fn-form .btn)';
@@ -83,6 +85,7 @@ p{margin:0 0 1.1em}.mut{color:var(--mut)}.num{font-variant-numeric:tabular-nums 
 .nav ul{display:flex;gap:30px;list-style:none;margin:0;padding:0}.nav li a{text-decoration:none;font-size:14px;font-weight:500;letter-spacing:.04em;opacity:.82}.nav li a:hover{opacity:1}
 .nav .btn{min-height:42px;padding:0 20px;font-size:14px}
 .nav.ov{color:#fff}.nav.ov .btn{background:#fff;color:#111;border-color:#fff}
+.nav.ov.ovt{color:var(--deepInk)}.nav.ov.ovt .btn{background:var(--deepInk);color:var(--deep);border-color:var(--deepInk)}
 .nav.solid{background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px);color:var(--ink);box-shadow:0 1px 0 var(--line)}
 .nav.solid .btn{background:var(--ac);color:var(--acInk);border-color:var(--ac)}
 @media(max-width:900px){.nav ul{display:none}}
@@ -425,10 +428,10 @@ const R = {
   },
 };
 
-function nav(f, c, types, overlay, kind) {
+function nav(f, c, types, overlay, kind, onDeep) {
   const links = [['stay', 'The stay', 'story'], ['gallery', 'Gallery', 'gallery'], ['area', 'Area', 'area'], ['reviews', 'Reviews', 'reviews'], ['faq', 'FAQ', 'faq']].filter(x => types.includes(x[2]));
   const wm = '<a class="wm" href="#top">' + esc(c.wordmark || f.short || f.name) + '</a>', ul = '<ul>' + links.map(x => '<li><a href="#' + x[0] + '">' + x[1] + '</a></li>').join('') + '</ul>', bt = '<a class="btn" href="#book">Check dates</a>';
-  const cls = kind === 'centered' ? ' n-cen' : kind === 'minimal' ? ' n-min' : '';
+  const cls = (kind === 'centered' ? ' n-cen' : kind === 'minimal' ? ' n-min' : '') + (onDeep ? ' ovt' : '');
   return '<nav class="nav' + (overlay ? ' ov' : ' solid') + cls + '" id="nav" aria-label="Main"><div class="w">' + (kind === 'centered' ? ul + wm + bt : kind === 'minimal' ? wm + bt : wm + ul + bt) + '</div></nav>';
 }
 function footer(f, c, url) {
@@ -533,7 +536,7 @@ function site(s, p, spec, ctx) {
   const title = c.seoTitle || seo.titleOf(p), description = c.seoDescription || seo.descOf(p);
   const boot = { book: { url: ctx.bookUrl, pid: p.id, nightly: f.nightly, weekend: f.weekend, cleaning: f.cleaning, pets: f.pets, petFee: f.petFee, minNights: f.minNights, maxGuests: f.maxGuests, today: ctx.today, blocked: ctx.blocked || [], promos: ctx.promos || {}, stripe: !!ctx.stripe, bank: ctx.bank && ctx.bank.on ? { days: ctx.bank.days || 7 } : null, business: f.business } };
   return head({ look: L, title, description, robots: ctx.preview ? 'noindex' : null, preload: overlay || (heroSec && heroSec.variant !== 'type') ? (f.photos[0] || {}).url : null, extra: ctx.preview ? '' : seo.head(s, p, ctx.url) }) +
-    '<body><a class="skip" href="#book">Skip to booking</a>' + nav(f, c, types, overlay || typeHero, L.nav) + '<main>' + body + '</main>' + footer(f, c, ctx.url) +
+    '<body><a class="skip" href="#book">Skip to booking</a>' + nav(f, c, types, overlay || typeHero, L.nav, typeHero && !overlay) + '<main>' + body + '</main>' + footer(f, c, ctx.url) +
     (ctx.banner ? '<div style="position:fixed;left:50%;top:86px;transform:translateX(-50%);z-index:70;background:#111;color:#fff;font:600 13px/1 system-ui;padding:10px 16px;border-radius:999px;box-shadow:0 10px 30px -10px rgba(0,0,0,.4)">' + ctx.banner + '</div>' : '') +
     '<script>window.__ST__=' + JSON.stringify(boot).replace(/</g, '\\u003c') + '</script><script>' + CLIENT + '</script>' +
     (ctx.edit ? '<script>window.__COPY__=' + JSON.stringify(c).replace(/</g, '\\u003c') + '</script><script>' + EDIT + '</script>' : '') + '</body></html>';
