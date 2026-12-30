@@ -119,14 +119,14 @@ module.exports = function ({ cfg, ws, db, log }) {
     const i = s.integrations.find(x => x.id === 'hub'); const today = s.today;
     for (const p of s.properties) {
       const m = (i.map || {})[p.id]; if (!m || !m.rate) continue;
-      const bl = BB.q.blocked(p.id); const avail = [], rates = [];
+      const bl = BB.q.blocked(p.id); const avail = [], price = [], min = [];
       for (let k = 0; k < DAYS; k++) {
         const d = ical.addDay(today, k);
         avail.push([d, bl.has(d) ? 0 : 1]);
-        if (prices) rates.push([d, (+BB.nightPrice(p, d) || 0).toFixed(2) + '/' + BB.nightMin(p, d)]);
+        if (prices) { price.push([d, (+BB.nightPrice(p, d) || 0).toFixed(2)]); min.push([d, String(BB.nightMin(p, d))]); }
       }
       const runs = list => { const r = []; for (const [d, v] of list) { const last = r[r.length - 1]; if (last && last.v === v && ical.addDay(last.to, 1) === d) last.to = d; else r.push({ from: d, to: d, v }); } return r; };
-      out[p.id] = { m, avail: runs(avail), rates: prices ? runs(rates) : null };
+      out[p.id] = { m, avail: runs(avail), price: prices ? runs(price) : null, min: prices ? runs(min) : null };
     }
     return out;
   }
@@ -136,6 +136,20 @@ module.exports = function ({ cfg, ws, db, log }) {
   // first set up, or when asked for (force), never on a timer.
   const expand = runs => { const m = new Map(); for (const r of runs || []) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) m.set(d, r.v); return m; };
   const changed = (prev, next) => { if (!prev) return next; const old = expand(prev); const out = []; for (const r of next) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) if (old.get(d) !== r.v) { const last = out[out.length - 1]; if (last && last.v === r.v && ical.addDay(last.to, 1) === d) last.to = d; else out.push({ from: d, to: d, v: r.v }); } return out; };
+  // Price and minimum stay are compared on their own, so a price change sends only the rate and a minimum stay change
+  // only min_stay_arrival (Channex reads a restriction carrying both as a snapshot, not a delta).
+  const split = (runs, k) => runs && runs.map(r => ({ from: r.from, to: r.to, v: String(r.v).split('/')[k] })); // homes saved before the split
+  function restrictionRuns(dp, dm) {
+    const night = new Map();
+    for (const r of dp) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) night.set(d, Object.assign(night.get(d) || {}, { rate: r.v }));
+    for (const r of dm) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) night.set(d, Object.assign(night.get(d) || {}, { min_stay_arrival: +r.v }));
+    const out = [];
+    for (const d of [...night.keys()].sort()) {
+      const v = night.get(d), key = JSON.stringify(v), last = out[out.length - 1];
+      if (last && last.key === key && ical.addDay(last.to, 1) === d) last.to = d; else out.push({ from: d, to: d, key, v });
+    }
+    return out;
+  }
   // All homes' changes go in one call for open nights and one for prices and minimum stays, as Channex asks.
   async function push(w, { force } = {}) {
     const i = w.state.integrations.find(x => x.id === 'hub'); const last = Object.assign({}, i.last || {}); const status = {}; const tasks = [];
@@ -143,11 +157,13 @@ module.exports = function ({ cfg, ws, db, log }) {
     for (const [pid, P] of Object.entries(plan(w))) {
       const was = force ? {} : (last[pid] || {});
       const da = changed(was.avail, P.avail);
-      const dr = P.rates ? changed(was.rates, P.rates).filter(r => +r.v.split('/')[0] > 0) : [];
+      const dp = P.price ? changed(was.price || split(was.rates, 0), P.price).filter(r => +r.v > 0) : [];
+      const dm = P.min ? changed(was.min || split(was.rates, 1), P.min) : [];
+      const dr = restrictionRuns(dp, dm);
       for (const r of da) av.push({ property_id: P.m.property, room_type_id: P.m.room, date_from: r.from, date_to: r.to, availability: r.v });
-      for (const r of dr) { const [rate, min] = r.v.split('/'); rs.push({ property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to, rate, min_stay_arrival: +min }); }
+      for (const r of dr) rs.push(Object.assign({ property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to }, r.v));
       if (da.length || dr.length) props.add(P.m.property);
-      next[pid] = { avail: P.avail, rates: P.rates || null, at: (da.length || dr.length) ? Date.now() : (was.at || Date.now()), n: [da.length, dr.length] };
+      next[pid] = { avail: P.avail, price: P.price || null, min: P.min || null, at: (da.length || dr.length) ? Date.now() : (was.at || Date.now()), n: [da.length, dr.length] };
     }
     let err = null;
     try {
@@ -252,8 +268,13 @@ module.exports = function ({ cfg, ws, db, log }) {
     if (!opts.force && waiting.has(w.id)) { const d = due.get(w.id); if (d) d.at = Math.min(d.first + 60000, Date.now() + ms); return waiting.get(w.id); }
     const prev = running.get(w.id) || Promise.resolve();
     const d = { first: Date.now(), at: Date.now() + ms }; if (!opts.force) due.set(w.id, d);
+    // On Supabase, saves can land on different copies of the server, so the wait is also written down: each change
+    // claims the run, and after the quiet spell only the newest claim sends; older ones step aside.
+    const me = crypto.randomBytes(6).toString('hex'); const key = 'channex:due:' + w.id;
+    const claim = async () => { if (!ms || opts.force) return; const r = await kvGet.get(key).catch(() => null), o = r ? JSON.parse(r.v) : null; const first = o && o.at > Date.now() - 1000 ? o.first : Date.now(); d.first = Math.min(d.first, first); d.at = Math.min(first + 60000, d.at); await kvSet.run(key, JSON.stringify({ id: me, first, at: d.at })); };
+    const mine = async () => { if (!ms || opts.force) return true; const r = await kvGet.get(key).catch(() => null), o = r ? JSON.parse(r.v) : null; return !o || o.id === me; };
     const settle = async () => { while (ms && Date.now() < d.at) await sleep(Math.max(50, d.at - Date.now())); };
-    const next = prev.then(settle).then(() => { if (waiting.get(w.id) === next) { waiting.delete(w.id); due.delete(w.id); } return runNow(w.id, opts); }).catch(e => log('hub', w.id, e.message));
+    const next = prev.then(claim).then(settle).then(async () => { if (waiting.get(w.id) === next) { waiting.delete(w.id); due.delete(w.id); } if (!(await mine())) return; return runNow(w.id, opts); }).catch(e => log('hub', w.id, e.message));
     if (!opts.force) waiting.set(w.id, next);
     running.set(w.id, next); next.finally(() => { if (running.get(w.id) === next) running.delete(w.id); if (waiting.get(w.id) === next) waiting.delete(w.id); });
     return next;

@@ -262,7 +262,7 @@ test('a booking made in Channex itself arrives through the webhook by its revisi
   } finally { f.restore(); }
 });
 
-test('prices and minimum stays set on the calendar go out as only those nights, and changes saved close together go as one call', async () => {
+test('prices and minimum stays set on the calendar go out as only those nights and only the field that changed, in one call', async () => {
   const { w, cx, cfg } = rig({ paying: [{ addon: true }], minHosts: 0 });
   const s = w.state; const f = fakeFetch(channexApi([]));
   try {
@@ -282,16 +282,18 @@ test('prices and minimum stays set on the calendar go out as only those nights, 
     assert.equal(sent.filter(x => x.path === '/api/v1/availability').length, 0, 'open nights did not change');
     const v = rs[0].body.values.map(x => [x.property_id, x.date_from, x.date_to, x.rate, x.min_stay_arrival]);
     assert.deepEqual(v.sort(), [
-      [i.map[p.id].property, d1, d1, '333.00', p.minNights],
-      [i.map[q.id].property, d2, ical.addDay(d2, 2), '312.66', 3],
-      [i.map[p.id].property, d3, d3, w.BB.nightPrice(p, d3).toFixed(2), 5],
+      [i.map[p.id].property, d1, d1, '333.00', undefined], // price only
+      [i.map[q.id].property, d2, ical.addDay(d2, 2), '312.66', 3], // both changed
+      [i.map[p.id].property, d3, d3, undefined, 5], // minimum stay only
     ].sort());
+    assert.ok(rs[0].body.values.every(x => Object.keys(x).length === ('rate' in x) + ('min_stay_arrival' in x) + 4), 'no other fields ride along');
+    assert.ok(!('min_stay_arrival' in rs[0].body.values.find(x => x.date_from === d1)) && !('rate' in rs[0].body.values.find(x => x.date_from === d3)));
     assert.equal(w.BB.quote(p.id, d1, ical.addDay(d1, 1)).nightly, 333, 'the booking site charges the same price');
     assert.match(w.BB.quote(p.id, d3, ical.addDay(d3, 2)).problems.join(' '), /Minimum stay is 5 nights/);
     assert.equal(w.BB.act.setNights(p.id, d1, ical.addDay(d1, 1), { price: 0 }).ok, false, 'a zero price is refused');
     w.BB.act.setNights(p.id, d1, ical.addDay(d1, 1), { price: null, min: null }); await cx.run(w);
     const back = f.calls.filter(x => x.path === '/api/v1/restrictions').pop().body.values;
-    assert.deepEqual(back.map(x => [x.date_from, x.rate]), [[d1, w.BB.nightPrice(p, d1).toFixed(2)]], 'back to the usual price');
+    assert.deepEqual(back.map(x => [x.date_from, x.rate, x.min_stay_arrival]), [[d1, w.BB.nightPrice(p, d1).toFixed(2), undefined]], 'back to the usual price, and only the price');
   } finally { f.restore(); }
 });
 
@@ -336,4 +338,25 @@ test('the Supabase adapter lets only the signed webhooks in without the pass-thr
   assert.strictEqual((await R('/admin', 'GET', {})).status, 404);
   assert.strictEqual((await R('/admin', 'GET', { 'x-bb-proxy': 'k'.repeat(32) })).status, 200);
   assert.strictEqual(seen.length, 6);
+});
+
+test('changes saved on two copies of the server still go to Channex as one update', async () => {
+  const { w, db, cfg, cx } = rig({ paying: [{ addon: true }], minHosts: 0 });
+  const cx2 = makeChannex({ cfg, ws: { open: async () => w, withWs: async () => {} }, db, log: () => {} });
+  const s = w.state; const f = fakeFetch(channexApi([]));
+  try {
+    w.BB.act.joinAllChannels(true); w.drainEffects(); await cx.gate(true); await cx.run(w);
+    cfg.channex.batchMs = 150;
+    const [p] = s.properties; const d1 = ical.addDay(s.today, 200), d2 = ical.addDay(s.today, 220);
+    const n0 = f.calls.length;
+    w.BB.act.setNights(p.id, d1, ical.addDay(d1, 1), { min: 4 }); const a = cx.run(w);
+    await new Promise(r => setTimeout(r, 60));
+    w.BB.act.setNights(p.id, d2, ical.addDay(d2, 1), { min: 6 }); const b = cx2.run(w);
+    await new Promise(r => setTimeout(r, 140)); // the first copy's own wait is over by now, but the second change restarted it
+    assert.equal(f.calls.slice(n0).filter(x => x.path === '/api/v1/restrictions').length, 0, 'the first copy stepped aside');
+    await Promise.all([a, b]);
+    const rs = f.calls.slice(n0).filter(x => x.path === '/api/v1/restrictions');
+    assert.equal(rs.length, 1, 'one restrictions call');
+    assert.deepEqual(rs[0].body.values.map(x => [x.date_from, x.min_stay_arrival, 'rate' in x]).sort(), [[d1, 4, false], [d2, 6, false]]);
+  } finally { f.restore(); }
 });
