@@ -9,7 +9,7 @@ const { Readable } = require('node:stream');
 const crypto = require('node:crypto');
 
 // Signed webhooks that may come straight to the function (see server/hook-base.js). Each checks its own signature.
-const OPEN = ['/webhooks/channex', '/webhooks/stripe', '/webhooks/resend', '/webhooks/manychat', '/webhooks/manychat/explainer', '/webhooks/manychat/guide'];
+const OPEN = ['/webhooks/channex', '/webhooks/stripe', '/webhooks/resend', '/webhooks/manychat', '/webhooks/manychat/explainer', '/webhooks/manychat/guide', '/webhooks/manychat/message'];
 
 module.exports = function (app, { proxyKey, prefix }) {
   let key = null; // the key comes from the PROXY_KEY secret, or from the database (kv 'config:proxy_key')

@@ -120,7 +120,7 @@ const CATS = ['My templates', 'Onboarding', 'Sales', 'Support', 'Marketing', 'Pr
 const TEAMS = [['support', 'Support', /contact|help|support|question/], ['sales', 'Sales', /sales|demo|call|audit|fee|calc|quote|pricing|start/], ['onboarding', 'Onboarding', /onboard|setup|signup|sign-up|welcome/],
   ['accounts', 'Accounts', /account|billing|invoice|renew/], ['partnerships', 'Partnerships', /partner|affiliate|agency/], ['marketing', 'Marketing', /guide|newsletter|webinar|checklist|playbook/]];
 
-module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, channex }) {
+module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, channex, manychat }) {
   const q = {
     leads: db.prepare("SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE coalesce(kind, '') <> 'import' AND coalesce(source, '') <> 'import' ORDER BY id DESC LIMIT 1000"),
     lead: db.prepare('SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE id = ?'),
@@ -134,6 +134,11 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     seq: db.prepare('SELECT seq, idx, status, next_at FROM lead_seq WHERE lead_id = ?'),
     user: db.prepare('SELECT u.name, u.workspace_id, w.billing_status FROM users u LEFT JOIN workspaces w ON w.id = u.workspace_id WHERE lower(u.email) = lower(?) LIMIT 1'),
     spam: db.prepare("SELECT email, reason, detail, at FROM email_suppress ORDER BY at DESC LIMIT 100"),
+    dms: db.prepare('SELECT id, channel, dir, text, meta, created_at FROM dm_messages WHERE sub = ? ORDER BY id ASC LIMIT 300'),
+    dmLast: db.prepare('SELECT sub, max(created_at) AS at FROM dm_messages GROUP BY sub'),
+    dmLastIn: db.prepare("SELECT max(created_at) AS at FROM dm_messages WHERE sub = ? AND dir = 'in'"),
+    dmChannels: db.prepare("SELECT channel, max(created_at) AS at FROM dm_messages WHERE dir = 'in' GROUP BY channel"),
+    dmIns: db.prepare('INSERT INTO dm_messages (sub, channel, dir, text, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
   };
   const P0 = x => { try { return x ? JSON.parse(x) : {}; } catch (_) { return {}; } };
   const now = () => Date.now();
@@ -162,11 +167,16 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
   async function status() {
     const mcKey = !!(cfg.manychat && cfg.manychat.secret) || String(((await q.kvGet.get('config:manychat_secret')) || {}).v || '').length >= 16;
     const mcOk = +(((await q.kvGet.get('manychat:last_ok')) || {}).v || 0);
+    const api = manychat && manychat.hasApiKey ? await manychat.hasApiKey().catch(() => false) : false;
+    const seen = {}; for (const r of await q.dmChannels.all().catch(() => [])) seen[r.channel] = +r.at;
     const cxKey = !!(cfg.channex && cfg.channex.key), cxLive = cxKey && /app\.channex\.io/.test(String(cfg.channex.base || ''));
-    const mc = mcKey && mcOk ? ['on', 'Connected through ManyChat. Replies are sent in ManyChat for now.'] : mcKey ? ['wait', 'ManyChat key saved, waiting for the first DM'] : ['off', 'Waiting on ManyChat Pro and its key'];
+    // A DM channel is "on" only once a real message from it has reached us; replies from here need the ManyChat API key too.
+    const dm = k => seen[k] ? ['on', 'Synced through ManyChat. ' + (api ? 'Replies typed here go out through ManyChat.' : 'Add the ManyChat API key to reply from here; until then reply in ManyChat.')]
+      : !mcKey ? ['off', 'Waiting on ManyChat and its key'] : mcOk ? ['wait', 'ManyChat is connected, waiting for the first ' + CH[k].label + ' message'] : ['wait', 'ManyChat key saved, waiting for the first message'];
+    const mc = { instagram: dm('instagram'), messenger: dm('messenger'), whatsapp: seen.whatsapp ? dm('whatsapp') : ['off', 'WhatsApp is not connected in ManyChat'] };
     const em = cfg.email.provider ? ['on', 'Sending through ' + (cfg.email.provider === 'resend' ? 'Resend' : 'Postmark') + '. Replies land in the team mailbox.'] : ['off', 'Email sending is not switched on'];
     const cx = cxLive ? ['on', 'Connected through Channex'] : cxKey ? ['wait', 'Channex test account, waiting for certification'] : ['off', 'Not connected'];
-    return { email: em, airbnb: cx, booking: cx, chat: ['on', 'Website forms come in here'], instagram: mc, messenger: mc, whatsapp: mcKey && mcOk ? ['wait', 'Not set up in ManyChat yet'] : mc, linkedin: ['off', 'Not connected'] };
+    return { email: em, airbnb: cx, booking: cx, chat: ['on', 'Website forms come in here'], instagram: mc.instagram, messenger: mc.messenger, whatsapp: mc.whatsapp, linkedin: ['off', 'Not connected'], dmApi: api };
   }
 
   /* ---------- conversations (from leads) ---------- */
@@ -179,7 +189,7 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
   function convo(l, st) {
     const d = P0(l.data), ch = channelOf(l, d), kind = String(l.kind || '');
     const guide = d.guide && GUIDES[d.guide] ? GUIDES[d.guide].title : '';
-    const title = kind === 'manychat-guide' ? 'Asked for ' + (guide || 'a free guide') : kind === 'manychat-sales' ? 'Wants to talk' + (d.topic ? ' about ' + d.topic : '') : kind === 'manychat-contact' ? 'Started a chat'
+    const title = kind === 'manychat-chat' ? (d.message ? String(d.message).split('\n')[0].slice(0, 70) : 'Sent a DM') : kind === 'manychat-guide' ? 'Asked for ' + (guide || 'a free guide') : kind === 'manychat-sales' ? 'Wants to talk' + (d.topic ? ' about ' + d.topic : '') : kind === 'manychat-contact' ? 'Started a chat'
       : kind === 'signup' ? (d.finished === 'yes' ? 'Signed up' : 'Started signing up, not finished')
       : d.subject ? String(d.subject) : d.message ? String(d.message).split('\n')[0].slice(0, 70) : human(kind);
     const cat = kind === 'signup' ? 'Sign-up' : /guide|playbook|checklist/.test(kind) || guide ? 'Guide request' : /sales|demo|call|quote|pricing|start/.test(kind) ? 'Sales enquiry' : /partner|affiliate/.test(kind) ? 'Partnership' : /audit|fee|calc/.test(kind) ? 'Free check' : 'Enquiry';
@@ -187,12 +197,14 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     const text = d.message ? String(d.message) : kind === 'manychat-guide' ? 'Hi, I would like ' + (guide || 'the free guide') + ', please.' : fields.length ? fields.map(([k, v]) => human(k) + ': ' + v).join('\n') : 'Sent the ' + human(kind).toLowerCase() + ' form.';
     const s = st || {};
     const teams = TEAMS.filter(t => t[2].test(kind + ' ' + (d.page || '') + ' ' + (d.topic || ''))).map(t => t[0]);
-    return { id: String(l.id), lead: l, d, ch, kind, title, cat, text, fields, name: l.name || (d.instagram ? '@' + d.instagram : '') || (l.email ? l.email.split('@')[0] : 'Visitor'), email: l.email || '', phone: l.phone || d.phone || '',
+    return { id: String(l.id), sub: l.source === 'manychat' && /^\d{3,24}$/.test(String(d.subscriber_id || '')) ? String(d.subscriber_id) : '', lead: l, d, ch, kind, title, cat, text, fields, name: l.name || (d.instagram ? '@' + d.instagram : '') || (l.email ? l.email.split('@')[0] : 'Visitor'), email: l.email || '', phone: l.phone || d.phone || '',
       at: +l.created_at, last: Math.max(+l.created_at, s.lastAt || 0), st: s, resolved: !!s.resolved, star: !!s.star, assignee: s.assignee || '', snoozed: s.snooze && s.snooze > now(), followUp: s.followUp || '', unread: !s.seen, teams: teams.length ? teams : ['support'] };
   }
   async function conversations() {
-    const st = await states(), lm = {}; for (const r of await q.lastMail.all()) lm[r.r] = +r.at;
-    return (await q.leads.all()).map(l => { const c = convo(l, st[String(l.id)]); if (c.email && lm[c.email.toLowerCase()] > c.last) c.last = lm[c.email.toLowerCase()]; return c; }).sort((a, b) => b.last - a.last);
+    const st = await states(), lm = {}, dl = {}; for (const r of await q.lastMail.all()) lm[r.r] = +r.at;
+    for (const r of await q.dmLast.all().catch(() => [])) dl[r.sub] = +r.at;
+    return (await q.leads.all()).map(l => { const c = convo(l, st[String(l.id)]); if (c.email && lm[c.email.toLowerCase()] > c.last) c.last = lm[c.email.toLowerCase()];
+      if (c.sub && dl[c.sub] > c.last) { c.last = dl[c.sub]; if (!(+c.st.seen >= dl[c.sub])) c.unread = true; } return c; }).sort((a, b) => b.last - a.last);
   }
   async function setState(id, patch, ev) {
     const k = 'inbox:c:' + id, s = await kvJ(k); Object.assign(s, patch);
@@ -325,28 +337,34 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     if (sel) {
       const mails = sel.email ? await q.mails.all(sel.email, 'email') : [];
       const seq = await q.seq.get(+sel.id).catch(() => null);
-      const msgs = [{ inbound: true, at: sel.at, text: sel.text }].concat(mails.map(m => { const mt = P0(m.meta); return { at: +m.created_at, subject: m.subject, text: m.body || '', status: m.status, team: mt.team, auto: !mt.team }; }));
+      const dms = sel.sub ? await q.dms.all(sel.sub).catch(() => []) : [];
+      // A ManyChat contact shows its real DM messages (both sides); a website lead shows what it sent us.
+      const first = dms.length ? dms.map(x => ({ inbound: x.dir === 'in', dm: true, dch: x.channel, at: +x.created_at, text: x.text || '', bot: x.dir === 'bot', status: P0(x.meta).status, by: P0(x.meta).by }))
+        : [{ inbound: true, at: sel.at, text: sel.text }];
+      const msgs = first.concat(mails.map(m => { const mt = P0(m.meta); return { at: +m.created_at, subject: m.subject, text: m.body || '', status: m.status, team: mt.team, auto: !mt.team }; })).sort((a, b) => a.at - b.at);
       const bubble = m => m.inbound
         ? '<div class="msg"><span class="mav" style="--h:' + hue(sel.name) + '">' + E(initials(sel.lead.name, sel.email)) + '</span><div class="mb"><div class="mh"><b>' + E(sel.name) + '</b><span>· ' + E(when(m.at)) + ' · via ' + E(CH[sel.ch].label) + '</span><span class="mch">' + mark(sel.ch, 20) + '</span></div><div class="mt">' + E(m.text).replace(/\n/g, '<br>') + '</div></div></div>'
+        : m.dm ? '<div class="msg out"><span class="mav bb">BB</span><div class="mb"><div class="mh"><b>' + (m.bot ? 'BookingBooster (automatic)' : 'You (BookingBooster)') + '</b><span>· ' + E(when(m.at)) + ' · ' + E(CH[m.dch] ? CH[m.dch].label : 'DM') + '</span>' + (m.status === 'failed' ? '<em class="pill bad">Not delivered</em>' : '') + '</div><div class="mt">' + E(m.text).replace(/\n/g, '<br>') + '</div></div></div>'
         : '<div class="msg out"><span class="mav bb">BB</span><div class="mb"><div class="mh"><b>' + (m.auto ? 'BookingBooster (automatic email)' : 'You (BookingBooster)') + '</b><span>· ' + E(when(m.at)) + ' · Email</span>' + (m.status && !['sent', 'delivered', 'opened', 'clicked'].includes(m.status) ? '<em class="pill ' + (m.status === 'failed' || m.status === 'bounced' ? 'bad' : 'warn') + '">' + E(m.status === 'test' ? 'Held, email is off' : m.status) + '</em>' : '') + '</div>' +
           (m.subject ? '<div class="msub">' + E(m.subject) + '</div>' : '') + '<div class="mt">' + E(String(m.text).slice(0, 1800)).replace(/\n/g, '<br>') + '</div></div></div>';
       const draft = sel.st.draft ? '<div class="msg out draft"><span class="mav bb">BB</span><div class="mb"><div class="mh"><b>You (BookingBooster)</b><em class="pill info">Draft</em></div><div class="mt">' + E(sel.st.draft).replace(/\n/g, '<br>') + '</div></div></div>' : '';
       const canEmail = !!sel.email && st.email[0] === 'on';
-      const replyCh = sp.get('via') && CH[sp.get('via')] ? sp.get('via') : 'email';
+      const canDm = !!sel.sub && st.dmApi && ['instagram', 'messenger', 'whatsapp'].includes(sel.ch);
+      const replyCh = sp.get('via') && CH[sp.get('via')] ? sp.get('via') : canDm && !canEmail ? sel.ch : 'email';
       const chMenu = '<details class="dd chsel"><summary>Reply on ' + mark(replyCh, 18) + '<b>' + E(CH[replyCh].label) + '</b>' + ic('down') + '</summary><div class="menu up">' + KEYS.map(k => {
-        const ok = k === 'email' ? !!sel.email && st.email[0] === 'on' : false;
+        const ok = k === 'email' ? !!sel.email && st.email[0] === 'on' : canDm && k === sel.ch;
         return ok ? '<a href="' + qs({ via: k === 'email' ? '' : k }) + '"' + (k === replyCh ? ' class="on"' : '') + '>' + mark(k, 18) + '<span>' + E(CH[k].long) + '</span>' + (k === replyCh ? ic('check') : '') + '</a>'
           : '<span class="dis" title="' + E(k === 'email' && !sel.email ? 'No email address for this contact' : st[k][1]) + '">' + mark(k, 18) + '<span>' + E(CH[k].long) + '</span><small>' + E(k === 'email' && !sel.email ? 'No address' : st[k][0] === 'on' ? (k === 'chat' ? 'Reply by email' : 'Reply in ManyChat') : 'Not connected') + '</small></span>';
       }).join('') + '</div></details>';
       const tplOpts = TEMPLATES.map(t => '<a href="#" data-tpl="' + E(t.key) + '">' + E(t.name) + '</a>').join('');
-      const composer = '<form class="composer" method="post" action="/admin/inbox/c/' + sel.id + '/reply" id="rf"><input type="hidden" name="back" value="' + E(back) + '"><div class="ctools">' + chMenu +
+      const composer = '<form class="composer" method="post" action="/admin/inbox/c/' + sel.id + '/reply" id="rf"><input type="hidden" name="back" value="' + E(back) + '"><input type="hidden" name="via" value="' + E(replyCh) + '"><div class="ctools">' + chMenu +
         '<details class="dd"><summary>' + ic('tpl') + '<span>Use template</span>' + ic('down') + '</summary><div class="menu up">' + tplOpts + '</div></details>' +
         '<details class="dd"><summary>' + ic('user') + '<span>Personalise</span>' + ic('down') + '</summary><div class="menu up">' + [['first_name', 'First name'], ['name', 'Full name'], ['email', 'Email'], ['business', 'Business']].map(([k, l]) => '<a href="#" data-ins="{{' + k + '}}">' + l + '</a>').join('') + '</div></details>' +
         '<span class="sp"></span><button type="button" class="ib" data-date title="Add a follow-up date">' + ic('cal') + '</button><a class="ib" href="/admin/inbox/c/' + sel.id + '/snooze?back=' + encodeURIComponent(back) + '" data-post title="Snooze until tomorrow 8am">' + ic('clock') + '</a></div>' +
         '<div class="fmt">' + ['bold', 'italic', 'underline', 'ul', 'ol', 'link'].map(k => '<button type="button" class="ib" data-md="' + k + '" title="' + k + '">' + ic(k) + '</button>').join('') + '<button type="button" class="ib" data-attach title="Link a free guide">' + ic('image') + '</button><span class="sp"></span></div>' +
-        '<textarea name="text" id="rt" placeholder="' + (canEmail ? 'Write your reply to ' + E(firstName(sel.lead.name) || sel.email) + '…' : sel.email ? 'Email sending is not switched on yet. You can still save a draft.' : 'This contact has no email address. Reply in ManyChat.') + '">' + E(sel.st.draft || '') + '</textarea>' +
+        '<textarea name="text" id="rt" placeholder="' + (replyCh !== 'email' && canDm ? 'Write your ' + E(CH[replyCh].label) + ' reply to ' + E(firstName(sel.lead.name) || sel.name) + '…' : canEmail ? 'Write your reply to ' + E(firstName(sel.lead.name) || sel.email) + '…' : sel.email ? 'Email sending is not switched on yet. You can still save a draft.' : 'This contact has no email address. Reply in ManyChat.') + '">' + E(sel.st.draft || '') + '</textarea>' +
         '<div class="cfoot"><span class="sp"></span><button class="btn ghost ai" name="act" value="ai"' + (cfg.ai.anthropic ? '' : ' title="Add ANTHROPIC_API_KEY to switch on AI drafts"') + '>' + ic('spark') + '<span>AI improve</span>' + ic('down') + '</button>' +
-        '<button class="btn ghost" name="act" value="draft">Save draft</button><span class="split"><button class="btn primary" name="act" value="send"' + (canEmail && replyCh === 'email' ? '' : ' disabled') + '>' + ic('send') + '<span>Send via ' + E(CH[replyCh].label) + '</span></button><button type="button" class="btn primary caret" data-open-menu="sendm">' + ic('down') + '</button><div class="menu up" id="sendm"><button name="act" value="send_resolve">Send and resolve</button><button name="act" value="draft">Save as draft</button></div></span></div></form>';
+        '<button class="btn ghost" name="act" value="draft">Save draft</button><span class="split"><button class="btn primary" name="act" value="send"' + ((canEmail && replyCh === 'email') || (canDm && replyCh === sel.ch) ? '' : ' disabled') + '>' + ic('send') + '<span>Send via ' + E(CH[replyCh].label) + '</span></button><button type="button" class="btn primary caret" data-open-menu="sendm">' + ic('down') + '</button><div class="menu up" id="sendm"><button name="act" value="send_resolve">Send and resolve</button><button name="act" value="draft">Save as draft</button></div></span></div></form>';
       thread = '<section class="panel thread"><div class="th"><span class="thm">' + mark(sel.ch, 30) + '</span><div><h2>' + E(sel.name) + '</h2><p>' + E(CH[sel.ch].label) + ' message · ' + E(sel.cat) + '</p></div><span class="sp"></span>' +
         '<details class="dd"><summary class="ib" title="Tag">' + ic('tag') + '</summary><div class="menu">' + ['Prospect', 'Customer', 'Partnership', 'Hot lead', 'Not a fit'].map(t => '<form method="post" action="/admin/inbox/c/' + sel.id + '/tag"><input type="hidden" name="back" value="' + E(back) + '"><button name="tag" value="' + t + '">' + ((sel.st.tags || []).includes(t) ? '✓ ' : '') + t + '</button></form>').join('') + '</div></details>' +
         '<form method="post" action="/admin/inbox/c/' + sel.id + '/assign"><input type="hidden" name="back" value="' + E(back) + '"><button class="ib" title="' + (sel.assignee === myEmail ? 'Unassign me' : sel.assignee ? 'Assigned to ' + E(sel.assignee) + '. Take it' : 'Assign to me') + '">' + ic('assign') + '</button></form>' +
@@ -435,6 +453,14 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
       if (f.act === 'ai') { if (text) await setState(c.id, { draft: text }); return inboxPost(Object.assign(req, { method: 'GET' }), res, '/admin/inbox/c/' + c.id + '/ai', new URL('http://x/?back=' + encodeURIComponent(back))); }
       if (f.act === 'draft' || !f.act) { await setState(c.id, { draft: text }, { by, what: 'Saved a draft' }); return go('Draft saved.'); }
       if (!text) return go('Write a reply first.', true);
+      if (f.via && f.via !== 'email' && c.sub) {
+        // A DM reply goes back through ManyChat, on the channel the person wrote on.
+        let ok = true, err = '';
+        try { await manychat.sendText(c.sub, c.ch, fillT(text, vars(c))); } catch (e) { ok = false; err = e.message; }
+        await q.dmIns.run(c.sub, c.ch, 'out', fillT(text, vars(c)), JSON.stringify({ by, status: ok ? 'sent' : 'failed', error: err }), now());
+        await setState(c.id, Object.assign({ draft: '' }, f.act === 'send_resolve' && ok ? { resolved: now() } : {}), { by, what: ok ? 'Replied on ' + CH[c.ch].label : 'DM reply failed' });
+        return go(ok ? 'Sent on ' + CH[c.ch].label + '.' : 'Not sent: ' + err + (/24|window|tag/i.test(err) ? ' Instagram and Messenger only allow replies within 7 days of their last message.' : ''), !ok);
+      }
       if (!c.email) return go('This contact has no email address. Reply in ManyChat.', true);
       const v = vars(c), body = '<p>' + E(fillT(text, v)).split(/\n{2,}/).map(x => x.replace(/\n/g, '<br>')).join('</p><p>') + '</p>';
       const subj = 'Re: ' + (c.d.subject || (c.kind === 'manychat-guide' ? 'your free guide' : 'your message to BookingBooster'));

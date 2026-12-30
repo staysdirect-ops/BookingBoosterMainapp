@@ -44,6 +44,31 @@ module.exports = function ({ cfg, kv }) {
     if (r.skipped) return r;
     return mcApi('/fb/subscriber/addTagByName', { subscriber_id: Number(subscriber), tag_name: 'customer' });
   }
+  // One DM message, from an External Request with ManyChat's "Full Contact Data" body (or a plain { subscriber_id, channel, text } body).
+  // ManyChat sends the contact as it is now, so the words are last_input_text: what the person last typed or tapped.
+  // Returns { error } or { sub, channel, name, handle, email, phone, text, dir }.
+  function message(d) {
+    d = d || {};
+    const cf = d.custom_fields && typeof d.custom_fields === 'object' ? d.custom_fields : {};
+    const sub = String(d.subscriber_id || d.id || '').trim();
+    if (!/^\d{3,24}$/.test(sub)) return { error: 'No ManyChat contact id' };
+    let channel = String(d.channel || cf.bb_channel || '').toLowerCase();
+    if (!['instagram', 'messenger', 'whatsapp', 'facebook'].includes(channel)) channel = d.ig_id || d.ig_username ? 'instagram' : d.whatsapp_phone ? 'whatsapp' : 'messenger';
+    if (channel === 'facebook') channel = 'messenger';
+    const text = String(d.text != null ? d.text : d.last_input_text || '').trim().slice(0, 4000);
+    const dir = d.direction === 'out' ? 'out' : d.direction === 'bot' ? 'bot' : 'in';
+    const name = String(d.name || [d.first_name, d.last_name].filter(Boolean).join(' ') || '').trim().slice(0, 120);
+    return { sub, channel, name, handle: String(d.ig_username || '').trim().slice(0, 60), email: String(d.email || '').trim().slice(0, 160), phone: String(d.phone || d.whatsapp_phone || '').trim().slice(0, 30), text, dir };
+  }
+  // Sends a reply typed in our inbox to the person through ManyChat (needs the ManyChat API key). Instagram and Messenger
+  // only let a business reply within 24 hours of the person's last message, or 7 days with the HUMAN_AGENT tag for a person replying.
+  async function sendText(sub, channel, text) {
+    if (!/^\d{3,24}$/.test(String(sub || ''))) throw new Error('This contact has no ManyChat id');
+    const type = channel === 'instagram' ? 'instagram' : channel === 'whatsapp' ? 'whatsapp' : 'messenger';
+    const r = await mcApi('/fb/sending/sendContent', { subscriber_id: Number(sub), data: { version: 'v2', content: { type, messages: [{ type: 'text', text: String(text).slice(0, 2000) }] } }, message_tag: 'HUMAN_AGENT' });
+    if (r.skipped) throw new Error('Add the ManyChat API key first (ManyChat page in admin)');
+    return r;
+  }
   // Turns ManyChat's body into what /api/leads stores. Returns { error } or { lead, guide }.
   // ManyChat's "Full Contact Data" body: { id, name, email, phone, ig_username, custom_fields: { bb_guide, bb_consent, ... } }.
   // Flattened into the plain shape below, so one External Request with no hand-typed JSON works for every flow.
@@ -95,6 +120,6 @@ module.exports = function ({ cfg, kv }) {
       { action: 'set_field_value', field_name: 'bb_guide_url', value: g.guide_url },
     ], quick_replies: [] } };
   }
-  return { GUIDES, allowed, markPaid, hasApiKey: async () => !!(await apiKey()), parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
+  return { GUIDES, allowed, markPaid, message, sendText, hasApiKey: async () => !!(await apiKey()), parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
 };
 module.exports.GUIDES = GUIDES;
