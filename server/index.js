@@ -638,7 +638,7 @@ function loginForm(o) {
 
 const MEDIA = new Map(); // /media files, kept in memory once read
 const GUIDES_A = ['direct-booking-playbook.pdf', 'direct-booking-launch-checklist.pdf', 'ai-search-self-audit.pdf', 'fee-leak-worksheet.pdf'];
-const GUIDES_VERSION = '2026-12-30';
+const GUIDES_VERSION = '2026-12-30b';
 /* ---------------- router ---------------- */
 async function route(req, res) {
   await db.ready;

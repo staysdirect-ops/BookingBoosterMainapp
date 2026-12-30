@@ -41,7 +41,7 @@
   const STAY_TYPES = [['cabin', 'Cabin or lodge'], ['cottage', 'Country cottage'], ['beach', 'Seaside cottage'], ['city', 'City apartment'], ['farm', 'Barn conversion'], ['hut', 'Shepherd’s hut']];
   const FAQ = [
     ['Do I have to leave Airbnb or Vrbo?', 'No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, calendar links (included in your plan) keep your dates in step with Airbnb, Booking.com and Vrbo, so you never double book. We never change anything on those sites.'],
-    ['How do guests pay?', 'By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. Security deposits are card holds that release on their own after checkout.'],
+    ['How do guests pay?', 'By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. For the damage deposit, guests save a card at check-in. Nothing is charged unless you charge it for damage, up to £200, within 3 days of checkout, and the guest gets an email saying why.'],
     ['What is AI visibility?', 'How often your holiday let shows up in ChatGPT, Gemini, Perplexity and Google when travellers ask where to stay. We check the questions guests ask about your area every week and fix the gaps.'],
     ['How long does setup take?', 'Add your home’s details and your site can be live the same day on a free address. Connecting your own .co.uk domain, Google and Bing, and your guest list takes us about a week.'],
     ['Who owns the guest list?', 'You do. Every guest who books direct, and every past guest you import, is yours to export at any time. We handle their data under UK GDPR.'],
@@ -155,7 +155,7 @@
   }
 
   function logos() {
-    const names = ['Stripe', 'Apple Pay', 'Google Pay', 'Nuki', 'Google Business Profile', 'Google Search Console', 'Email'];
+    const names = ['Stripe', 'Apple Pay', 'Google Pay', 'Nuki', 'Google Search Console', 'Bing Webmaster Tools', 'Email'];
     return '<section class="s-logos" aria-label="Tools we run for you"><div class="s-w"><p class="eyebrow">Runs on tools you can trust</p><ul>' +
       names.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div></section>';
   }
@@ -172,13 +172,13 @@
     const F = [
       { id: 'product', t: 't-white', pill: 'Your booking website', h: 'Your cottage. Your website. <span class="s-hl">Your guests.</span>',
         p: 'A fast, good-looking booking site on your own .co.uk domain, made from your listing. Live calendar, instant booking and card payments. Guests skip the platform’s service fee, so they choose you.',
-        pts: ['Your domain, your brand, your house rules', 'Card, Apple Pay and Google Pay through Stripe', 'Security deposits held on the card, released on their own'],
+        pts: ['Your domain, your brand, your house rules', 'Card, Apple Pay and Google Pay through Stripe', 'Damage deposits: a card saved at check-in, charged only for damage'],
         alt: 'A holiday let booking website on a laptop and a phone',
         vis: frame('shot-site2', 'tidewatercottage.co.uk', 's-fv-main') + phoneF('phone-site', 's-fv-phone') + ncard('Booked direct', 'No platform fee', 'good', 's-fv-nc'),
         cta: ['See a host site', go('property', { propertyId: L.p.id })] },
       { t: 't-sky', pill: 'Google SEO', h: 'Get found on Google for the stays <span class="s-hl">guests search.</span>',
         p: 'Your listing can’t rank on Google. Your website can. We build it to be found: structured data, sitemaps, an area guide and answers to the questions guests search for, like “cabin with hot tub Lake District”.',
-        pts: ['Area guide and guest FAQs on your site', 'Google Business Profile set up and kept fresh', 'Search Console connected, with a monthly report'],
+        pts: ['Area guide and guest FAQs on your site', 'Google Business Profile checklist, where Google allows one', 'Search Console connected, with a monthly report'],
         alt: 'The website and SEO screen in the host console',
         vis: frame('shot-seo', 'booking-booster.co.uk/app', 's-fv-main') + ncard('Example search ranking', '#4 for “cabin hot tub lake district”', 'up', 'dark s-fv-nc'),
         cta: ['See website and SEO', go('app', { view: 'website' })] },
@@ -325,7 +325,7 @@
           '<div class="s-ai2-viz"><div class="s-ai2-bubble">' + esc(question) + '</div></div></li>' +
         '<li><span class="s-ai2-n">2</span><h3>The assistant reads the web</h3><p>It looks for clear, trusted facts. We put them on your site in the format assistants read.</p>' +
           '<div class="s-ai2-viz"><ul class="s-ai2-src">' +
-            ['Your booking site, with structured data', 'Questions and answers about your home', 'Google Business Profile and reviews', 'An open door for AI crawlers'].map(t => '<li>' + ok + esc(t) + '</li>').join('') +
+            ['Your booking site, with structured data', 'Questions and answers about your home', 'Reviews, labelled with where they came from', 'An open door for AI crawlers'].map(t => '<li>' + ok + esc(t) + '</li>').join('') +
           '</ul></div></li>' +
         '<li><span class="s-ai2-n">3</span><h3>It recommends you</h3><p>Your home appears in the answer, with a link to your own site, so the guest books without a platform fee.</p>' +
           '<div class="s-ai2-viz"><div class="s-ai2-ans"><small>' + BB.aiName('chatgpt', 'ChatGPT') + '</small><p><b>Larch Fell Cabin</b> is a cosy cabin with a private hot tub and fell views, ten minutes from Windermere.</p><span class="s-ai2-link">' + icon('lock') + 'larchfellcabin.co.uk<em>Book direct</em></span></div></div></li>' +
@@ -463,7 +463,7 @@
   };
   const LAUNCH = ['Publishing your site', 'Drafting your area guide and FAQs', 'Adding AI-ready answers', 'Setting up guest check-in', 'Starting your guest list'];
   const CONNECT = [
-    ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay into your own Stripe account, and save deposit cards there. Stripe pays out to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
+    ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay into your own Stripe account, and save deposit cards there. Stripe pays out to your UK bank.', ['Accept payments for your bookings', 'Save guests’ cards for damage deposits', 'Send payouts to your bank account']],
     ['lock', 'lock', 'Smart lock', 'Recommended', 'Nuki smart locks. A unique door code for every stay, sent when check-in is done. Add it from your console any time.', ['Create and remove door codes', 'Read lock battery and status']],
   ];
 
@@ -752,7 +752,7 @@
     const auto = [
       ['web', 'Hosts your booking site on ' + p.domain + ' with a live calendar and instant booking', true],
       ['search', 'Sets up Google and Bing so guests searching ' + town(p.area) + ' can find you', true],
-      ['card', on('stripe') ? 'Takes payments and deposit holds through Stripe' : 'Payments start when you connect Stripe', on('stripe')],
+      ['card', on('stripe') ? 'Takes payments and saves deposit cards through Stripe' : 'Payments start when you connect Stripe', on('stripe')],
       ['mail', 'Emails the confirmation and the check-in link after every booking', true],
       ['key', on('lock') ? 'Creates a unique door code when a guest finishes check-in' : 'Door codes start when you connect your lock', on('lock')],
       ['spark', 'Checks ChatGPT, Gemini, Perplexity and Google for ' + town(p.area) + ' every week', true, 'ai'],

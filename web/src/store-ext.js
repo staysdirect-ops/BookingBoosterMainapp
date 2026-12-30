@@ -118,6 +118,42 @@
     }
     return c.note ? t + ' ' + c.note.replace(/\.?$/, '.') : t;
   };
+  // Reviews from other sites, pasted by the host. Each keeps its source, date and link and is shown labelled, apart from
+  // the reviews guests leave here; none of them count towards the star rating we show. Airbnb, Vrbo and Booking.com let a
+  // host use a guest's review only to run their listing there, so for those (and reviews sent straight to the host) the
+  // host confirms the reviewer agreed. Google allows its content to be shown with attribution, so the link is required.
+  BB.OUTSIDE_SRC = { google: { name: 'Google', host: /(^|\.)google\.[a-z.]+$|^g\.co$|^(maps\.app\.)?goo\.gl$/, link: true, ask: false },
+    airbnb: { name: 'Airbnb', host: /(^|\.)airbnb\.[a-z.]+$/, link: true, ask: true }, vrbo: { name: 'Vrbo', host: /(^|\.)vrbo\.com$/, link: true, ask: true },
+    booking: { name: 'Booking.com', host: /(^|\.)booking\.com$/, link: true, ask: true }, direct: { name: 'Sent to the host', host: null, link: false, ask: true } };
+  BB.OUTSIDE_MAX = 30;
+  BB.act.addOutsideReview = function (pid, r) {
+    const p = BB.q.property(pid); if (!p) return { ok: false, error: 'Pick a home first.' };
+    r = r || {}; const src = BB.OUTSIDE_SRC[r.src]; if (!src) return { ok: false, error: 'Choose where the review was posted.' };
+    if ((p.outside || []).length >= BB.OUTSIDE_MAX) return { ok: false, error: 'You can add up to ' + BB.OUTSIDE_MAX + ' reviews from other sites for each home.' };
+    const name = String(r.name || '').replace(/\s+/g, ' ').trim().slice(0, 40), text = String(r.text || '').replace(/\r/g, '').trim();
+    if (name.length < 2) return { ok: false, error: 'Add the reviewer’s name as it appears on the review, such as “Sarah T.”.' };
+    if (text.length < 10 || text.length > 1500) return { ok: false, error: 'Paste the review text, word for word (10 to 1,500 characters).' };
+    const date = String(r.date || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}(-\d{2})?$/.test(date) || date.slice(0, 7) > S().today.slice(0, 7) || date < '2005') return { ok: false, error: 'Add the month the review was posted.' };
+    let url = String(r.url || '').trim();
+    if (url) { let u; try { u = new URL(url); } catch (_) { u = null; }
+      if (!u || u.protocol !== 'https:' || (src.host && !src.host.test(u.hostname))) return { ok: false, error: 'The link must be an https link to the review on ' + src.name + '.' };
+      url = u.href.slice(0, 500); }
+    else if (src.link) return { ok: false, error: 'Add the link to the review on ' + src.name + ', so guests can check it.' };
+    const stars = r.stars === '' || r.stars == null ? null : Math.round(+r.stars);
+    if (stars !== null && !(stars >= 1 && stars <= 5)) return { ok: false, error: 'Stars must be 1 to 5, as shown on ' + src.name + ', or left blank.' };
+    if (!r.genuine) return { ok: false, error: 'Confirm the review is real and copied word for word.' };
+    if (!r.complete) return { ok: false, error: 'Confirm you are not leaving out less positive reviews.' };
+    if (src.ask && !r.permission) return { ok: false, error: 'Confirm the reviewer agreed to their review being shown on your site.' };
+    const x = { id: 'xr' + (++S().seq), src: r.src, name, date, text, stars, url, at: S().today };
+    p.outside = (p.outside || []).concat(x);
+    BB.log('site', 'Website', 'Added a ' + src.name + ' review from ' + name + ' to ' + p.short + '. It is shown with its source and is not counted in your rating.', null, ['Website']);
+    BB.store.commit({ type: 'property', id: pid }); return { ok: true, review: x };
+  };
+  BB.act.removeOutsideReview = function (pid, id) {
+    const p = BB.q.property(pid); if (!p || !(p.outside || []).some(x => x.id === id)) return { ok: false, error: 'That review is already gone.' };
+    p.outside = p.outside.filter(x => x.id !== id); BB.store.commit({ type: 'property', id: pid }); return { ok: true };
+  };
   BB.act.setCancelPolicy = function (days, note) {
     days = +days; if (!BB.CANCEL_DAYS.includes(days)) return { ok: false, error: 'Choose one of the cancellation options.' };
     S().account.cancel = { days, note: String(note == null ? '' : note).replace(/\s+/g, ' ').trim().slice(0, 300) };

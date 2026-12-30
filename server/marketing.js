@@ -7,7 +7,7 @@ const { esc } = require('./pages');
 const PRICE = { setup: 0, month: 197, year: 1970, addon: 15, allChannels: 29, homes: 3, aiCredit: 50 };
 const FAQ = [
   ['Do I have to leave Airbnb or Vrbo?', 'No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, calendar links (included in your plan) keep your dates in step with Airbnb, Booking.com and Vrbo, so you never double book. We never change anything on those sites.'],
-  ['How do guests pay?', 'By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. Security deposits are card holds that release on their own after checkout.'],
+  ['How do guests pay?', 'By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. For the damage deposit, guests save a card at check-in. Nothing is charged unless you charge it for damage, up to £200, within 3 days of checkout, and the guest gets an email saying why.'],
   ['What is AI visibility?', 'How often your holiday let shows up in ChatGPT, Gemini, Perplexity and Google when travellers ask where to stay. We check the questions guests ask about your area every week and fix the gaps.'],
   ['How long does setup take?', 'Add your home’s details and your site can be live the same day on a free address. Connecting your own .co.uk domain, Google and Bing, and your guest list takes us about a week.'],
   ['Who owns the guest list?', 'You do. Every guest who books direct, and every past guest you import, is yours to export at any time. We handle their data under UK GDPR.'],

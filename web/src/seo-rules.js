@@ -177,7 +177,7 @@
 
   /* ---------- Google Business Profile checklist (guidance; the host ticks each step) ---------- */
   const GBP = [
-    ['claim', 'Claim and verify the profile', 'At business.google.com, add the home as a business. Google verifies by video, post or phone.'],
+    ['claim', 'Check you are eligible, then claim the profile', 'Google only allows a profile if you meet guests in person during set hours, such as a site with a reception or an owner on site. A self-catering holiday home on its own is not eligible, and Google can remove it. If you qualify, add it at business.google.com. Google verifies by video, post or phone.'],
     ['category', 'Pick the right category', 'Use "Holiday home", "Cottage", "Chalet" or "Holiday apartment rental", whichever fits. The category matters more than anything else.'],
     ['website', 'Link your booking site', 'Set the website to your own booking site, not a platform listing, so the Book button goes direct.'],
     ['photos', 'Add 10 or more photos', 'Outside, every room, the view. Add new ones each season.'],

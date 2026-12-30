@@ -99,6 +99,7 @@
     if (el.dataset.agcap != null) { const p = BB.q.property(inst.st.ws_pid); const ph = (p.photos || []).map(x => Object.assign({}, x)); const i = +el.dataset.agcap; if (ph[i] && ph[i].cap !== el.value.trim()) { ph[i].cap = el.value.trim().slice(0, 80); BB.act.updateProperty(p.id, { photos: ph }, true); BB.toast('Caption saved'); } return; }
     if (el.dataset.agmap) { HANDLERS['cn-map'](inst, el.dataset.agmap, el); return; }
     if (el.dataset.agNotes) { inst.st.gu_nd = null; const g = BB.q.guest(el.dataset.agNotes); if (g && g.notes !== el.value) { BB.act.updateGuest(g.id, { notes: el.value }); BB.toast('Note saved'); } return; }
+    if (el.dataset.agXrsrc !== undefined) { inst.set({ xr_src: el.value, xr_err: null }); return; }
     if (el.tagName === 'SELECT') onInput(ev, inst);
   }
   function onSubmit(ev, inst) {
@@ -110,6 +111,13 @@
       inp.value = '';
     }
     if (k === 'dom') { const v = f.querySelector('input').value.trim(); if (!v) { inst.set({ dom_err: { pid: f.dataset.pid, m: 'Type your domain, like larchcabin.co.uk.' } }); return; } domainCall(inst, f.dataset.pid, '/app/domain', { domain: v }); return; }
+    if (k === 'xr') {
+      const v = n => { const el = f.elements[n]; return !el ? '' : el.type === 'checkbox' ? el.checked : el.value; };
+      const pid = inst.st.ws_pid || S().properties[0].id;
+      const r = BB.act.addOutsideReview(pid, { src: v('src'), name: v('name'), date: v('date'), stars: v('stars'), url: v('url'), text: v('text'), genuine: v('genuine'), complete: v('complete'), permission: v('permission') });
+      if (r && r.ok) { inst.set({ xr_open: false, xr_err: null }); BB.toast('Review added to your site', 'good'); } else inst.set({ xr_err: (r && r.error) || 'Could not add that review.' });
+      return;
+    }
     if (k === 'faq') {
       const q = (inst.st.ws_faq_q || '').trim(), a = (inst.st.ws_faq_a || '').trim();
       if (!q || !a) { inst.set({ ws_faq_err: 'Add a question and an answer.' }); return; }
@@ -207,6 +215,8 @@
     'ws-discard': inst => { inst.st.ws_d[inst.st.ws_pid] = {}; inst.render(); },
     'ws-page': (inst, v) => inst.set({ ws_page: v }),
     'ws-faq': inst => inst.set({ ws_faq_open: !inst.st.ws_faq_open, ws_faq_err: null }),
+    'xr-open': inst => inst.set({ xr_open: !inst.st.xr_open, xr_err: null }),
+    'xr-del': (inst, v) => { const r = BB.act.removeOutsideReview(inst.st.ws_pid || S().properties[0].id, v); if (r && r.ok) BB.toast('Review removed'); },
     /* site checklist (site-ready.js): jump to a step, go live, or hand it to the team */
     'rd-go': (inst, v) => {
       const k = { photos: 'photos', facts: 'wsamenitiesText', address: 'wsaddress', entry: 'wsentry', headline: 'wsheadline', about: 'wsabout', hostNote: 'wshostNote', guide: 'wsguideText', domain: 'domain' }[v];
@@ -825,6 +835,26 @@
   function wsDraft(inst) { const st = inst.st; st.ws_d = st.ws_d || {}; const pid = st.ws_pid || S().properties[0].id; st.ws_pid = pid; return (st.ws_d[pid] = st.ws_d[pid] || {}); }
   const THEMES = [['cabin', 'Fell cabin', 'Larch, slate and moss, serif headings'], ['lake', 'Harbour cottage', 'Sea blues and whitewash, clean type'], ['city', 'Georgian townhouse', 'Bath stone, editorial type']];
   const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  // Reviews from other sites: the host pastes each one with its source, month and link, and confirms it is genuine,
+  // complete and (where the site's terms need it) shown with the reviewer's agreement. Rules: BB.act.addOutsideReview.
+  function outsideCard(inst, p) {
+    const st = inst.st, xs = (p.outside || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date))), SRC = BB.OUTSIDE_SRC;
+    const list = xs.length ? '<ul class="ag-xr">' + xs.map(x => '<li><div><b>' + esc(x.name) + '</b><small>' + esc(SRC[x.src] ? SRC[x.src].name : x.src) + ' · ' + esc(String(x.date).slice(0, 7)) + (x.stars ? ' · ' + x.stars + '/5' : '') + (x.url ? ' · <a href="' + esc(x.url) + '" target="_blank" rel="noopener">link</a>' : '') + '</small><p>' + esc(x.text.length > 140 ? x.text.slice(0, 140) + '…' : x.text) + '</p></div><button type="button" class="btn sm ghost" data-ag="xr-del" data-v="' + esc(x.id) + '">Remove</button></li>').join('') + '</ul>' : '';
+    const src = st.xr_src || 'google', s0 = SRC[src];
+    const form = !st.xr_open ? '<button type="button" class="btn sm" data-ag="xr-open">' + I('plus') + 'Add a review from another site</button>' :
+      '<form data-agform="xr" class="ag-form ag-xrform" novalidate>' +
+        '<label class="field"><span>Where it was posted</span><select name="src" data-ag-xrsrc>' + Object.keys(SRC).map(k => '<option value="' + k + '"' + (k === src ? ' selected' : '') + '>' + esc(SRC[k].name) + '</option>').join('') + '</select></label>' +
+        '<div class="ag-3"><label class="field"><span>Reviewer, as shown</span><input name="name" maxlength="40" placeholder="Sarah T."></label><label class="field"><span>Month posted</span><input name="date" type="month" max="' + S().today.slice(0, 7) + '"></label><label class="field"><span>Stars (if it has them)</span><input name="stars" type="number" min="1" max="5" inputmode="numeric"></label></div>' +
+        '<label class="field"><span>' + (s0.link ? 'Link to the review on ' + esc(s0.name) : 'Link (optional)') + '</span><input name="url" type="url" placeholder="https://"></label>' +
+        '<label class="field"><span>The review, word for word</span><textarea name="text" rows="4" maxlength="1500"></textarea></label>' +
+        '<label class="a-check"><input type="checkbox" name="genuine"><span>This is a real review from a real guest, copied word for word. I have not changed it.</span></label>' +
+        '<label class="a-check"><input type="checkbox" name="complete"><span>I am not leaving out less positive reviews from ' + (src === 'direct' ? 'guests' : esc(s0.name)) + ' to make the home look better.</span></label>' +
+        (s0.ask ? '<label class="a-check"><input type="checkbox" name="permission"><span>The reviewer agreed to their review being shown on my site. ' + (src === 'direct' ? '' : esc(s0.name) + '’s terms only let hosts use reviews on ' + esc(s0.name) + ' itself.') + '</span></label>' : '') +
+        (st.xr_err ? '<p class="a-warnt" role="alert">' + esc(st.xr_err) + '</p>' : '') +
+        '<div class="a-acts"><button type="button" class="btn sm" data-ag="xr-open">Cancel</button><button class="btn sm primary">' + I('check') + 'Add to my site</button></div></form>';
+    return '<section class="a-card ag-card" id="' + ID(inst, 'xr') + '"><div class="a-card-h"><h3>Reviews from other sites</h3><span class="ag-meta">' + xs.length + ' of ' + BB.OUTSIDE_MAX + '</span></div>' +
+      '<p class="ag-note">' + I('info') + '<span>Shown on your site under their own heading, with the site and month they came from and a link. They never count towards your star rating, which only uses reviews from guests who booked direct.</span></p>' + list + form + '</section>';
+  }
   V.website = Object.assign({
     label: 'Website & SEO', group: 'Get found', icon: 'web', order: 10,
     render(inst) {
@@ -874,6 +904,7 @@
               '<div class="ag-site-in"><b class="ag-site-h">' + esc(p.headline) + '</b><small>' + esc(p.sub) + '</small><div class="ag-site-book"><span><b class="num">' + money(p.nightly) + '</b> night · book direct</span><span class="ag-site-btn">Check dates</span></div></div></div>' +
             '<section class="a-card ag-card"><div class="a-card-h"><h3>Traffic</h3><span class="ag-meta">Last 30 days</span></div><div class="ag-stats3"><div><small>Visitors</small><b class="num">' + vis.toLocaleString() + '</b></div><div><small>From search</small><b class="num">' + pct(s.website.fromSearch) + '</b></div><div><small>Visit to booking</small><b class="num">' + pct(s.website.conversion, 1) + '</b></div></div>' +
               '<div class="ag-gsc ' + (gsc ? 'ok' : 'off') + '">' + I(gsc ? 'check' : 'plug') + '<div><b>Google Search Console</b><small>' + (gsc ? 'Verified · ' + pages.length + ' pages indexed · sitemap sent ' + esc(BB.ago(BB.q.integration('gsc').lastSync)) : S().live ? (((p0.indexing || {}).google || {}).state === 'submitted' ? 'Submitted for you, no Google login needed. See Search health for clicks and searches.' : 'Submitted for you automatically. See Search health.') : 'Disconnected. We cannot see rankings or ask Google to recrawl.') + '</small></div>' + (gsc ? BB.pill('good', 'Healthy') : S().live ? (((p0.indexing || {}).google || {}).state === 'submitted' ? BB.pill('good', 'Submitted') : '<button class="btn sm" data-ag-nav="seo">Open</button>') : '<button class="btn sm" data-ag-nav="connections">Connect</button>') + '</div></section>' +
+            outsideCard(inst, p0) +
             '<section class="a-card ag-card ag-pad0"><div class="a-card-h ag-pad"><h3>Pages we generate</h3><span class="ag-meta">' + pages.length + ' pages</span></div>' +
               '<div class="ag-pages" role="tablist" aria-label="Pages">' + pages.map(x => '<button type="button" role="tab" aria-selected="' + (x[0] === pg[0]) + '" data-ag="ws-page" data-v="' + x[0] + '"><b>' + x[1] + '</b><small class="mono">' + x[2] + '</small>' + (gsc ? '<span class="ag-ix">Indexed</span>' : '') + '</button>').join('') + '</div>' +
               '<div class="ag-serp"><span class="eyebrow">Google result preview</span><div class="ag-serp-r"><div class="ag-serp-u"><span class="ag-fav" style="background:' + esc(p.color) + '"></span><div><b>' + esc(p.name) + '</b><small>https://' + esc(p0.domain) + (pg[2] === '/' ? '' : ' › ' + esc(pg[2].slice(1))) + '</small></div></div><p class="ag-serp-t">' + esc(pg[3].slice(0, 62)) + (pg[3].length > 62 ? '…' : '') + '</p><p class="ag-serp-d">' + (pg[0] === 'reviews' ? '<span class="ag-serp-s">★★★★★ Rating: ' + p.rating + ' · ' + p.reviews + ' reviews · </span>' : '') + esc(pg[4].trim().slice(0, 156)) + (pg[4].length > 156 ? '…' : '') + '</p></div>' +
@@ -931,7 +962,7 @@
      CONNECTIONS
      ===================================================================== */
   const CN = {
-    stripe: { does: 'Guests pay in full on your sites with card, Apple Pay or Google Pay, and the £200 deposit hold happens at check-in.', off: 'Property sites switch to request-to-book, and check-in cannot hold deposits.' },
+    stripe: { does: 'Guests pay in full on your sites with card, Apple Pay or Google Pay, and guests save a card for the £200 damage deposit at check-in.', off: 'Property sites switch to request-to-book, and check-in cannot take deposit cards.' },
     lock: { does: 'Each stay gets its own door code, active from check-in time to checkout.', off: 'Door codes are not created. You will set and send every code by hand.' },
     cleaner: { does: 'Book a clean in Turno after every checkout.', on: 'Cleans are booked in Turno automatically after every checkout.' },
     email: { does: 'Confirmations, reminders and campaigns go out for you, and guest replies reach your own inbox.', off: 'Confirmations, reminders and campaigns queue until you reconnect.' },
@@ -977,7 +1008,7 @@
         '<div class="ag-darr" aria-hidden="true"><span>' + I('arrow') + '</span><small>Book direct</small></div>' +
         '<div class="ag-dcol ag-dmid"><div class="ag-dhub">' + BB.MARK + '<b>Your booking sites</b><small class="mono">' + esc(domains[0]) + (domains.length > 1 ? ' and ' + (domains.length - 1) + ' more' : '') + '</small><small>One calendar for ' + (s.properties.length === 1 ? 'your home' : s.properties.length + ' homes') + '. Every booking, guest and payment is yours.</small></div></div>' +
         '<div class="ag-darr" aria-hidden="true"><span>' + I('arrow') + '</span><small>Runs the stay</small></div>' +
-        '<div class="ag-dcol"><span class="eyebrow">Then for every guest</span>' + node('Payment', c('stripe') ? 'Instant booking with Stripe' : 'Request-to-book only', c('stripe'), 'card') + node('Guest app', c('stripe') ? 'Check-in, deposit, guidebook' : 'Check-in without deposit hold', c('stripe'), 'phone') + node('Smart locks', c('lock') ? 'A code for every stay' : 'Codes set by hand', c('lock'), 'lock') + node('Messages', c('email') && c('sms') ? 'Email and text' : c('email') ? 'Email only' : c('sms') ? 'Text only' : 'Paused', c('email') || c('sms'), 'inbox') + '</div></div>' +
+        '<div class="ag-dcol"><span class="eyebrow">Then for every guest</span>' + node('Payment', c('stripe') ? 'Instant booking with Stripe' : 'Request-to-book only', c('stripe'), 'card') + node('Guest app', c('stripe') ? 'Check-in, deposit, guidebook' : 'Check-in without a deposit card', c('stripe'), 'phone') + node('Smart locks', c('lock') ? 'A code for every stay' : 'Codes set by hand', c('lock'), 'lock') + node('Messages', c('email') && c('sms') ? 'Email and text' : c('email') ? 'Email only' : c('sms') ? 'Text only' : 'Paused', c('email') || c('sms'), 'inbox') + '</div></div>' +
         '</section>';
       const issueBox = issues.length ? '<div class="ag-issues ag-cn-issues">' + issues.map(i => '<p>' + I('plug') + '<span><b>' + esc(i.name) + ' is off.</b> ' + esc(CN[i.id].off) + '</span><button class="btn sm" data-ag="cn-toggle" data-v="' + i.id + '">Reconnect</button></p>').join('') + '</div>' : '';
       // One row per home: the link we read, how the last check went, and the link to paste back into that site.

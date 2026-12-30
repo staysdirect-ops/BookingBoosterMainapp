@@ -173,7 +173,7 @@
       { id: 't1', guestId: G('Priya').id, bookingId: bookings.find(b => b.guestId === G('Priya').id && b.checkIn >= TODAY).id, channel: 'direct', unread: 1, messages: [
         { from: 'guest', text: "Hi! Is the cabin okay for a small dog? She's a small terrier and very well behaved.", at: '2026-11-14T08:41' } ] },
       { id: 't2', guestId: G('Tom').id, bookingId: bookings.find(b => b.guestId === G('Tom').id && b.checkIn === TODAY).id, channel: 'direct', unread: 1, messages: [
-        { from: 'auto', text: 'Hi Tom, your check-in is almost done. The last step is the £200 security deposit hold.', at: '2026-11-13T10:00' },
+        { from: 'auto', text: 'Hi Tom, your check-in is almost done. The last step is saving a card for the £200 damage deposit.', at: '2026-11-13T10:00' },
         { from: 'guest', text: 'Will do tonight. Is there parking for two cars?', at: '2026-11-14T07:55' } ] },
       { id: 't3', guestId: G('Maya').id, bookingId: bookings.find(b => b.guestId === G('Maya').id && b.checkIn === TODAY).id, channel: 'direct', unread: 0, messages: [
         { from: 'host', text: 'Welcome back, Maya! The hot tub is filled and the beck is running high after all the rain.', at: '2026-11-13T17:20' },
@@ -203,7 +203,7 @@
     ];
 
     const integrations = [
-      { id: 'stripe', name: 'Stripe', group: 'Payments', connected: true, detail: 'Cards, Apple Pay, Google Pay and deposit holds. Payouts to Barclays ••4410', lastSync: '2026-11-14T09:00' },
+      { id: 'stripe', name: 'Stripe', group: 'Payments', connected: true, detail: 'Cards, Apple Pay, Google Pay and saved deposit cards. Payouts to Barclays ••4410', lastSync: '2026-11-14T09:00' },
       { id: 'lock', name: 'Nuki smart locks', group: 'Operations', connected: true, detail: '3 locks. A unique code for every stay', lastSync: '2026-11-14T08:58' },
       { id: 'cleaner', name: 'Turno cleaning', group: 'Operations', connected: false, detail: 'Auto-schedule a clean after every checkout', lastSync: null },
       { id: 'email', name: 'Email sending', group: 'Messaging', connected: true, detail: 'From hello@fellandharbour.co.uk, domain verified', lastSync: '2026-11-14T09:00' },
@@ -495,7 +495,7 @@
     const g = BB.q.guest(b.guestId);
     if (patch.id) log('checkin', 'Guest app', g.name + ' added their ID photo.', b.id, ['Guest app', 'ID photo']);
     if (patch.agreement) log('checkin', 'Guest app', g.name + ' signed the rental agreement.', b.id, ['Guest app', 'Agreement']);
-    if (patch.deposit) { fx('payment.deposit', { bookingId: id }); b.deposit = 'held'; log('payment', 'Stripe', 'Placed a ' + BB.money(200) + ' deposit hold on ' + g.name.split(' ')[0] + "'s card, released 3 days after checkout.", b.id, ['Guest app', 'Stripe']); }
+    if (patch.deposit) { fx('payment.deposit', { bookingId: id }); b.deposit = 'held'; log('payment', 'Stripe', g.name.split(' ')[0] + ' saved a card for the ' + BB.money(200) + ' damage deposit. It can be charged for damage until 3 days after checkout.', b.id, ['Guest app', 'Stripe']); }
     if (patch.arrival) log('checkin', 'Guest app', g.name + ' will arrive ' + patch.arrival + '.', b.id);
     const c = b.checkin;
     if (!c.done && c.id && c.selfie && c.guests && c.agreement && c.deposit) {

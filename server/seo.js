@@ -26,6 +26,14 @@ function reviewsOf(s, p) {
     .sort((a, b) => b.review.at.localeCompare(a.review.at)).slice(0, 10)
     .map(b => { const g = s.guests.find(x => x.id === b.guestId); const n = String(g ? g.name : 'Guest').split(' '); return { name: n[0] + (n[1] ? ' ' + n[1][0] + '.' : ''), stars: b.review.stars, text: b.review.text, at: b.review.at }; });
 }
+// Reviews the host pasted from other sites (BB.act.addOutsideReview), newest first, each with its source and link.
+// They are shown apart and labelled, and never go into the rating or the structured data.
+const OUTSIDE_NAMES = { google: 'Google', airbnb: 'Airbnb', vrbo: 'Vrbo', booking: 'Booking.com', direct: 'Sent to the host' };
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function outsideOf(p) {
+  return (p.outside || []).filter(x => x && OUTSIDE_NAMES[x.src] && x.text).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .map(x => ({ id: x.id, src: x.src, source: OUTSIDE_NAMES[x.src], name: x.name, text: x.text, stars: x.stars || null, url: /^https:\/\//.test(x.url || '') ? x.url : '', when: (MONTHS[+String(x.date).slice(5, 7) - 1] || '') + ' ' + String(x.date).slice(0, 4) }));
+}
 const seoOf = p => p.seo || {};
 const guideOf = p => (p.guide || []).map(x => String(x).split('|').map(y => y.trim())).filter(x => x[0]);
 const ytId = u => { const m = String(u || '').match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/); return m ? m[1] : null; };
@@ -135,4 +143,4 @@ function sitemapFor(s, homes, extra) {
 }
 // IndexNow (Bing, Yandex, Seznam, Naver): a stable key per workspace, served at /<key>.txt on the host's site.
 function indexNowKey(secret, wid) { return require('crypto').createHmac('sha256', String(secret || 'bb')).update('indexnow:' + wid).digest('hex').slice(0, 32); }
-module.exports = { head, content, llms, robots, sitemap, sitemapFor, indexNowKey, jsonLd, titleOf, descOf, faqsOf, reviewsOf };
+module.exports = { head, content, llms, robots, sitemap, sitemapFor, indexNowKey, jsonLd, titleOf, descOf, faqsOf, reviewsOf, outsideOf };

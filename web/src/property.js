@@ -226,7 +226,7 @@
     return [
       [p.petsAllowed ? 'Can I bring my dog?' : 'Can I bring a pet?', p.petsAllowed ? 'Yes. One well-behaved dog is welcome for a ' + money(p.petFee || 0) + ' fee per stay. Add your dog in the guest picker when you book.' : 'Sorry, ' + p.short + ' cannot host pets. Assistance dogs are always welcome.'],
       ['What time is check-in and checkout?', 'Check-in is from ' + p.checkinTime + ' and checkout is by ' + p.checkoutTime + '. Message ' + host + ' if you need a little flexibility and we will do our best.'],
-      ['How does check-in work?', (S().live ? 'After you book, you get a link to check in online in a few minutes: ID and the house rules' + (BB.q.connected('stripe') ? ', plus a refundable deposit hold' : '') + '. ' + ((S().integrations.find(i => i.id === 'lock') || {}).connected ? 'Your door code arrives on arrival day.' : 'Your host sends arrival details before you come.') : 'After you book, you get a link to check in online in about 3 minutes: ID, the rental agreement and a refundable deposit hold. Your door code arrives on arrival day.')],
+      ['How does check-in work?', (S().live ? 'After you book, you get a link to check in online in a few minutes: ID and the house rules' + (BB.q.connected('stripe') ? ', plus a card saved for the damage deposit' : '') + '. ' + ((S().integrations.find(i => i.id === 'lock') || {}).connected ? 'Your door code arrives on arrival day.' : 'Your host sends arrival details before you come.') : 'After you book, you get a link to check in online in about 3 minutes: ID, the rental agreement and a card saved for the damage deposit. Your door code arrives on arrival day.')],
       p.parking ? ['Is there parking?', 'Yes. ' + p.parking + '.'] : null,
       ['Why book direct?', 'You skip the platform service fee, ' + (cardsOn() ? 'get the same secure card checkout, ' : '') + 'and talk to ' + host + ' directly before and during your stay.'],
     ].filter(Boolean);
@@ -355,6 +355,17 @@
       '</div>';
   }
 
+  // Reviews the host pasted from other sites: labelled with the site and month, linked, and never counted in the rating.
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function outsideReviews(p, host) {
+    const xs = (p.outside || []).filter(x => x && x.text && BB.OUTSIDE_SRC && BB.OUTSIDE_SRC[x.src]).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    if (!xs.length) return '';
+    const when = x => (MONTHS[+String(x.date).slice(5, 7) - 1] || '') + ' ' + String(x.date).slice(0, 4);
+    return '<div class="p-outrev"><h3 class="p-h3">Reviews from other sites</h3><p class="p-fine">Copied word for word by ' + esc(host) + ' from the sites shown. They are not counted in the rating above. Follow a link to read a review where it was first posted.</p>' +
+      '<div class="p-revs">' + xs.slice(0, 12).map(x => { const src = BB.OUTSIDE_SRC[x.src].name, lab = esc(src) + ', ' + esc(when(x));
+        return '<figure class="p-rev">' + (x.stars ? '<span class="p-outstars" aria-label="' + x.stars + ' out of 5 on ' + esc(src) + '">' + '★'.repeat(x.stars) + ' <small>on ' + esc(src) + '</small></span>' : '') + '<blockquote>“' + esc(x.text) + '”</blockquote><figcaption><b>' + esc(x.name) + '</b><span>' +
+          (/^https:\/\//.test(x.url || '') ? '<a href="' + esc(x.url) + '" rel="nofollow noopener" target="_blank">' + lab + '</a>' : lab) + '</span></figcaption></figure>'; }).join('') + '</div></div>';
+  }
   function reviewsOf(pid) {
     return BB.store.get().bookings.filter(b => b.propertyId === pid && b.review && b.review.text).sort((a, b) => b.review.at.localeCompare(a.review.at));
   }
@@ -394,7 +405,7 @@
         (revs.length > 6 ? '<button class="p-btn ghost p-more" data-x="morerev">' + (st.moreReviews ? 'Show fewer reviews' : 'Show more reviews') + '</button>' : '')
         : '<p class="p-empty">Reviews from guests who book here will show up on this page.</p>') +
       (S().live && p.reviews ? '<p class="p-fine">Every review is from a guest who stayed here and chose to share it, whatever their rating. Guests who rate their stay get a code for 10% off their next one.</p>' : '') +
-      '</section>';
+      outsideReviews(p, host) + '</section>';
 
     const area = !guide.length ? '' : '<section class="p-sec" id="' + ID(inst, 'area') + '">' + sh('04', 'Area guide', 'Around ' + esc(AREA[p.id] || p.area.split(',')[0])) +
       '<div class="p-guide">' + guide.map(g => '<div class="p-gi"><i>' + BB.icon(g[3]) + '</i><div><b>' + esc(g[0]) + '</b><em>' + esc(g[1]) + '</em><p>' + esc(g[2]) + '</p></div></div>').join('') + '</div></section>';
@@ -451,7 +462,7 @@
           '<div class="p-wallets"><button type="button" class="p-wal apple" data-x="wallet" data-m="Apple Pay"' + (st.paying ? ' disabled' : '') + '>Apple Pay</button><button type="button" class="p-wal google" data-x="wallet" data-m="Google Pay"' + (st.paying ? ' disabled' : '') + '><b>G</b>oogle Pay</button></div>' +
           '<p class="p-or"><span>or pay by card</span></p>' +
           '<div class="p-fgrid p-fgc">' + fld('card', 'Card number', 'text', 'cc-number') + fld('exp', 'Expiry', 'text', 'cc-exp') + fld('cvc', 'CVC', 'text', 'cc-csc') + fld('zip', 'Postcode', 'text', 'postal-code') + '</div>' +
-          '<p class="p-fine">' + BB.icon('lock') + 'Secured by Stripe. A refundable ' + money(q.deposit) + ' deposit hold is placed during online check-in, not now.</p>' +
+          '<p class="p-fine">' + BB.icon('lock') + 'Secured by Stripe. For the ' + money(q.deposit) + ' damage deposit you save a card during online check-in. Nothing is charged unless something is damaged.</p>' +
           (st.payErr ? '<div class="p-err" role="alert"><b>' + BB.icon('x') + 'Payment did not go through</b><p>' + esc(st.payErr) + '</p>' +
             (!stripe ? '<p>You can still send ' + esc(p.short) + ' a booking request. Your dates are held and the host sends a secure payment link to confirm.</p><button type="button" class="p-btn" data-x="request">Send a booking request instead</button>'
               : '<button type="button" class="p-btn ghost" data-x="changedates">Change dates</button>') + '</div>' : '') +
@@ -489,7 +500,7 @@
     const err = st.payErr ? '<div class="p-err" role="alert"><b>' + BB.icon('x') + 'That did not go through</b><p>' + esc(st.payErr) + '</p></div>' : '';
     if (BB.BOOT.stripe && cardOn()) return '<section class="p-card"><h3><span class="p-num">2</span>Payment</h3>' +
       '<p class="p-lead-s">You pay on Stripe’s secure page by card, Apple Pay or Google Pay. Your dates are held for 30 minutes while you pay.</p>' +
-      '<p class="p-fine">' + BB.icon('lock') + 'Secured by Stripe. A refundable ' + money(q.deposit) + ' damage deposit card check happens during online check-in, not now.</p>' + err +
+      '<p class="p-fine">' + BB.icon('lock') + 'Secured by Stripe. For the ' + money(q.deposit) + ' damage deposit you save a card during online check-in. Nothing is charged unless something is damaged.</p>' + err +
       '<button type="submit" class="p-btn p-pay"' + (st.paying || !q.ok ? ' disabled' : '') + '>' + (st.paying ? '<i class="p-spin"></i>Opening secure payment' : BB.icon('lock') + 'Pay ' + money(q.total) + ' securely') + '</button>' +
       '<p class="p-fine">By paying you agree to the house rules and the rental agreement you sign at check-in.</p>' + transferOpt(inst, q, true) + '</section>';
     if (bankOn()) return bankPay(inst, q);
