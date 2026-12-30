@@ -10,7 +10,7 @@ const form = (p, o) => t.call(p, { body: new URLSearchParams(o).toString(), head
 const lead = async (kind, email, name, source, data, at) => (await t.sql('INSERT INTO leads (kind, email, name, source, data, created_at, has_email) VALUES (?, ?, ?, ?, ?, ?, 1) RETURNING id', kind, email, name, source, JSON.stringify(data), at))[0].id;
 
 test.before(async () => {
-  t = await start({ ALLOW_TEST_CLOCK: '1' }); await t.signup();
+  t = await start({ ALLOW_TEST_CLOCK: '1' }); await t.signup(); await t.sql('DELETE FROM leads'); // the sign-up's own lead
   const now = Date.now();
   markId = await lead('contact', 'mark@riverside.example', 'Mark Reynolds', 'website', { message: 'We run 18 homes. Could we talk about a partnership?', business: 'Riverside Stays Group', website: 'riverside.example' }, now - 60e3);
   emmaId = await lead('manychat-guide', 'emma@seaview.example', 'Emma Roberts', 'manychat', { channel: 'instagram', guide: 'playbook', instagram: 'seaview' }, now - 3600e3);

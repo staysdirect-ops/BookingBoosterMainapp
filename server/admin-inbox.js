@@ -180,8 +180,9 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     const d = P0(l.data), ch = channelOf(l, d), kind = String(l.kind || '');
     const guide = d.guide && GUIDES[d.guide] ? GUIDES[d.guide].title : '';
     const title = kind === 'manychat-guide' ? 'Asked for ' + (guide || 'a free guide') : kind === 'manychat-sales' ? 'Wants to talk' + (d.topic ? ' about ' + d.topic : '') : kind === 'manychat-contact' ? 'Started a chat'
+      : kind === 'signup' ? (d.finished === 'yes' ? 'Signed up' : 'Started signing up, not finished')
       : d.subject ? String(d.subject) : d.message ? String(d.message).split('\n')[0].slice(0, 70) : human(kind);
-    const cat = /guide|playbook|checklist/.test(kind) || guide ? 'Guide request' : /sales|demo|call|quote|pricing|start/.test(kind) ? 'Sales enquiry' : /partner|affiliate/.test(kind) ? 'Partnership' : /audit|fee|calc/.test(kind) ? 'Free check' : 'Enquiry';
+    const cat = kind === 'signup' ? 'Sign-up' : /guide|playbook|checklist/.test(kind) || guide ? 'Guide request' : /sales|demo|call|quote|pricing|start/.test(kind) ? 'Sales enquiry' : /partner|affiliate/.test(kind) ? 'Partnership' : /audit|fee|calc/.test(kind) ? 'Free check' : 'Enquiry';
     const fields = Object.entries(d).filter(([k, v]) => !SKIP.has(k) && k !== 'message' && v != null && String(v).trim() && String(v).length < 400);
     const text = d.message ? String(d.message) : kind === 'manychat-guide' ? 'Hi, I would like ' + (guide || 'the free guide') + ', please.' : fields.length ? fields.map(([k, v]) => human(k) + ': ' + v).join('\n') : 'Sent the ' + human(kind).toLowerCase() + ' form.';
     const s = st || {};
@@ -309,7 +310,7 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     const chPanel = '<section class="panel chp"><form method="get" action="/admin/inbox" id="chf">' + (tab !== 'conversations' ? '<input type="hidden" name="tab" value="' + E(tab) + '">' : '') + (text ? '<input type="hidden" name="q" value="' + E(text) + '">' : '') +
       '<details open class="grp"><summary><b>Channels</b>' + ic('up') + '</summary><label class="cb all"><input type="checkbox" ' + (!chs.length ? 'checked' : '') + ' data-all><span>All channels</span><i>' + base.length + '</i></label>' +
       KEYS.map(k => '<label class="cb"><input type="checkbox" name="ch" value="' + k + '"' + (chs.includes(k) ? ' checked' : '') + '>' + mark(k, 18) + '<span>' + E(CH[k].label) + '</span><i>' + counts[k] + '</i></label>').join('') + '</details>' +
-      '<details class="grp"' + (catF || starF ? ' open' : '') + '><summary><b>Filters</b>' + ic('down') + '</summary><label class="fl"><span>Type</span><select name="cat"><option value="">Any type</option>' + ['Enquiry', 'Sales enquiry', 'Guide request', 'Free check', 'Partnership'].map(x => '<option' + (x === catF ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></label>' +
+      '<details class="grp"' + (catF || starF ? ' open' : '') + '><summary><b>Filters</b>' + ic('down') + '</summary><label class="fl"><span>Type</span><select name="cat"><option value="">Any type</option>' + ['Enquiry', 'Sales enquiry', 'Sign-up', 'Guide request', 'Free check', 'Partnership'].map(x => '<option' + (x === catF ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></label>' +
       '<label class="cb"><input type="checkbox" name="star" value="1"' + (starF ? ' checked' : '') + '><span>Starred only</span></label><button class="btn sm">Apply</button></details></form></section>';
 
     const row = c => '<a class="crow' + (sel && c.id === sel.id ? ' on' : '') + (c.unread ? ' new' : '') + '" href="' + qs({ c: c.id }) + '"><i class="ud"></i><span class="cav">' + mark(c.ch, 24) + '</span><span class="cm"><span class="l1"><b>' + E(c.name) + '</b><time>' + E(when(c.last)) + '</time></span>' +
