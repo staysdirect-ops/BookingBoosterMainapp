@@ -239,3 +239,24 @@ test('only the nights that changed are sent, and a busy Channex is retried rathe
     assert.ok(!i.error, 'no error once it went through');
   } finally { f.restore(); }
 });
+
+test('a booking made in Channex itself arrives through the webhook by its revision id, and its cancellation reopens the nights', async () => {
+  const { w, cx } = rig({ paying: [{ addon: true }], minHosts: 0 });
+  const s = w.state; const revs = {};
+  const f = fakeFetch([c => { const m = c.path.match(/^\/api\/v1\/booking_revisions\/([0-9a-f-]{36})$/); return m && revs[m[1]] ? [200, { data: { type: 'booking_revision', id: m[1], attributes: revs[m[1]] } }] : undefined; }].concat(channexApi([])));
+  try {
+    w.BB.act.joinAllChannels(false); w.drainEffects(); await cx.gate(true); await cx.run(w);
+    const i = w.BB.q.integration('hub'); const p = s.properties[0]; const prop = i.map[p.id].property;
+    const from = ical.addDay(s.today, 150), to = ical.addDay(s.today, 152);
+    const r1 = '11111111-1111-4111-8111-111111111111', r2 = '22222222-2222-4222-8222-222222222222';
+    revs[r1] = { property_id: prop, booking_id: 'bk-crs', status: 'new', ota_name: 'Offline', arrival_date: from, departure_date: to, acknowledge_status: 'acknowledged', is_crs_revision: true };
+    await cx.pull({ event: 'booking_new', payload: { revision_id: r1, booking_id: 'bk-crs', property_id: prop } });
+    assert.ok(s.blocks.find(x => x.sync === 'hub' && x.ref === 'bk-crs'), 'the stay is on the calendar');
+    assert.equal(f.calls.filter(c => /\/ack$/.test(c.path)).length, 0, 'already acknowledged by Channex, so no second ack');
+    revs[r2] = Object.assign({}, revs[r1], { status: 'cancelled' });
+    await cx.pull({ event: 'booking_cancellation', payload: { revision_id: r2 } });
+    assert.ok(!s.blocks.find(x => x.sync === 'hub' && x.ref === 'bk-crs'), 'cancelled: the nights are open again');
+    await cx.pull({ payload: { revision_id: '../../properties' } });
+    assert.ok(!f.calls.some(c => c.path.includes('properties/..')), 'only a real revision id is ever looked up');
+  } finally { f.restore(); }
+});
