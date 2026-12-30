@@ -307,11 +307,11 @@
       return { body, cta: '<button class="g-btn" data-g="ci3"' + (st.depBusy ? ' disabled' : '') + '>' + (c.deposit ? 'Continue' : on ? (st.depBusy ? 'Opening Stripe…' : 'Add a card with Stripe') : 'Continue') + '</button>', back: true };
     }
     if (ci === 3) {
-      const body = prog + '<p class="g-step">Step 3 of 4 · Security deposit</p><h2 class="g-h">A card hold, not a charge</h2><p class="g-sub">Instead of a cash deposit we place a temporary hold on your card. Nothing leaves your account unless something is damaged.</p>' +
-        '<div class="g-hold"><div><small>Hold amount</small><b class="num">' + money(200) + '</b></div><div class="g-hold-c"><i class="g-visa">VISA</i><span>•••• 4242</span></div></div>' +
-        '<ol class="g-tl"><li><b>Today</b><span>' + money(200) + ' hold placed. Your bank shows it as pending.</span></li><li><b>' + esc(D.fmt(b.checkOut)) + '</b><span>Checkout. ' + esc(first(S().account.owner)) + ' checks the home.</span></li><li><b>' + esc(D.fmt(D.add(b.checkOut, 3))) + '</b><span>The hold is released automatically.</span></li></ol>' +
-        (c.deposit ? '<div class="g-idc done">' + BB.icon('card') + '<span><b>Hold in place</b><small>Released 3 days after checkout.</small></span>' + okDot(true) + '</div>' : '') + powered();
-      return { body, cta: '<button class="g-btn" data-g="ci3">' + (c.deposit ? 'Continue' : 'Authorise ' + money(200) + ' hold') + '</button>', back: true };
+      const body = prog + '<p class="g-step">Step 3 of 4 · Security deposit</p><h2 class="g-h">Save a card, nothing is charged</h2><p class="g-sub">Instead of a cash deposit, Stripe saves your card. Nothing is charged unless something is damaged, up to ' + money(200) + ', and you get an email saying why.</p>' +
+        '<div class="g-hold"><div><small>Most it can be charged</small><b class="num">' + money(200) + '</b></div><div class="g-hold-c"><i class="g-visa">VISA</i><span>•••• 4242</span></div></div>' +
+        '<ol class="g-tl"><li><b>Today</b><span>Card saved. Nothing is taken.</span></li><li><b>' + esc(D.fmt(b.checkOut)) + '</b><span>Checkout. ' + esc(first(S().account.owner)) + ' checks the home.</span></li><li><b>' + esc(D.fmt(D.add(b.checkOut, 3))) + '</b><span>The card can no longer be charged.</span></li></ol>' +
+        (c.deposit ? '<div class="g-idc done">' + BB.icon('card') + '<span><b>Card saved</b><small>It can only be charged for damage, until 3 days after checkout.</small></span>' + okDot(true) + '</div>' : '') + powered();
+      return { body, cta: '<button class="g-btn" data-g="ci3">' + (c.deposit ? 'Continue' : 'Save my card') + '</button>', back: true };
     }
     if (ci === 4) {
       const pick = st.arrPick || c.arrival;

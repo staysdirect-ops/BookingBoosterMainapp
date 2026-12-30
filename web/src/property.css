@@ -526,3 +526,10 @@ body.p-lock { overflow: hidden; }
 .x-property .p-bank-d dt { color: var(--p-muted); }
 .x-property .p-bank-d dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .x-property .p-bank .p-btn { margin-top: 6px; }
+/* reviews pasted from other sites: kept apart from the rating and labelled with their source */
+.x-property .p-outrev { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--p-line); }
+.x-property .p-outrev .p-h3 { margin-top: 0; }
+.x-property .p-outrev .p-fine { margin: 4px 0 18px; }
+.x-property .p-outstars { color: var(--p-acc); font-size: 14px; letter-spacing: 1px; }
+.x-property .p-outstars small { color: var(--p-muted); letter-spacing: 0; font-size: 12px; }
+.x-property .p-outrev figcaption a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }

@@ -26,7 +26,7 @@ function facts(s, p, o) {
     bedrooms: +p.bedrooms || 1, baths: +p.baths || 1, pets: !!p.petsAllowed, petFee: +p.petFee || 0,
     checkin: p.checkinTime || '4pm', checkout: p.checkoutTime || '10am', parking: p.parking || '',
     amenities: (p.amenities || []).slice(0, 30), rules: (p.rules || []).slice(0, 12), guide, photos,
-    rating: p.rating || 0, reviewCount: p.reviews || 0, reviews,
+    rating: p.rating || 0, reviewCount: p.reviews || 0, reviews, outside: seo.outsideOf ? seo.outsideOf(p) : [],
     business: s.account.business, owner: String(s.account.owner || '').split(' ')[0], live: !!s.live,
     faqs: seo.faqsOf(s, p),
   };
@@ -382,6 +382,11 @@ const R = {
       (f.rules.length || f.parking ? '<ul class="rules" aria-label="House rules and parking">' + (f.parking ? '<li>Parking: ' + esc(f.parking) + '</li>' : '') + f.rules.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul>' : '') + '</div></div></section>';
   },
   reviews(sec, f, c) {
+    const own = R.ownReviews(sec, f, c), out = outsideBlock(f);
+    if (!out) return own;
+    return own ? own.replace(/<\/div><\/section>$/, out + '</div></section>') : '<section class="sec rv" id="reviews"><div class="w"><p class="eb" data-rv>' + esc(c.reviewsEyebrow || 'Guests say') + '</p>' + out + '</div></section>';
+  },
+  ownReviews(sec, f, c) {
     const rv = f.reviews; if (!rv.length && !(f.rating && f.reviewCount)) return '';
     const score = f.rating && f.reviewCount ? '<div class="score" data-rv><b class="num">' + Number(f.rating).toFixed(2) + '</b><div><span class="stars" aria-hidden="true">★★★★★</span><p class="mut" style="margin:6px 0 0">' + plural(f.reviewCount, 'review') + ' from guests who stayed</p></div></div>' : '';
     const hd = '<p class="eb" data-rv>' + esc(c.reviewsEyebrow || 'Guests say') + '</p>' + (score ? '' : '<h2 class="disp h2" data-rv style="margin-bottom:56px">' + fmtInline(c.reviewsTitle || 'In their words') + '</h2>');
@@ -487,6 +492,15 @@ if(j.request)T('Lead',{value:q.total,currency:'GBP'});else T('Purchase',{value:q
 st.done=j.invoiceUrl?{t:'You are booked',p:'Your invoice with the bank details is on its way to '+em+'. Pay within '+K.bank.days+' days to keep the dates.',u:j.tripUrl}:j.request?{t:'Request sent',p:'Your host will confirm shortly and email you a secure payment link.',u:j.tripUrl}:{t:'You are booked',p:'Your confirmation is on its way to '+em+'.',u:j.tripUrl};draw()}).catch(function(){st.busy=false;st.err='Something went wrong. Try again.';draw()})}
 draw()})();`;
 
+// Reviews pasted from other sites: labelled with where and when they were posted, linked, and kept apart from the rating.
+function outsideBlock(f) {
+  const xs = f.outside || []; if (!xs.length) return '';
+  return '<div class="rv-out" data-rv style="margin-top:56px"><h3 style="font:600 1.25rem/1.3 var(--fb);margin:0 0 6px">Reviews from other sites</h3>' +
+    '<p class="mut" style="font-size:13px;margin:0 0 24px">Copied word for word by ' + esc(f.owner || f.business || 'the host') + ' from the sites shown. They are not counted in any rating on this page. Follow a link to read a review where it was first posted.</p>' +
+    '<div class="wall">' + xs.slice(0, 12).map(x => '<figure>' + (x.stars ? '<span class="stars" aria-label="' + x.stars + ' out of 5 on ' + esc(x.source) + '">' + '★'.repeat(x.stars) + '</span>' : '') + '<blockquote>' + esc(x.text) + '</blockquote><figcaption>' + esc(x.name) + ' · ' +
+      (x.url ? '<a href="' + esc(x.url) + '" rel="nofollow noopener" target="_blank">' + esc(x.source) + ', ' + esc(x.when) + '</a>' : esc(x.source) + ', ' + esc(x.when)) + '</figcaption></figure>').join('') + '</div></div>';
+}
+
 /* ---------- edit on the page (the console's live preview only) ---------- */
 // Finds each piece of the host's words on the page, by section, and makes it editable in place. Changes are sent
 // to the console (window.parent), which saves them to the draft. *word* emphasis and headline lines are kept.
@@ -528,7 +542,9 @@ function head(o) {
 // Turns a validated spec into the full page for one home. ctx: { url, bookUrl, stripe, today, blocked, promos, preview, samplePhotos }
 function site(s, p, spec, ctx) {
   const f = facts(s, p, ctx), c = spec.copy || {}, L = D.look(spec);
-  let secs = (spec.sections || []).filter(x => R[x.type]);
+  let secs = (spec.sections || []).filter(x => R[x.type] && x.type !== 'ownReviews');
+  // reviews pasted from other sites show even on a design made before there were any reviews
+  if (f.outside.length && !secs.some(x => x.type === 'reviews')) { const i = secs.findIndex(x => ['area', 'host', 'book', 'faq', 'closing'].includes(x.type)); secs = secs.slice(); secs.splice(i < 0 ? secs.length : i, 0, { type: 'reviews', variant: 'wall' }); }
   const heroSec = secs.find(x => x.type === 'hero');
   if (heroSec && heroSec.variant !== 'type' && !f.photos.length) heroSec.variant = 'type';
   if (heroSec && heroSec.variant === 'mosaic' && f.photos.length < 3) heroSec.variant = f.photos.length ? 'split' : 'type';

@@ -60,7 +60,7 @@ module.exports = function ({ cfg, msg, leads, campaigns, social, ui, E, send, em
     ['guest-t03-arrival-door-code', 'guest', 'Your door code for Fellside Barn', 'On arrival day, once check-in is done', true],
     ['guest-t05-review-request', 'guest', 'How was your stay at Fellside Barn?', 'After checkout', true],
     ['guest-t04-checkout', 'guest', 'Checking out of Fellside Barn', 'Designed, not switched on yet', false],
-    ['guest-t06-deposit-released', 'guest', 'Your deposit has been released', 'Designed, not switched on yet', false],
+    ['guest-t06-deposit-released', 'guest', 'Your deposit has been released', 'Not used: written for card holds, but deposits are a saved card. Rewrite before switching on', false],
     ['guest-m01-come-back', 'guest-m', 'Come back to Fellside Barn', 'Guest marketing design, not sent automatically', false],
     ['guest-m02-gap-nights', 'guest-m', 'Gap nights at Fellside Barn', 'Guest marketing design, not sent automatically', false],
     ['guest-m03-seasonal', 'guest-m', 'Winter at Fellside Barn', 'Guest marketing design, not sent automatically', false],

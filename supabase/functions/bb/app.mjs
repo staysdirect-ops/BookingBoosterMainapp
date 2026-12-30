@@ -1097,6 +1097,13 @@ var require_bb_embedded_files = __commonJS({
 }
 .ag .ag-sitetile .ag-logo { width: 28px; height: 28px; min-width: 28px; flex: none; border-radius: 7px; font-size: 11px; padding: 0; display: inline-grid; place-items: center; }
 .ag .ag-sitetile .ag-logo svg { width: 16px; height: 16px; }
+/* Website & SEO: reviews pasted from other sites */
+.ag-xr { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; gap: 10px; }
+.ag-xr li { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.ag-xr li small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.ag-xr li p { margin: 6px 0 0; font-size: 13px; line-height: 1.45; }
+.ag-xrform { margin-top: 10px; }
+.ag-xrform .a-check { align-items: flex-start; }
 ` }, "/app/web/src/app-grow.js": { "t": `/* Bookingbooster prototype: host console views for Grow (guests, campaigns, automations), Get found (website, AI visibility)
    and Settings (connections). Registers into BB.appViews; app.js owns the frame, routing and event forwarding. */
 (function () {
@@ -1198,6 +1205,7 @@ var require_bb_embedded_files = __commonJS({
     if (el.dataset.agcap != null) { const p = BB.q.property(inst.st.ws_pid); const ph = (p.photos || []).map(x => Object.assign({}, x)); const i = +el.dataset.agcap; if (ph[i] && ph[i].cap !== el.value.trim()) { ph[i].cap = el.value.trim().slice(0, 80); BB.act.updateProperty(p.id, { photos: ph }, true); BB.toast('Caption saved'); } return; }
     if (el.dataset.agmap) { HANDLERS['cn-map'](inst, el.dataset.agmap, el); return; }
     if (el.dataset.agNotes) { inst.st.gu_nd = null; const g = BB.q.guest(el.dataset.agNotes); if (g && g.notes !== el.value) { BB.act.updateGuest(g.id, { notes: el.value }); BB.toast('Note saved'); } return; }
+    if (el.dataset.agXrsrc !== undefined) { inst.set({ xr_src: el.value, xr_err: null }); return; }
     if (el.tagName === 'SELECT') onInput(ev, inst);
   }
   function onSubmit(ev, inst) {
@@ -1209,6 +1217,13 @@ var require_bb_embedded_files = __commonJS({
       inp.value = '';
     }
     if (k === 'dom') { const v = f.querySelector('input').value.trim(); if (!v) { inst.set({ dom_err: { pid: f.dataset.pid, m: 'Type your domain, like larchcabin.co.uk.' } }); return; } domainCall(inst, f.dataset.pid, '/app/domain', { domain: v }); return; }
+    if (k === 'xr') {
+      const v = n => { const el = f.elements[n]; return !el ? '' : el.type === 'checkbox' ? el.checked : el.value; };
+      const pid = inst.st.ws_pid || S().properties[0].id;
+      const r = BB.act.addOutsideReview(pid, { src: v('src'), name: v('name'), date: v('date'), stars: v('stars'), url: v('url'), text: v('text'), genuine: v('genuine'), complete: v('complete'), permission: v('permission') });
+      if (r && r.ok) { inst.set({ xr_open: false, xr_err: null }); BB.toast('Review added to your site', 'good'); } else inst.set({ xr_err: (r && r.error) || 'Could not add that review.' });
+      return;
+    }
     if (k === 'faq') {
       const q = (inst.st.ws_faq_q || '').trim(), a = (inst.st.ws_faq_a || '').trim();
       if (!q || !a) { inst.set({ ws_faq_err: 'Add a question and an answer.' }); return; }
@@ -1306,6 +1321,8 @@ var require_bb_embedded_files = __commonJS({
     'ws-discard': inst => { inst.st.ws_d[inst.st.ws_pid] = {}; inst.render(); },
     'ws-page': (inst, v) => inst.set({ ws_page: v }),
     'ws-faq': inst => inst.set({ ws_faq_open: !inst.st.ws_faq_open, ws_faq_err: null }),
+    'xr-open': inst => inst.set({ xr_open: !inst.st.xr_open, xr_err: null }),
+    'xr-del': (inst, v) => { const r = BB.act.removeOutsideReview(inst.st.ws_pid || S().properties[0].id, v); if (r && r.ok) BB.toast('Review removed'); },
     /* site checklist (site-ready.js): jump to a step, go live, or hand it to the team */
     'rd-go': (inst, v) => {
       const k = { photos: 'photos', facts: 'wsamenitiesText', address: 'wsaddress', entry: 'wsentry', headline: 'wsheadline', about: 'wsabout', hostNote: 'wshostNote', guide: 'wsguideText', domain: 'domain' }[v];
@@ -1924,6 +1941,26 @@ var require_bb_embedded_files = __commonJS({
   function wsDraft(inst) { const st = inst.st; st.ws_d = st.ws_d || {}; const pid = st.ws_pid || S().properties[0].id; st.ws_pid = pid; return (st.ws_d[pid] = st.ws_d[pid] || {}); }
   const THEMES = [['cabin', 'Fell cabin', 'Larch, slate and moss, serif headings'], ['lake', 'Harbour cottage', 'Sea blues and whitewash, clean type'], ['city', 'Georgian townhouse', 'Bath stone, editorial type']];
   const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  // Reviews from other sites: the host pastes each one with its source, month and link, and confirms it is genuine,
+  // complete and (where the site's terms need it) shown with the reviewer's agreement. Rules: BB.act.addOutsideReview.
+  function outsideCard(inst, p) {
+    const st = inst.st, xs = (p.outside || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date))), SRC = BB.OUTSIDE_SRC;
+    const list = xs.length ? '<ul class="ag-xr">' + xs.map(x => '<li><div><b>' + esc(x.name) + '</b><small>' + esc(SRC[x.src] ? SRC[x.src].name : x.src) + ' \xB7 ' + esc(String(x.date).slice(0, 7)) + (x.stars ? ' \xB7 ' + x.stars + '/5' : '') + (x.url ? ' \xB7 <a href="' + esc(x.url) + '" target="_blank" rel="noopener">link</a>' : '') + '</small><p>' + esc(x.text.length > 140 ? x.text.slice(0, 140) + '\u2026' : x.text) + '</p></div><button type="button" class="btn sm ghost" data-ag="xr-del" data-v="' + esc(x.id) + '">Remove</button></li>').join('') + '</ul>' : '';
+    const src = st.xr_src || 'google', s0 = SRC[src];
+    const form = !st.xr_open ? '<button type="button" class="btn sm" data-ag="xr-open">' + I('plus') + 'Add a review from another site</button>' :
+      '<form data-agform="xr" class="ag-form ag-xrform" novalidate>' +
+        '<label class="field"><span>Where it was posted</span><select name="src" data-ag-xrsrc>' + Object.keys(SRC).map(k => '<option value="' + k + '"' + (k === src ? ' selected' : '') + '>' + esc(SRC[k].name) + '</option>').join('') + '</select></label>' +
+        '<div class="ag-3"><label class="field"><span>Reviewer, as shown</span><input name="name" maxlength="40" placeholder="Sarah T."></label><label class="field"><span>Month posted</span><input name="date" type="month" max="' + S().today.slice(0, 7) + '"></label><label class="field"><span>Stars (if it has them)</span><input name="stars" type="number" min="1" max="5" inputmode="numeric"></label></div>' +
+        '<label class="field"><span>' + (s0.link ? 'Link to the review on ' + esc(s0.name) : 'Link (optional)') + '</span><input name="url" type="url" placeholder="https://"></label>' +
+        '<label class="field"><span>The review, word for word</span><textarea name="text" rows="4" maxlength="1500"></textarea></label>' +
+        '<label class="a-check"><input type="checkbox" name="genuine"><span>This is a real review from a real guest, copied word for word. I have not changed it.</span></label>' +
+        '<label class="a-check"><input type="checkbox" name="complete"><span>I am not leaving out less positive reviews from ' + (src === 'direct' ? 'guests' : esc(s0.name)) + ' to make the home look better.</span></label>' +
+        (s0.ask ? '<label class="a-check"><input type="checkbox" name="permission"><span>The reviewer agreed to their review being shown on my site. ' + (src === 'direct' ? '' : esc(s0.name) + '\u2019s terms only let hosts use reviews on ' + esc(s0.name) + ' itself.') + '</span></label>' : '') +
+        (st.xr_err ? '<p class="a-warnt" role="alert">' + esc(st.xr_err) + '</p>' : '') +
+        '<div class="a-acts"><button type="button" class="btn sm" data-ag="xr-open">Cancel</button><button class="btn sm primary">' + I('check') + 'Add to my site</button></div></form>';
+    return '<section class="a-card ag-card" id="' + ID(inst, 'xr') + '"><div class="a-card-h"><h3>Reviews from other sites</h3><span class="ag-meta">' + xs.length + ' of ' + BB.OUTSIDE_MAX + '</span></div>' +
+      '<p class="ag-note">' + I('info') + '<span>Shown on your site under their own heading, with the site and month they came from and a link. They never count towards your star rating, which only uses reviews from guests who booked direct.</span></p>' + list + form + '</section>';
+  }
   V.website = Object.assign({
     label: 'Website & SEO', group: 'Get found', icon: 'web', order: 10,
     render(inst) {
@@ -1973,6 +2010,7 @@ var require_bb_embedded_files = __commonJS({
               '<div class="ag-site-in"><b class="ag-site-h">' + esc(p.headline) + '</b><small>' + esc(p.sub) + '</small><div class="ag-site-book"><span><b class="num">' + money(p.nightly) + '</b> night \xB7 book direct</span><span class="ag-site-btn">Check dates</span></div></div></div>' +
             '<section class="a-card ag-card"><div class="a-card-h"><h3>Traffic</h3><span class="ag-meta">Last 30 days</span></div><div class="ag-stats3"><div><small>Visitors</small><b class="num">' + vis.toLocaleString() + '</b></div><div><small>From search</small><b class="num">' + pct(s.website.fromSearch) + '</b></div><div><small>Visit to booking</small><b class="num">' + pct(s.website.conversion, 1) + '</b></div></div>' +
               '<div class="ag-gsc ' + (gsc ? 'ok' : 'off') + '">' + I(gsc ? 'check' : 'plug') + '<div><b>Google Search Console</b><small>' + (gsc ? 'Verified \xB7 ' + pages.length + ' pages indexed \xB7 sitemap sent ' + esc(BB.ago(BB.q.integration('gsc').lastSync)) : S().live ? (((p0.indexing || {}).google || {}).state === 'submitted' ? 'Submitted for you, no Google login needed. See Search health for clicks and searches.' : 'Submitted for you automatically. See Search health.') : 'Disconnected. We cannot see rankings or ask Google to recrawl.') + '</small></div>' + (gsc ? BB.pill('good', 'Healthy') : S().live ? (((p0.indexing || {}).google || {}).state === 'submitted' ? BB.pill('good', 'Submitted') : '<button class="btn sm" data-ag-nav="seo">Open</button>') : '<button class="btn sm" data-ag-nav="connections">Connect</button>') + '</div></section>' +
+            outsideCard(inst, p0) +
             '<section class="a-card ag-card ag-pad0"><div class="a-card-h ag-pad"><h3>Pages we generate</h3><span class="ag-meta">' + pages.length + ' pages</span></div>' +
               '<div class="ag-pages" role="tablist" aria-label="Pages">' + pages.map(x => '<button type="button" role="tab" aria-selected="' + (x[0] === pg[0]) + '" data-ag="ws-page" data-v="' + x[0] + '"><b>' + x[1] + '</b><small class="mono">' + x[2] + '</small>' + (gsc ? '<span class="ag-ix">Indexed</span>' : '') + '</button>').join('') + '</div>' +
               '<div class="ag-serp"><span class="eyebrow">Google result preview</span><div class="ag-serp-r"><div class="ag-serp-u"><span class="ag-fav" style="background:' + esc(p.color) + '"></span><div><b>' + esc(p.name) + '</b><small>https://' + esc(p0.domain) + (pg[2] === '/' ? '' : ' \u203A ' + esc(pg[2].slice(1))) + '</small></div></div><p class="ag-serp-t">' + esc(pg[3].slice(0, 62)) + (pg[3].length > 62 ? '\u2026' : '') + '</p><p class="ag-serp-d">' + (pg[0] === 'reviews' ? '<span class="ag-serp-s">\u2605\u2605\u2605\u2605\u2605 Rating: ' + p.rating + ' \xB7 ' + p.reviews + ' reviews \xB7 </span>' : '') + esc(pg[4].trim().slice(0, 156)) + (pg[4].length > 156 ? '\u2026' : '') + '</p></div>' +
@@ -2030,7 +2068,7 @@ var require_bb_embedded_files = __commonJS({
      CONNECTIONS
      ===================================================================== */
   const CN = {
-    stripe: { does: 'Guests pay in full on your sites with card, Apple Pay or Google Pay, and the \xA3200 deposit hold happens at check-in.', off: 'Property sites switch to request-to-book, and check-in cannot hold deposits.' },
+    stripe: { does: 'Guests pay in full on your sites with card, Apple Pay or Google Pay, and guests save a card for the \xA3200 damage deposit at check-in.', off: 'Property sites switch to request-to-book, and check-in cannot take deposit cards.' },
     lock: { does: 'Each stay gets its own door code, active from check-in time to checkout.', off: 'Door codes are not created. You will set and send every code by hand.' },
     cleaner: { does: 'Book a clean in Turno after every checkout.', on: 'Cleans are booked in Turno automatically after every checkout.' },
     email: { does: 'Confirmations, reminders and campaigns go out for you, and guest replies reach your own inbox.', off: 'Confirmations, reminders and campaigns queue until you reconnect.' },
@@ -2076,7 +2114,7 @@ var require_bb_embedded_files = __commonJS({
         '<div class="ag-darr" aria-hidden="true"><span>' + I('arrow') + '</span><small>Book direct</small></div>' +
         '<div class="ag-dcol ag-dmid"><div class="ag-dhub">' + BB.MARK + '<b>Your booking sites</b><small class="mono">' + esc(domains[0]) + (domains.length > 1 ? ' and ' + (domains.length - 1) + ' more' : '') + '</small><small>One calendar for ' + (s.properties.length === 1 ? 'your home' : s.properties.length + ' homes') + '. Every booking, guest and payment is yours.</small></div></div>' +
         '<div class="ag-darr" aria-hidden="true"><span>' + I('arrow') + '</span><small>Runs the stay</small></div>' +
-        '<div class="ag-dcol"><span class="eyebrow">Then for every guest</span>' + node('Payment', c('stripe') ? 'Instant booking with Stripe' : 'Request-to-book only', c('stripe'), 'card') + node('Guest app', c('stripe') ? 'Check-in, deposit, guidebook' : 'Check-in without deposit hold', c('stripe'), 'phone') + node('Smart locks', c('lock') ? 'A code for every stay' : 'Codes set by hand', c('lock'), 'lock') + node('Messages', c('email') && c('sms') ? 'Email and text' : c('email') ? 'Email only' : c('sms') ? 'Text only' : 'Paused', c('email') || c('sms'), 'inbox') + '</div></div>' +
+        '<div class="ag-dcol"><span class="eyebrow">Then for every guest</span>' + node('Payment', c('stripe') ? 'Instant booking with Stripe' : 'Request-to-book only', c('stripe'), 'card') + node('Guest app', c('stripe') ? 'Check-in, deposit, guidebook' : 'Check-in without a deposit card', c('stripe'), 'phone') + node('Smart locks', c('lock') ? 'A code for every stay' : 'Codes set by hand', c('lock'), 'lock') + node('Messages', c('email') && c('sms') ? 'Email and text' : c('email') ? 'Email only' : c('sms') ? 'Text only' : 'Paused', c('email') || c('sms'), 'inbox') + '</div></div>' +
         '</section>';
       const issueBox = issues.length ? '<div class="ag-issues ag-cn-issues">' + issues.map(i => '<p>' + I('plug') + '<span><b>' + esc(i.name) + ' is off.</b> ' + esc(CN[i.id].off) + '</span><button class="btn sm" data-ag="cn-toggle" data-v="' + i.id + '">Reconnect</button></p>').join('') + '</div>' : '';
       // One row per home: the link we read, how the last check went, and the link to paste back into that site.
@@ -4589,10 +4627,10 @@ var require_bb_embedded_files = __commonJS({
         ['warn', 'Not paid yet', S().live ? 'Record the payment when it arrives.' : 'Booked by phone or by hand. Record the payment when it arrives.'];
       const dmgUntil = D.fmt(D.add(b.checkOut, 3));
       const depTxt = S().live ? ({ held: 'Card saved at check-in. Nothing is charged unless you charge it for damage, up to ' + BB.money(BB.damageLeft(b)) + ', until ' + dmgUntil + '.', releasing: 'Card saved. You can still charge it for damage, up to ' + BB.money(BB.damageLeft(b)) + ', until ' + dmgUntil + '.', released: 'The damage window has closed. The card can no longer be charged.' }[b.deposit] || (c.deposit ? 'Card saved' : 'No card yet. The guest adds it during check-in.'))
-        : { none: c.deposit ? 'Hold placed' : 'No hold yet. The guest adds it during check-in.', held: BB.money(DEP) + ' held on the guest\u2019s card. Released 3 days after checkout, ' + D.fmt(D.add(b.checkOut, 3)) + '.', releasing: 'Releasing now. Back on the card within 3 days.', released: BB.money(DEP) + ' hold released.' }[b.deposit] || '';
+        : { none: c.deposit ? 'Card saved' : 'No card yet. The guest adds it during check-in.', held: 'Card saved at check-in. Nothing is charged unless you charge it for damage, up to ' + BB.money(DEP) + ', until ' + dmgUntil + '.', releasing: 'Card saved. You can still charge it for damage until ' + dmgUntil + '.', released: 'The damage window has closed. The card can no longer be charged.' }[b.deposit] || '';
       const depPill = { none: BB.pill('muted', 'None'), held: BB.pill('good', 'Held'), releasing: BB.pill('info', 'Releasing'), released: BB.pill('muted', 'Released') }[b.deposit] || '';
       // check-in steps
-      const steps = (S().live ? [['id', 'ID photo', c.id ? 'Uploaded. Open it below.' : 'Photo ID for the lead guest', c.id]] : [['id', 'ID photo', c.id ? 'Uploaded' : 'Photo ID for the lead guest', c.id]]).concat([['guests', 'Guest names', (b.adults + b.children) + ' guests' + (b.pets ? ' and a dog' : ''), c.guests], ['agreement', 'Rental agreement', c.signature ? 'Signed by ' + g.name : 'House rules e-signature', c.agreement], ['deposit', 'Security deposit', BB.money(DEP) + ' card hold', c.deposit], ['arrival', 'Arrival time', c.arrival ? 'Arriving ' + c.arrival : 'Not shared yet', !!c.arrival]]);
+      const steps = (S().live ? [['id', 'ID photo', c.id ? 'Uploaded. Open it below.' : 'Photo ID for the lead guest', c.id]] : [['id', 'ID photo', c.id ? 'Uploaded' : 'Photo ID for the lead guest', c.id]]).concat([['guests', 'Guest names', (b.adults + b.children) + ' guests' + (b.pets ? ' and a dog' : ''), c.guests], ['agreement', 'Rental agreement', c.signature ? 'Signed by ' + g.name : 'House rules e-signature', c.agreement], ['deposit', 'Security deposit', 'Card saved for up to ' + BB.money(DEP), c.deposit], ['arrival', 'Arrival time', c.arrival ? 'Arriving ' + c.arrival : 'Not shared yet', !!c.arrival]]);
       const done = steps.filter(x => x[3]).length;
       const lock = BB.q.connected('lock'), noLock = S().live && !lock && !(BB.q.integration('lock') || {}).lastSync;
       const code = noLock ? '<div class="a-code off"><span class="a-ico">' + ic('lock') + '</span><div><span class="eyebrow">Getting in</span><b>' + (c.done ? 'Arrival notes shared' : 'Shared when check-in is done') + '</b><em>' + (p.entry ? 'The guest sees your arrival notes from Website & SEO.' : 'Add arrival notes in Website & SEO, or connect a Nuki lock for a code per stay.') + '</em></div></div>'
@@ -5751,11 +5789,11 @@ button { cursor: pointer; }
       return { body, cta: '<button class="g-btn" data-g="ci3"' + (st.depBusy ? ' disabled' : '') + '>' + (c.deposit ? 'Continue' : on ? (st.depBusy ? 'Opening Stripe\u2026' : 'Add a card with Stripe') : 'Continue') + '</button>', back: true };
     }
     if (ci === 3) {
-      const body = prog + '<p class="g-step">Step 3 of 4 \xB7 Security deposit</p><h2 class="g-h">A card hold, not a charge</h2><p class="g-sub">Instead of a cash deposit we place a temporary hold on your card. Nothing leaves your account unless something is damaged.</p>' +
-        '<div class="g-hold"><div><small>Hold amount</small><b class="num">' + money(200) + '</b></div><div class="g-hold-c"><i class="g-visa">VISA</i><span>\u2022\u2022\u2022\u2022 4242</span></div></div>' +
-        '<ol class="g-tl"><li><b>Today</b><span>' + money(200) + ' hold placed. Your bank shows it as pending.</span></li><li><b>' + esc(D.fmt(b.checkOut)) + '</b><span>Checkout. ' + esc(first(S().account.owner)) + ' checks the home.</span></li><li><b>' + esc(D.fmt(D.add(b.checkOut, 3))) + '</b><span>The hold is released automatically.</span></li></ol>' +
-        (c.deposit ? '<div class="g-idc done">' + BB.icon('card') + '<span><b>Hold in place</b><small>Released 3 days after checkout.</small></span>' + okDot(true) + '</div>' : '') + powered();
-      return { body, cta: '<button class="g-btn" data-g="ci3">' + (c.deposit ? 'Continue' : 'Authorise ' + money(200) + ' hold') + '</button>', back: true };
+      const body = prog + '<p class="g-step">Step 3 of 4 \xB7 Security deposit</p><h2 class="g-h">Save a card, nothing is charged</h2><p class="g-sub">Instead of a cash deposit, Stripe saves your card. Nothing is charged unless something is damaged, up to ' + money(200) + ', and you get an email saying why.</p>' +
+        '<div class="g-hold"><div><small>Most it can be charged</small><b class="num">' + money(200) + '</b></div><div class="g-hold-c"><i class="g-visa">VISA</i><span>\u2022\u2022\u2022\u2022 4242</span></div></div>' +
+        '<ol class="g-tl"><li><b>Today</b><span>Card saved. Nothing is taken.</span></li><li><b>' + esc(D.fmt(b.checkOut)) + '</b><span>Checkout. ' + esc(first(S().account.owner)) + ' checks the home.</span></li><li><b>' + esc(D.fmt(D.add(b.checkOut, 3))) + '</b><span>The card can no longer be charged.</span></li></ol>' +
+        (c.deposit ? '<div class="g-idc done">' + BB.icon('card') + '<span><b>Card saved</b><small>It can only be charged for damage, until 3 days after checkout.</small></span>' + okDot(true) + '</div>' : '') + powered();
+      return { body, cta: '<button class="g-btn" data-g="ci3">' + (c.deposit ? 'Continue' : 'Save my card') + '</button>', back: true };
     }
     if (ci === 4) {
       const pick = st.arrPick || c.arrival;
@@ -6875,7 +6913,7 @@ button { cursor: pointer; }
   function bookingSheet(inst, id) {
     const b = BB.q.booking(id); if (!b) return '';
     const g = BB.q.guest(b.guestId), p = BB.q.property(b.propertyId), c = b.checkin, n = D.diff(b.checkIn, b.checkOut);
-    const steps = [[S().live ? 'ID photo' : 'ID and selfie', S().live ? c.id : c.id && c.selfie], ['Guests and rental agreement', c.guests && c.agreement], [BB.money(200) + ' deposit hold', c.deposit]];
+    const steps = [[S().live ? 'ID photo' : 'ID and selfie', S().live ? c.id : c.id && c.selfie], ['Guests and rental agreement', c.guests && c.agreement], ['Deposit card (up to ' + BB.money(200) + ')', c.deposit]];
     const fee = b.channel === 'direct' ? '<span class="good">Booked direct \xB7 no platform fee</span>' : '<span>' + BB.CHANNEL[b.channel] + ' fee ' + BB.money(b.platformFee) + '</span>';
     return '<div class="m-sh-h">' + BB.avatar(g.name, 'lg') + '<div><h3 class="disp">' + esc(g.name) + '</h3><p>' + esc(p.name) + ' \xB7 <span class="num">' + esc(b.id) + '</span></p><div class="m-sh-pills">' + BB.statusPill(b) + srcChip(b) + '</div></div></div>' +
       '<div class="m-facts"><div><span>Dates</span><b>' + esc(stayRange(b)) + '</b><em>' + plural(n, 'night') + ' \xB7 in ' + esc(p.checkinTime) + ', out ' + esc(p.checkoutTime) + '</em></div>' +
@@ -7705,6 +7743,13 @@ body.p-lock { overflow: hidden; }
 .x-property .p-bank-d dt { color: var(--p-muted); }
 .x-property .p-bank-d dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .x-property .p-bank .p-btn { margin-top: 6px; }
+/* reviews pasted from other sites: kept apart from the rating and labelled with their source */
+.x-property .p-outrev { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--p-line); }
+.x-property .p-outrev .p-h3 { margin-top: 0; }
+.x-property .p-outrev .p-fine { margin: 4px 0 18px; }
+.x-property .p-outstars { color: var(--p-acc); font-size: 14px; letter-spacing: 1px; }
+.x-property .p-outstars small { color: var(--p-muted); letter-spacing: 0; font-size: 12px; }
+.x-property .p-outrev figcaption a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 ` }, "/app/web/src/property.js": { "t": `/* Bookingbooster prototype: property website template. The direct booking site Bookingbooster builds for each home
    (for example laurelridgecabin.com). Everything comes from the property record, so console edits show here at once.
    Views inside the instance: site (home page), checkout, done (confirmation or request sent). */
@@ -7933,7 +7978,7 @@ body.p-lock { overflow: hidden; }
     return [
       [p.petsAllowed ? 'Can I bring my dog?' : 'Can I bring a pet?', p.petsAllowed ? 'Yes. One well-behaved dog is welcome for a ' + money(p.petFee || 0) + ' fee per stay. Add your dog in the guest picker when you book.' : 'Sorry, ' + p.short + ' cannot host pets. Assistance dogs are always welcome.'],
       ['What time is check-in and checkout?', 'Check-in is from ' + p.checkinTime + ' and checkout is by ' + p.checkoutTime + '. Message ' + host + ' if you need a little flexibility and we will do our best.'],
-      ['How does check-in work?', (S().live ? 'After you book, you get a link to check in online in a few minutes: ID and the house rules' + (BB.q.connected('stripe') ? ', plus a refundable deposit hold' : '') + '. ' + ((S().integrations.find(i => i.id === 'lock') || {}).connected ? 'Your door code arrives on arrival day.' : 'Your host sends arrival details before you come.') : 'After you book, you get a link to check in online in about 3 minutes: ID, the rental agreement and a refundable deposit hold. Your door code arrives on arrival day.')],
+      ['How does check-in work?', (S().live ? 'After you book, you get a link to check in online in a few minutes: ID and the house rules' + (BB.q.connected('stripe') ? ', plus a card saved for the damage deposit' : '') + '. ' + ((S().integrations.find(i => i.id === 'lock') || {}).connected ? 'Your door code arrives on arrival day.' : 'Your host sends arrival details before you come.') : 'After you book, you get a link to check in online in about 3 minutes: ID, the rental agreement and a card saved for the damage deposit. Your door code arrives on arrival day.')],
       p.parking ? ['Is there parking?', 'Yes. ' + p.parking + '.'] : null,
       ['Why book direct?', 'You skip the platform service fee, ' + (cardsOn() ? 'get the same secure card checkout, ' : '') + 'and talk to ' + host + ' directly before and during your stay.'],
     ].filter(Boolean);
@@ -8062,6 +8107,17 @@ body.p-lock { overflow: hidden; }
       '</div>';
   }
 
+  // Reviews the host pasted from other sites: labelled with the site and month, linked, and never counted in the rating.
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function outsideReviews(p, host) {
+    const xs = (p.outside || []).filter(x => x && x.text && BB.OUTSIDE_SRC && BB.OUTSIDE_SRC[x.src]).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    if (!xs.length) return '';
+    const when = x => (MONTHS[+String(x.date).slice(5, 7) - 1] || '') + ' ' + String(x.date).slice(0, 4);
+    return '<div class="p-outrev"><h3 class="p-h3">Reviews from other sites</h3><p class="p-fine">Copied word for word by ' + esc(host) + ' from the sites shown. They are not counted in the rating above. Follow a link to read a review where it was first posted.</p>' +
+      '<div class="p-revs">' + xs.slice(0, 12).map(x => { const src = BB.OUTSIDE_SRC[x.src].name, lab = esc(src) + ', ' + esc(when(x));
+        return '<figure class="p-rev">' + (x.stars ? '<span class="p-outstars" aria-label="' + x.stars + ' out of 5 on ' + esc(src) + '">' + '\u2605'.repeat(x.stars) + ' <small>on ' + esc(src) + '</small></span>' : '') + '<blockquote>\u201C' + esc(x.text) + '\u201D</blockquote><figcaption><b>' + esc(x.name) + '</b><span>' +
+          (/^https:\\/\\//.test(x.url || '') ? '<a href="' + esc(x.url) + '" rel="nofollow noopener" target="_blank">' + lab + '</a>' : lab) + '</span></figcaption></figure>'; }).join('') + '</div></div>';
+  }
   function reviewsOf(pid) {
     return BB.store.get().bookings.filter(b => b.propertyId === pid && b.review && b.review.text).sort((a, b) => b.review.at.localeCompare(a.review.at));
   }
@@ -8101,7 +8157,7 @@ body.p-lock { overflow: hidden; }
         (revs.length > 6 ? '<button class="p-btn ghost p-more" data-x="morerev">' + (st.moreReviews ? 'Show fewer reviews' : 'Show more reviews') + '</button>' : '')
         : '<p class="p-empty">Reviews from guests who book here will show up on this page.</p>') +
       (S().live && p.reviews ? '<p class="p-fine">Every review is from a guest who stayed here and chose to share it, whatever their rating. Guests who rate their stay get a code for 10% off their next one.</p>' : '') +
-      '</section>';
+      outsideReviews(p, host) + '</section>';
 
     const area = !guide.length ? '' : '<section class="p-sec" id="' + ID(inst, 'area') + '">' + sh('04', 'Area guide', 'Around ' + esc(AREA[p.id] || p.area.split(',')[0])) +
       '<div class="p-guide">' + guide.map(g => '<div class="p-gi"><i>' + BB.icon(g[3]) + '</i><div><b>' + esc(g[0]) + '</b><em>' + esc(g[1]) + '</em><p>' + esc(g[2]) + '</p></div></div>').join('') + '</div></section>';
@@ -8158,7 +8214,7 @@ body.p-lock { overflow: hidden; }
           '<div class="p-wallets"><button type="button" class="p-wal apple" data-x="wallet" data-m="Apple Pay"' + (st.paying ? ' disabled' : '') + '>Apple Pay</button><button type="button" class="p-wal google" data-x="wallet" data-m="Google Pay"' + (st.paying ? ' disabled' : '') + '><b>G</b>oogle Pay</button></div>' +
           '<p class="p-or"><span>or pay by card</span></p>' +
           '<div class="p-fgrid p-fgc">' + fld('card', 'Card number', 'text', 'cc-number') + fld('exp', 'Expiry', 'text', 'cc-exp') + fld('cvc', 'CVC', 'text', 'cc-csc') + fld('zip', 'Postcode', 'text', 'postal-code') + '</div>' +
-          '<p class="p-fine">' + BB.icon('lock') + 'Secured by Stripe. A refundable ' + money(q.deposit) + ' deposit hold is placed during online check-in, not now.</p>' +
+          '<p class="p-fine">' + BB.icon('lock') + 'Secured by Stripe. For the ' + money(q.deposit) + ' damage deposit you save a card during online check-in. Nothing is charged unless something is damaged.</p>' +
           (st.payErr ? '<div class="p-err" role="alert"><b>' + BB.icon('x') + 'Payment did not go through</b><p>' + esc(st.payErr) + '</p>' +
             (!stripe ? '<p>You can still send ' + esc(p.short) + ' a booking request. Your dates are held and the host sends a secure payment link to confirm.</p><button type="button" class="p-btn" data-x="request">Send a booking request instead</button>'
               : '<button type="button" class="p-btn ghost" data-x="changedates">Change dates</button>') + '</div>' : '') +
@@ -8196,7 +8252,7 @@ body.p-lock { overflow: hidden; }
     const err = st.payErr ? '<div class="p-err" role="alert"><b>' + BB.icon('x') + 'That did not go through</b><p>' + esc(st.payErr) + '</p></div>' : '';
     if (BB.BOOT.stripe && cardOn()) return '<section class="p-card"><h3><span class="p-num">2</span>Payment</h3>' +
       '<p class="p-lead-s">You pay on Stripe\u2019s secure page by card, Apple Pay or Google Pay. Your dates are held for 30 minutes while you pay.</p>' +
-      '<p class="p-fine">' + BB.icon('lock') + 'Secured by Stripe. A refundable ' + money(q.deposit) + ' damage deposit card check happens during online check-in, not now.</p>' + err +
+      '<p class="p-fine">' + BB.icon('lock') + 'Secured by Stripe. For the ' + money(q.deposit) + ' damage deposit you save a card during online check-in. Nothing is charged unless something is damaged.</p>' + err +
       '<button type="submit" class="p-btn p-pay"' + (st.paying || !q.ok ? ' disabled' : '') + '>' + (st.paying ? '<i class="p-spin"></i>Opening secure payment' : BB.icon('lock') + 'Pay ' + money(q.total) + ' securely') + '</button>' +
       '<p class="p-fine">By paying you agree to the house rules and the rental agreement you sign at check-in.</p>' + transferOpt(inst, q, true) + '</section>';
     if (bankOn()) return bankPay(inst, q);
@@ -8670,7 +8726,7 @@ body.p-lock { overflow: hidden; }
 
   /* ---------- Google Business Profile checklist (guidance; the host ticks each step) ---------- */
   const GBP = [
-    ['claim', 'Claim and verify the profile', 'At business.google.com, add the home as a business. Google verifies by video, post or phone.'],
+    ['claim', 'Check you are eligible, then claim the profile', 'Google only allows a profile if you meet guests in person during set hours, such as a site with a reception or an owner on site. A self-catering holiday home on its own is not eligible, and Google can remove it. If you qualify, add it at business.google.com. Google verifies by video, post or phone.'],
     ['category', 'Pick the right category', 'Use "Holiday home", "Cottage", "Chalet" or "Holiday apartment rental", whichever fits. The category matters more than anything else.'],
     ['website', 'Link your booking site', 'Set the website to your own booking site, not a platform listing, so the Book button goes direct.'],
     ['photos', 'Add 10 or more photos', 'Outside, every room, the view. Add new ones each season.'],
@@ -10497,7 +10553,7 @@ body.p-lock { overflow: hidden; }
   const STAY_TYPES = [['cabin', 'Cabin or lodge'], ['cottage', 'Country cottage'], ['beach', 'Seaside cottage'], ['city', 'City apartment'], ['farm', 'Barn conversion'], ['hut', 'Shepherd\u2019s hut']];
   const FAQ = [
     ['Do I have to leave Airbnb or Vrbo?', 'No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, calendar links (included in your plan) keep your dates in step with Airbnb, Booking.com and Vrbo, so you never double book. We never change anything on those sites.'],
-    ['How do guests pay?', 'By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. Security deposits are card holds that release on their own after checkout.'],
+    ['How do guests pay?', 'By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. For the damage deposit, guests save a card at check-in. Nothing is charged unless you charge it for damage, up to \xA3200, within 3 days of checkout, and the guest gets an email saying why.'],
     ['What is AI visibility?', 'How often your holiday let shows up in ChatGPT, Gemini, Perplexity and Google when travellers ask where to stay. We check the questions guests ask about your area every week and fix the gaps.'],
     ['How long does setup take?', 'Add your home\u2019s details and your site can be live the same day on a free address. Connecting your own .co.uk domain, Google and Bing, and your guest list takes us about a week.'],
     ['Who owns the guest list?', 'You do. Every guest who books direct, and every past guest you import, is yours to export at any time. We handle their data under UK GDPR.'],
@@ -10611,7 +10667,7 @@ body.p-lock { overflow: hidden; }
   }
 
   function logos() {
-    const names = ['Stripe', 'Apple Pay', 'Google Pay', 'Nuki', 'Google Business Profile', 'Google Search Console', 'Email'];
+    const names = ['Stripe', 'Apple Pay', 'Google Pay', 'Nuki', 'Google Search Console', 'Bing Webmaster Tools', 'Email'];
     return '<section class="s-logos" aria-label="Tools we run for you"><div class="s-w"><p class="eyebrow">Runs on tools you can trust</p><ul>' +
       names.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div></section>';
   }
@@ -10628,13 +10684,13 @@ body.p-lock { overflow: hidden; }
     const F = [
       { id: 'product', t: 't-white', pill: 'Your booking website', h: 'Your cottage. Your website. <span class="s-hl">Your guests.</span>',
         p: 'A fast, good-looking booking site on your own .co.uk domain, made from your listing. Live calendar, instant booking and card payments. Guests skip the platform\u2019s service fee, so they choose you.',
-        pts: ['Your domain, your brand, your house rules', 'Card, Apple Pay and Google Pay through Stripe', 'Security deposits held on the card, released on their own'],
+        pts: ['Your domain, your brand, your house rules', 'Card, Apple Pay and Google Pay through Stripe', 'Damage deposits: a card saved at check-in, charged only for damage'],
         alt: 'A holiday let booking website on a laptop and a phone',
         vis: frame('shot-site2', 'tidewatercottage.co.uk', 's-fv-main') + phoneF('phone-site', 's-fv-phone') + ncard('Booked direct', 'No platform fee', 'good', 's-fv-nc'),
         cta: ['See a host site', go('property', { propertyId: L.p.id })] },
       { t: 't-sky', pill: 'Google SEO', h: 'Get found on Google for the stays <span class="s-hl">guests search.</span>',
         p: 'Your listing can\u2019t rank on Google. Your website can. We build it to be found: structured data, sitemaps, an area guide and answers to the questions guests search for, like \u201Ccabin with hot tub Lake District\u201D.',
-        pts: ['Area guide and guest FAQs on your site', 'Google Business Profile set up and kept fresh', 'Search Console connected, with a monthly report'],
+        pts: ['Area guide and guest FAQs on your site', 'Google Business Profile checklist, where Google allows one', 'Search Console connected, with a monthly report'],
         alt: 'The website and SEO screen in the host console',
         vis: frame('shot-seo', 'booking-booster.co.uk/app', 's-fv-main') + ncard('Example search ranking', '#4 for \u201Ccabin hot tub lake district\u201D', 'up', 'dark s-fv-nc'),
         cta: ['See website and SEO', go('app', { view: 'website' })] },
@@ -10781,7 +10837,7 @@ body.p-lock { overflow: hidden; }
           '<div class="s-ai2-viz"><div class="s-ai2-bubble">' + esc(question) + '</div></div></li>' +
         '<li><span class="s-ai2-n">2</span><h3>The assistant reads the web</h3><p>It looks for clear, trusted facts. We put them on your site in the format assistants read.</p>' +
           '<div class="s-ai2-viz"><ul class="s-ai2-src">' +
-            ['Your booking site, with structured data', 'Questions and answers about your home', 'Google Business Profile and reviews', 'An open door for AI crawlers'].map(t => '<li>' + ok + esc(t) + '</li>').join('') +
+            ['Your booking site, with structured data', 'Questions and answers about your home', 'Reviews, labelled with where they came from', 'An open door for AI crawlers'].map(t => '<li>' + ok + esc(t) + '</li>').join('') +
           '</ul></div></li>' +
         '<li><span class="s-ai2-n">3</span><h3>It recommends you</h3><p>Your home appears in the answer, with a link to your own site, so the guest books without a platform fee.</p>' +
           '<div class="s-ai2-viz"><div class="s-ai2-ans"><small>' + BB.aiName('chatgpt', 'ChatGPT') + '</small><p><b>Larch Fell Cabin</b> is a cosy cabin with a private hot tub and fell views, ten minutes from Windermere.</p><span class="s-ai2-link">' + icon('lock') + 'larchfellcabin.co.uk<em>Book direct</em></span></div></div></li>' +
@@ -10919,7 +10975,7 @@ body.p-lock { overflow: hidden; }
   };
   const LAUNCH = ['Publishing your site', 'Drafting your area guide and FAQs', 'Adding AI-ready answers', 'Setting up guest check-in', 'Starting your guest list'];
   const CONNECT = [
-    ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay into your own Stripe account, and save deposit cards there. Stripe pays out to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
+    ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay into your own Stripe account, and save deposit cards there. Stripe pays out to your UK bank.', ['Accept payments for your bookings', 'Save guests\u2019 cards for damage deposits', 'Send payouts to your bank account']],
     ['lock', 'lock', 'Smart lock', 'Recommended', 'Nuki smart locks. A unique door code for every stay, sent when check-in is done. Add it from your console any time.', ['Create and remove door codes', 'Read lock battery and status']],
   ];
 
@@ -11208,7 +11264,7 @@ body.p-lock { overflow: hidden; }
     const auto = [
       ['web', 'Hosts your booking site on ' + p.domain + ' with a live calendar and instant booking', true],
       ['search', 'Sets up Google and Bing so guests searching ' + town(p.area) + ' can find you', true],
-      ['card', on('stripe') ? 'Takes payments and deposit holds through Stripe' : 'Payments start when you connect Stripe', on('stripe')],
+      ['card', on('stripe') ? 'Takes payments and saves deposit cards through Stripe' : 'Payments start when you connect Stripe', on('stripe')],
       ['mail', 'Emails the confirmation and the check-in link after every booking', true],
       ['key', on('lock') ? 'Creates a unique door code when a guest finishes check-in' : 'Door codes start when you connect your lock', on('lock')],
       ['spark', 'Checks ChatGPT, Gemini, Perplexity and Google for ' + town(p.area) + ' every week', true, 'ai'],
@@ -11533,6 +11589,42 @@ body.p-lock { overflow: hidden; }
         : 'Cancel within 24 hours of booking for a full refund. After that, no refund.';
     }
     return c.note ? t + ' ' + c.note.replace(/\\.?$/, '.') : t;
+  };
+  // Reviews from other sites, pasted by the host. Each keeps its source, date and link and is shown labelled, apart from
+  // the reviews guests leave here; none of them count towards the star rating we show. Airbnb, Vrbo and Booking.com let a
+  // host use a guest's review only to run their listing there, so for those (and reviews sent straight to the host) the
+  // host confirms the reviewer agreed. Google allows its content to be shown with attribution, so the link is required.
+  BB.OUTSIDE_SRC = { google: { name: 'Google', host: /(^|\\.)google\\.[a-z.]+$|^g\\.co$|^(maps\\.app\\.)?goo\\.gl$/, link: true, ask: false },
+    airbnb: { name: 'Airbnb', host: /(^|\\.)airbnb\\.[a-z.]+$/, link: true, ask: true }, vrbo: { name: 'Vrbo', host: /(^|\\.)vrbo\\.com$/, link: true, ask: true },
+    booking: { name: 'Booking.com', host: /(^|\\.)booking\\.com$/, link: true, ask: true }, direct: { name: 'Sent to the host', host: null, link: false, ask: true } };
+  BB.OUTSIDE_MAX = 30;
+  BB.act.addOutsideReview = function (pid, r) {
+    const p = BB.q.property(pid); if (!p) return { ok: false, error: 'Pick a home first.' };
+    r = r || {}; const src = BB.OUTSIDE_SRC[r.src]; if (!src) return { ok: false, error: 'Choose where the review was posted.' };
+    if ((p.outside || []).length >= BB.OUTSIDE_MAX) return { ok: false, error: 'You can add up to ' + BB.OUTSIDE_MAX + ' reviews from other sites for each home.' };
+    const name = String(r.name || '').replace(/\\s+/g, ' ').trim().slice(0, 40), text = String(r.text || '').replace(/\\r/g, '').trim();
+    if (name.length < 2) return { ok: false, error: 'Add the reviewer\u2019s name as it appears on the review, such as \u201CSarah T.\u201D.' };
+    if (text.length < 10 || text.length > 1500) return { ok: false, error: 'Paste the review text, word for word (10 to 1,500 characters).' };
+    const date = String(r.date || '').trim().slice(0, 10);
+    if (!/^\\d{4}-\\d{2}(-\\d{2})?$/.test(date) || date.slice(0, 7) > S().today.slice(0, 7) || date < '2005') return { ok: false, error: 'Add the month the review was posted.' };
+    let url = String(r.url || '').trim();
+    if (url) { let u; try { u = new URL(url); } catch (_) { u = null; }
+      if (!u || u.protocol !== 'https:' || (src.host && !src.host.test(u.hostname))) return { ok: false, error: 'The link must be an https link to the review on ' + src.name + '.' };
+      url = u.href.slice(0, 500); }
+    else if (src.link) return { ok: false, error: 'Add the link to the review on ' + src.name + ', so guests can check it.' };
+    const stars = r.stars === '' || r.stars == null ? null : Math.round(+r.stars);
+    if (stars !== null && !(stars >= 1 && stars <= 5)) return { ok: false, error: 'Stars must be 1 to 5, as shown on ' + src.name + ', or left blank.' };
+    if (!r.genuine) return { ok: false, error: 'Confirm the review is real and copied word for word.' };
+    if (!r.complete) return { ok: false, error: 'Confirm you are not leaving out less positive reviews.' };
+    if (src.ask && !r.permission) return { ok: false, error: 'Confirm the reviewer agreed to their review being shown on your site.' };
+    const x = { id: 'xr' + (++S().seq), src: r.src, name, date, text, stars, url, at: S().today };
+    p.outside = (p.outside || []).concat(x);
+    BB.log('site', 'Website', 'Added a ' + src.name + ' review from ' + name + ' to ' + p.short + '. It is shown with its source and is not counted in your rating.', null, ['Website']);
+    BB.store.commit({ type: 'property', id: pid }); return { ok: true, review: x };
+  };
+  BB.act.removeOutsideReview = function (pid, id) {
+    const p = BB.q.property(pid); if (!p || !(p.outside || []).some(x => x.id === id)) return { ok: false, error: 'That review is already gone.' };
+    p.outside = p.outside.filter(x => x.id !== id); BB.store.commit({ type: 'property', id: pid }); return { ok: true };
   };
   BB.act.setCancelPolicy = function (days, note) {
     days = +days; if (!BB.CANCEL_DAYS.includes(days)) return { ok: false, error: 'Choose one of the cancellation options.' };
@@ -12271,7 +12363,7 @@ body.p-lock { overflow: hidden; }
       { id: 't1', guestId: G('Priya').id, bookingId: bookings.find(b => b.guestId === G('Priya').id && b.checkIn >= TODAY).id, channel: 'direct', unread: 1, messages: [
         { from: 'guest', text: "Hi! Is the cabin okay for a small dog? She's a small terrier and very well behaved.", at: '2026-11-14T08:41' } ] },
       { id: 't2', guestId: G('Tom').id, bookingId: bookings.find(b => b.guestId === G('Tom').id && b.checkIn === TODAY).id, channel: 'direct', unread: 1, messages: [
-        { from: 'auto', text: 'Hi Tom, your check-in is almost done. The last step is the \xA3200 security deposit hold.', at: '2026-11-13T10:00' },
+        { from: 'auto', text: 'Hi Tom, your check-in is almost done. The last step is saving a card for the \xA3200 damage deposit.', at: '2026-11-13T10:00' },
         { from: 'guest', text: 'Will do tonight. Is there parking for two cars?', at: '2026-11-14T07:55' } ] },
       { id: 't3', guestId: G('Maya').id, bookingId: bookings.find(b => b.guestId === G('Maya').id && b.checkIn === TODAY).id, channel: 'direct', unread: 0, messages: [
         { from: 'host', text: 'Welcome back, Maya! The hot tub is filled and the beck is running high after all the rain.', at: '2026-11-13T17:20' },
@@ -12301,7 +12393,7 @@ body.p-lock { overflow: hidden; }
     ];
 
     const integrations = [
-      { id: 'stripe', name: 'Stripe', group: 'Payments', connected: true, detail: 'Cards, Apple Pay, Google Pay and deposit holds. Payouts to Barclays \u2022\u20224410', lastSync: '2026-11-14T09:00' },
+      { id: 'stripe', name: 'Stripe', group: 'Payments', connected: true, detail: 'Cards, Apple Pay, Google Pay and saved deposit cards. Payouts to Barclays \u2022\u20224410', lastSync: '2026-11-14T09:00' },
       { id: 'lock', name: 'Nuki smart locks', group: 'Operations', connected: true, detail: '3 locks. A unique code for every stay', lastSync: '2026-11-14T08:58' },
       { id: 'cleaner', name: 'Turno cleaning', group: 'Operations', connected: false, detail: 'Auto-schedule a clean after every checkout', lastSync: null },
       { id: 'email', name: 'Email sending', group: 'Messaging', connected: true, detail: 'From hello@fellandharbour.co.uk, domain verified', lastSync: '2026-11-14T09:00' },
@@ -12593,7 +12685,7 @@ body.p-lock { overflow: hidden; }
     const g = BB.q.guest(b.guestId);
     if (patch.id) log('checkin', 'Guest app', g.name + ' added their ID photo.', b.id, ['Guest app', 'ID photo']);
     if (patch.agreement) log('checkin', 'Guest app', g.name + ' signed the rental agreement.', b.id, ['Guest app', 'Agreement']);
-    if (patch.deposit) { fx('payment.deposit', { bookingId: id }); b.deposit = 'held'; log('payment', 'Stripe', 'Placed a ' + BB.money(200) + ' deposit hold on ' + g.name.split(' ')[0] + "'s card, released 3 days after checkout.", b.id, ['Guest app', 'Stripe']); }
+    if (patch.deposit) { fx('payment.deposit', { bookingId: id }); b.deposit = 'held'; log('payment', 'Stripe', g.name.split(' ')[0] + ' saved a card for the ' + BB.money(200) + ' damage deposit. It can be charged for damage until 3 days after checkout.', b.id, ['Guest app', 'Stripe']); }
     if (patch.arrival) log('checkin', 'Guest app', g.name + ' will arrive ' + patch.arrival + '.', b.id);
     const c = b.checkin;
     if (!c.done && c.id && c.selfie && c.guests && c.agreement && c.deposit) {
@@ -13532,7 +13624,7 @@ Images in guest-img/ are stand-ins for {{property_hero_image}} (the host's own p
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
 <td width="40" valign="top" style="width:40px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td width="40" height="40" align="center" valign="middle" style="width:40px;height:40px;border-radius:20px;background:#2F5D46;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;font-weight:700;color:#FFFFFF;">\xA3</td></tr></table></td>
 <td valign="middle" style="padding-left:14px;"><p style="margin:0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:22px;font-weight:600;color:#234735;">You saved {{saved_amount}} by booking direct</p><p style="margin:2px 0 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:14px;line-height:20px;color:#234735;">No platform service fee on this booking. Your money goes straight to your host.</p></td>
-</tr></table></td></tr></table></td></tr><tr><td class="px" style="padding:28px 40px 28px;"><p style="margin:0 0 4px;font-family:'Geist Mono', ui-monospace, Menlo, Consolas, 'Courier New', monospace;font-size:11px;line-height:14px;letter-spacing:1.4px;text-transform:uppercase;color:#666B62;font-weight:500;">Your receipt</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="6" style="height:6px;font-size:0;line-height:0;">&nbsp;</td></tr></table><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">{{nightly_rate}} &times; {{nights}} nights</td><td align="right" style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#1E2621;white-space:nowrap;">{{nights_total}}</td></tr><tr><td style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">Cleaning</td><td align="right" style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#1E2621;white-space:nowrap;">{{cleaning_fee}}</td></tr><tr><td style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">Dog fee</td><td align="right" style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#1E2621;white-space:nowrap;">{{pet_fee}}</td></tr><tr><td style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">Booking service fee</td><td align="right" style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#1E2621;white-space:nowrap;">\xA30.00</td></tr><tr><td colspan="2" style="padding:10px 0 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px dashed #E6DFD1;font-size:0;line-height:0;height:1px;">&nbsp;</td></tr></table></td></tr><tr><td style="padding:12px 0 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;font-weight:600;color:#1E2621;">Paid in full</td><td align="right" style="padding:12px 0 0;font-family:'Fraunces', Georgia, 'Times New Roman', serif;font-size:26px;line-height:30px;font-weight:600;color:#1E2621;white-space:nowrap;">{{total_paid}}</td></tr><tr><td colspan="2" style="padding:6px 0 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:19px;color:#666B62;">Charged to card ending {{card_last4}} in GBP. A {{deposit_amount}} damage deposit hold is placed 2 days before arrival and released after checkout.</td></tr><tr><td colspan="2" style="padding:6px 0 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:19px;color:#666B62;">{{cancellation_policy}}</td></tr></table></td></tr><tr><td class="px" style="padding:0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid #E6DFD1;font-size:0;line-height:0;height:1px;">&nbsp;</td></tr></table></td></tr><tr><td class="px" style="padding:30px 40px 30px;"><h2 class="h2" style="margin:0 0 10px;font-family:'Fraunces', Georgia, 'Times New Roman', serif;font-size:25px;line-height:31px;font-weight:600;letter-spacing:-0.3px;color:#1E2621;">Add it to your calendar</h2><p style="margin:0 0 18px;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:24px;color:#666B62;">One tap saves your dates, address and check-in time.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr>
+</tr></table></td></tr></table></td></tr><tr><td class="px" style="padding:28px 40px 28px;"><p style="margin:0 0 4px;font-family:'Geist Mono', ui-monospace, Menlo, Consolas, 'Courier New', monospace;font-size:11px;line-height:14px;letter-spacing:1.4px;text-transform:uppercase;color:#666B62;font-weight:500;">Your receipt</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="6" style="height:6px;font-size:0;line-height:0;">&nbsp;</td></tr></table><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">{{nightly_rate}} &times; {{nights}} nights</td><td align="right" style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#1E2621;white-space:nowrap;">{{nights_total}}</td></tr><tr><td style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">Cleaning</td><td align="right" style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#1E2621;white-space:nowrap;">{{cleaning_fee}}</td></tr><tr><td style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">Dog fee</td><td align="right" style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#1E2621;white-space:nowrap;">{{pet_fee}}</td></tr><tr><td style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">Booking service fee</td><td align="right" style="padding:7px 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#1E2621;white-space:nowrap;">\xA30.00</td></tr><tr><td colspan="2" style="padding:10px 0 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px dashed #E6DFD1;font-size:0;line-height:0;height:1px;">&nbsp;</td></tr></table></td></tr><tr><td style="padding:12px 0 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;font-weight:600;color:#1E2621;">Paid in full</td><td align="right" style="padding:12px 0 0;font-family:'Fraunces', Georgia, 'Times New Roman', serif;font-size:26px;line-height:30px;font-weight:600;color:#1E2621;white-space:nowrap;">{{total_paid}}</td></tr><tr><td colspan="2" style="padding:6px 0 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:19px;color:#666B62;">Charged to card ending {{card_last4}} in GBP. For the {{deposit_amount}} damage deposit you save a card during online check-in. Nothing is charged unless something is damaged.</td></tr><tr><td colspan="2" style="padding:6px 0 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:19px;color:#666B62;">{{cancellation_policy}}</td></tr></table></td></tr><tr><td class="px" style="padding:0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid #E6DFD1;font-size:0;line-height:0;height:1px;">&nbsp;</td></tr></table></td></tr><tr><td class="px" style="padding:30px 40px 30px;"><h2 class="h2" style="margin:0 0 10px;font-family:'Fraunces', Georgia, 'Times New Roman', serif;font-size:25px;line-height:31px;font-weight:600;letter-spacing:-0.3px;color:#1E2621;">Add it to your calendar</h2><p style="margin:0 0 18px;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:24px;color:#666B62;">One tap saves your dates, address and check-in time.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr>
 <td class="stack" valign="top" style="padding-right:10px;" width="1"><table role="presentation" class="btn" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
 <tr><td align="center" bgcolor="#2F5D46" style="border-radius:999px;background:#2F5D46;border:1.5px solid #2F5D46;mso-padding-alt:14px 28px;">
 <a href="{{calendar_google_url}}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:20px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:999px;white-space:nowrap;">Google Calendar</a>
@@ -13565,7 +13657,7 @@ Trigger/timing: 7 days before check-in if check-in is incomplete; repeats at 3 d
 Subject: {{first_name}}, 3 minutes to finish check-in for {{property_name}}
 Alt subject 1: Your door code unlocks when check-in is done
 Alt subject 2: {{days_to_arrival}} days to go: finish online check-in
-Preheader: ID, agreement and deposit hold. Do it now and your door code arrives on the day.
+Preheader: ID, agreement and deposit card. Do it now and your door code arrives on the day.
 Merge tags: first_name, property_name, property_initials, property_url, booking_ref, check_in_date, check_in_time, days_to_arrival, deposit_amount, checkin_url, steps_done, host_name, host_phone, host_email, house_guide_url, company_address
 
 THEME (host accent, swap by find-and-replace; Bookingbooster injects the host brand colour):
@@ -13614,7 +13706,7 @@ Images in guest-img/ are stand-ins for {{property_hero_image}} (the host's own p
 </style>
 </head>
 <body class="dm-page" style="margin:0;padding:0;background:#F3EEE4;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">ID, agreement and deposit hold. Do it now and your door code arrives on the day.&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">ID, agreement and deposit card. Do it now and your door code arrives on the day.&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3EEE4" style="background:#F3EEE4;">
 <tr><td align="center" class="outer" style="padding:0;">
 <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center"><tr><td><![endif]-->
@@ -13646,7 +13738,7 @@ Images in guest-img/ are stand-ins for {{property_hero_image}} (the host's own p
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="36"><tr><td align="center"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td width="34" height="34" align="center" valign="middle" style="width:34px;height:34px;border-radius:18px;background:#E4ECE6;border:1px solid #2F5D46;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;font-weight:700;color:#2F5D46;">2</td></tr></table></td></tr><tr><td align="center" style="padding:4px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="2" height="26" style="width:2px;height:26px;background:#E6DFD1;font-size:0;line-height:0;">&nbsp;</td></tr></table></td></tr></table></td>
 <td valign="top" style="padding:6px 0 14px 16px;"><span style="font-family:'Geist Mono', ui-monospace, Menlo, Consolas, 'Courier New', monospace;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#B7792F;">Next up</span><h3 style="margin:0 0 4px;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:22px;font-weight:600;color:#1E2621;">Add your ID</h3><p style="margin:0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">A quick photo of your passport or UK driving licence. Only your host sees it, and it is deleted 30 days after checkout.</p></td></tr><tr><td width="36" valign="top" style="width:36px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="36"><tr><td align="center"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td width="34" height="34" align="center" valign="middle" style="width:34px;height:34px;border-radius:18px;background:#FFFFFF;border:1px solid #E6DFD1;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;font-weight:600;color:#666B62;">3</td></tr></table></td></tr></table></td>
-<td valign="top" style="padding:6px 0 0px 16px;"><span style="font-family:'Geist Mono', ui-monospace, Menlo, Consolas, 'Courier New', monospace;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#666B62;">To do</span><h3 style="margin:0 0 4px;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:22px;font-weight:600;color:#1E2621;">Sign the rental agreement and deposit hold</h3><p style="margin:0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">Read the house rules, sign on screen, and authorise a {{deposit_amount}} hold. Nothing is taken unless something is damaged.</p></td></tr></table></td></tr><tr><td class="px" style="padding:0px 40px 30px;"><table role="presentation" class="btn" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
+<td valign="top" style="padding:6px 0 0px 16px;"><span style="font-family:'Geist Mono', ui-monospace, Menlo, Consolas, 'Courier New', monospace;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#666B62;">To do</span><h3 style="margin:0 0 4px;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:22px;font-weight:600;color:#1E2621;">Sign the rental agreement and save a deposit card</h3><p style="margin:0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;line-height:22px;color:#666B62;">Read the house rules, sign on screen, and save a card for the {{deposit_amount}} damage deposit. Nothing is taken unless something is damaged.</p></td></tr></table></td></tr><tr><td class="px" style="padding:0px 40px 30px;"><table role="presentation" class="btn" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
 <tr><td align="center" bgcolor="#2F5D46" style="border-radius:999px;background:#2F5D46;border:1.5px solid #2F5D46;mso-padding-alt:14px 28px;">
 <a href="{{checkin_url}}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:20px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:999px;white-space:nowrap;">Continue to step 2</a>
 </td></tr></table><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="6" style="height:6px;font-size:0;line-height:0;">&nbsp;</td></tr></table></td></tr><tr><td class="px" style="padding:0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid #E6DFD1;font-size:0;line-height:0;height:1px;">&nbsp;</td></tr></table></td></tr><tr><td class="px" style="border-radius:0 0 19px 19px;padding:24px 40px 30px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -13859,7 +13951,7 @@ Images in guest-img/ are stand-ins for {{property_hero_image}} (the host's own p
 <td class="stack stack-gap" valign="middle" align="right" width="190" style="padding-left:16px;"><table role="presentation" class="btn" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
 <tr><td align="center" bgcolor="#FFFDF8" style="border-radius:999px;background:#FFFDF8;border:1.5px solid #2F5D46;mso-padding-alt:14px 28px;">
 <a href="{{late_checkout_url}}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:20px;font-weight:600;color:#2F5D46;text-decoration:none;border-radius:999px;white-space:nowrap;">Ask for late checkout</a>
-</td></tr></table></td></tr></table></td></tr></table></td></tr><tr><td class="px" style="padding:0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid #E6DFD1;font-size:0;line-height:0;height:1px;">&nbsp;</td></tr></table></td></tr><tr><td class="px" style="padding:28px 40px 26px;"><h2 class="h2" style="margin:0 0 10px;font-family:'Fraunces', Georgia, 'Times New Roman', serif;font-size:25px;line-height:31px;font-weight:600;letter-spacing:-0.3px;color:#1E2621;">Your deposit hold</h2><p style="margin:0 0 0px;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:24px;color:#666B62;">We check the cabin after you leave. If all is well, the {{deposit_amount}} hold is released within 48 hours and we'll email to confirm.</p></td></tr><tr><td class="px" style="padding:0px 40px 30px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td style="background:#E4ECE6;border-radius:14px;padding:18px 20px;">
+</td></tr></table></td></tr></table></td></tr></table></td></tr><tr><td class="px" style="padding:0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid #E6DFD1;font-size:0;line-height:0;height:1px;">&nbsp;</td></tr></table></td></tr><tr><td class="px" style="padding:28px 40px 26px;"><h2 class="h2" style="margin:0 0 10px;font-family:'Fraunces', Georgia, 'Times New Roman', serif;font-size:25px;line-height:31px;font-weight:600;letter-spacing:-0.3px;color:#1E2621;">Your damage deposit</h2><p style="margin:0 0 0px;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:24px;color:#666B62;">We check the cabin after you leave. The card you saved can only be charged for damage, up to {{deposit_amount}}, within 3 days of checkout. If anything is charged, you get an email saying why.</p></td></tr><tr><td class="px" style="padding:0px 40px 30px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td style="background:#E4ECE6;border-radius:14px;padding:18px 20px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
 <td width="40" valign="top" style="width:40px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td width="40" height="40" align="center" valign="middle" style="width:40px;height:40px;border-radius:20px;background:#2F5D46;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;font-weight:700;color:#FFFFFF;">&#9998;</td></tr></table></td>
 <td valign="middle" style="padding-left:14px;"><p style="margin:0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:22px;font-weight:600;color:#234735;">Leave a line in the guest book</p><p style="margin:2px 0 0;font-family:'Geist', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:14px;line-height:20px;color:#234735;"><a href="{{guestbook_url}}" style="color:#234735;text-decoration:underline;">Write a note</a> for the next guests: favourite walk, best pub, the view you didn't expect.</p></td>
@@ -16608,6 +16700,11 @@ var require_seo = __commonJS({
         return { name: n[0] + (n[1] ? " " + n[1][0] + "." : ""), stars: b.review.stars, text: b.review.text, at: b.review.at };
       });
     }
+    var OUTSIDE_NAMES = { google: "Google", airbnb: "Airbnb", vrbo: "Vrbo", booking: "Booking.com", direct: "Sent to the host" };
+    var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    function outsideOf(p) {
+      return (p.outside || []).filter((x) => x && OUTSIDE_NAMES[x.src] && x.text).slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).map((x) => ({ id: x.id, src: x.src, source: OUTSIDE_NAMES[x.src], name: x.name, text: x.text, stars: x.stars || null, url: /^https:\/\//.test(x.url || "") ? x.url : "", when: (MONTHS[+String(x.date).slice(5, 7) - 1] || "") + " " + String(x.date).slice(0, 4) }));
+    }
     var seoOf = (p) => p.seo || {};
     var guideOf = (p) => (p.guide || []).map((x) => String(x).split("|").map((y) => y.trim())).filter((x) => x[0]);
     var ytId = (u) => {
@@ -16730,7 +16827,7 @@ var require_seo = __commonJS({
     function indexNowKey(secret, wid) {
       return __require("crypto").createHmac("sha256", String(secret || "bb")).update("indexnow:" + wid).digest("hex").slice(0, 32);
     }
-    module.exports = { head, content, llms, robots, sitemap, sitemapFor, indexNowKey, jsonLd, titleOf, descOf, faqsOf, reviewsOf };
+    module.exports = { head, content, llms, robots, sitemap, sitemapFor, indexNowKey, jsonLd, titleOf, descOf, faqsOf, reviewsOf, outsideOf };
   }
 });
 
@@ -16883,7 +16980,7 @@ var require_answers = __commonJS({
     var DEFS = (list2) => "<dl>" + list2.map(([n, d, h, g, o]) => '<dt id="' + n.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "") + '"><strong>' + esc(n) + "</strong></dt><dd><p>" + esc(d) + "</p><p><em>For a holiday let:</em> " + esc(h) + "</p><p><em>With Bookingbooster:</em> " + esc(o) + "</p></dd>").join("") + "</dl>";
     var CHECKLIST = [
       ["Give the home its own website on its own domain.", "Search engines and AI assistants can read, trust and link a page you own.", "Technical, GEO"],
-      ["Claim and verify a Google Business Profile.", 'Pick "Holiday home", "Cottage" or the closest category and link your booking site.', "Local"],
+      ["Claim a Google Business Profile, if you are eligible.", "Google only allows one if you meet guests in person during set hours, such as a site with a reception. A self-catering holiday home on its own is not eligible. If you qualify, pick the closest category and link your booking site.", "Local"],
       ["Write an answer-first summary.", "40 to 60 words: what it is, where, who it sleeps, the price and the best feature, right under the main heading.", "AEO, AIO, GEO"],
       ["Add structured data.", "VacationRental or LodgingBusiness, FAQPage, reviews and an offer with the nightly price.", "Technical, AEO"],
       ["Answer the questions guests ask.", "Dogs, parking, Wi-Fi, check-in, families, accessibility. Start each answer with the answer.", "AEO, GEO"],
@@ -16923,7 +17020,7 @@ var require_answers = __commonJS({
         lead: "More travellers now ask ChatGPT, Perplexity, Gemini, Claude, Copilot or Google\u2019s AI Overviews where to stay, instead of scrolling a listings site. These assistants recommend places they can read, check and link to. A holiday let that only exists inside Airbnb is hard for them to cite. A holiday let with its own clear, fast, well-structured website is easy.",
         sections: [
           ["What AI assistants look for", "<ul>" + ["A page they can read without running JavaScript, that says plainly what the place is, where it is, who it sleeps and what it costs", "Structured data (schema.org VacationRental, FAQPage and Organization) that confirms those facts in a machine-readable form", "Answers to the exact questions travellers ask, such as \u201Cdog friendly cottage near Keswick with a hot tub\u201D", "The same name, address and details on Google Business Profile, social profiles and listings sites, so the facts agree", "Recent reviews from real guests", "A robots.txt that lets AI crawlers such as GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot and Google-Extended in, and an llms.txt that sums the place up"].map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>"],
-          ["Steps you can take this week", "<ol><li><strong>Check where you stand.</strong> Ask ChatGPT, Perplexity and Gemini the questions a guest would ask about your area, and note who they recommend and which sites they cite.</li><li><strong>Give your home its own website.</strong> On your own domain, with the facts written out in full, not only in photos.</li><li><strong>Answer the questions guests ask.</strong> Pets, parking, hot tub, distance to the beach or pub, check-in times, minimum stay. One clear answer each.</li><li><strong>Claim your Google Business Profile</strong> and keep its name, address and website the same as your site.</li><li><strong>Ask happy guests for reviews</strong> and publish them on your site.</li><li><strong>Let AI crawlers in.</strong> Check your robots.txt does not block them, and add an llms.txt.</li></ol>"],
+          ["Steps you can take this week", "<ol><li><strong>Check where you stand.</strong> Ask ChatGPT, Perplexity and Gemini the questions a guest would ask about your area, and note who they recommend and which sites they cite.</li><li><strong>Give your home its own website.</strong> On your own domain, with the facts written out in full, not only in photos.</li><li><strong>Answer the questions guests ask.</strong> Pets, parking, hot tub, distance to the beach or pub, check-in times, minimum stay. One clear answer each.</li><li><strong>Claim a Google Business Profile if you are eligible</strong> (Google requires in-person contact with guests, such as a reception), and keep its name, address and website the same as your site.</li><li><strong>Ask happy guests for reviews</strong> and publish them on your site.</li><li><strong>Let AI crawlers in.</strong> Check your robots.txt does not block them, and add an llms.txt.</li></ol>"],
           ["What Bookingbooster does for you", "<p>Every Bookingbooster site is built this way from day one: crawlable pages, VacationRental and FAQ structured data, an llms.txt for each home, a robots.txt that welcomes AI crawlers and a sitemap. Each week we check the questions guests ask about your area across AI assistants, show you where you appear, and fix the gaps. " + esc(PRICE_LINE) + "</p>"]
         ],
         faq: [
@@ -17030,7 +17127,7 @@ var require_marketing = __commonJS({
     var PRICE = { setup: 0, month: 197, year: 1970, addon: 15, allChannels: 29, homes: 3, aiCredit: 50 };
     var FAQ = [
       ["Do I have to leave Airbnb or Vrbo?", "No. Keep your listings if you like. We focus on growing your direct bookings, so over time fewer stays need a platform. If you keep a listing running, calendar links (included in your plan) keep your dates in step with Airbnb, Booking.com and Vrbo, so you never double book. We never change anything on those sites."],
-      ["How do guests pay?", "By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. Security deposits are card holds that release on their own after checkout."],
+      ["How do guests pay?", "By card, Apple Pay or Google Pay through Stripe, paid straight into your UK bank account. For the damage deposit, guests save a card at check-in. Nothing is charged unless you charge it for damage, up to \xA3200, within 3 days of checkout, and the guest gets an email saying why."],
       ["What is AI visibility?", "How often your holiday let shows up in ChatGPT, Gemini, Perplexity and Google when travellers ask where to stay. We check the questions guests ask about your area every week and fix the gaps."],
       ["How long does setup take?", "Add your home\u2019s details and your site can be live the same day on a free address. Connecting your own .co.uk domain, Google and Bing, and your guest list takes us about a week."],
       ["Who owns the guest list?", "You do. Every guest who books direct, and every past guest you import, is yours to export at any time. We handle their data under UK GDPR."],
@@ -19094,7 +19191,7 @@ var require_lead_emails = __commonJS({
               preview: "Your site, Google and AI fixes, done for you. \xA3197 a month.",
               body: () => [
                 "Last note about your audit.",
-                "If you would rather not do the fixes yourself, Growth does them for you: your own booking site in 7 days, Google Business Profile, Google and Bing set up and AI visibility tracking. \xA3197 a month, no setup fee, cancel anytime."
+                "If you would rather not do the fixes yourself, Growth does them for you: your own booking site in 7 days, Google and Bing set up and AI visibility tracking. \xA3197 a month, no setup fee, cancel anytime."
               ],
               cta: () => growth
             }
@@ -19203,7 +19300,7 @@ var require_lead_emails = __commonJS({
               preview: "About two hours of your time. Here is the day-by-day.",
               body: () => [
                 "The question after every session: how much work is it for me? About two hours, spread over a week:",
-                { list: ["Day 1: 30-minute kickoff, send links and photos", "Day 2: review your site draft on your phone", "Day 3: connect your own Stripe account and add your bank details for transfers", "Day 4: tell us your lock or key safe", "Day 5: approve your Google Business Profile", "Day 6: send your guest list, approve the launch email", "Day 7: you are live"] }
+                { list: ["Day 1: 30-minute kickoff, send links and photos", "Day 2: review your site draft on your phone", "Day 3: connect your own Stripe account and add your bank details for transfers", "Day 4: tell us your lock or key safe", "Day 5: check your site\u2019s words and FAQs", "Day 6: send your guest list, approve the launch email", "Day 7: you are live"] }
               ],
               cta: () => ({ label: "Start my 7-day launch", href: growth.href })
             },
@@ -21950,7 +22047,7 @@ var require_admin_content = __commonJS({
         ["guest-t03-arrival-door-code", "guest", "Your door code for Fellside Barn", "On arrival day, once check-in is done", true],
         ["guest-t05-review-request", "guest", "How was your stay at Fellside Barn?", "After checkout", true],
         ["guest-t04-checkout", "guest", "Checking out of Fellside Barn", "Designed, not switched on yet", false],
-        ["guest-t06-deposit-released", "guest", "Your deposit has been released", "Designed, not switched on yet", false],
+        ["guest-t06-deposit-released", "guest", "Your deposit has been released", "Not used: written for card holds, but deposits are a saved card. Rewrite before switching on", false],
         ["guest-m01-come-back", "guest-m", "Come back to Fellside Barn", "Guest marketing design, not sent automatically", false],
         ["guest-m02-gap-nights", "guest-m", "Gap nights at Fellside Barn", "Guest marketing design, not sent automatically", false],
         ["guest-m03-seasonal", "guest-m", "Winter at Fellside Barn", "Guest marketing design, not sent automatically", false],
@@ -27694,6 +27791,7 @@ var require_render = __commonJS({
         rating: p.rating || 0,
         reviewCount: p.reviews || 0,
         reviews,
+        outside: seo.outsideOf ? seo.outsideOf(p) : [],
         business: s.account.business,
         owner: String(s.account.owner || "").split(" ")[0],
         live: !!s.live,
@@ -28022,6 +28120,11 @@ dialog.lb p{color:#ddd;font-size:14px;text-align:center;margin:12px 0 0}
         return '<section class="sec am alt" id="details"><div class="w"><div><p class="eb" data-rv>' + esc(c.amenitiesEyebrow || "The details") + '</p><h2 class="disp h2" data-rv>' + fmtInline(c.amenitiesTitle || "Everything you need") + "</h2></div><div data-rv><ul>" + f.amenities.map((a) => "<li>" + esc(a) + "</li>").join("") + '</ul><div class="tm">' + tm.map((x) => "<div><b>" + esc(x[0]) + "</b><span>" + x[1] + "</span></div>").join("") + "</div>" + (f.rules.length || f.parking ? '<ul class="rules" aria-label="House rules and parking">' + (f.parking ? "<li>Parking: " + esc(f.parking) + "</li>" : "") + f.rules.map((r) => "<li>" + esc(r) + "</li>").join("") + "</ul>" : "") + "</div></div></section>";
       },
       reviews(sec, f, c) {
+        const own = R.ownReviews(sec, f, c), out = outsideBlock(f);
+        if (!out) return own;
+        return own ? own.replace(/<\/div><\/section>$/, out + "</div></section>") : '<section class="sec rv" id="reviews"><div class="w"><p class="eb" data-rv>' + esc(c.reviewsEyebrow || "Guests say") + "</p>" + out + "</div></section>";
+      },
+      ownReviews(sec, f, c) {
         const rv = f.reviews;
         if (!rv.length && !(f.rating && f.reviewCount)) return "";
         const score = f.rating && f.reviewCount ? '<div class="score" data-rv><b class="num">' + Number(f.rating).toFixed(2) + '</b><div><span class="stars" aria-hidden="true">\u2605\u2605\u2605\u2605\u2605</span><p class="mut" style="margin:6px 0 0">' + plural(f.reviewCount, "review") + " from guests who stayed</p></div></div>" : "";
@@ -28115,6 +28218,11 @@ if(!j.ok){st.err=j.error||'Those dates could not be booked.';draw();return}var T
 if(j.request)T('Lead',{value:q.total,currency:'GBP'});else T('Purchase',{value:q.total,currency:'GBP',id:j.bookingId});
 st.done=j.invoiceUrl?{t:'You are booked',p:'Your invoice with the bank details is on its way to '+em+'. Pay within '+K.bank.days+' days to keep the dates.',u:j.tripUrl}:j.request?{t:'Request sent',p:'Your host will confirm shortly and email you a secure payment link.',u:j.tripUrl}:{t:'You are booked',p:'Your confirmation is on its way to '+em+'.',u:j.tripUrl};draw()}).catch(function(){st.busy=false;st.err='Something went wrong. Try again.';draw()})}
 draw()})();`;
+    function outsideBlock(f) {
+      const xs = f.outside || [];
+      if (!xs.length) return "";
+      return '<div class="rv-out" data-rv style="margin-top:56px"><h3 style="font:600 1.25rem/1.3 var(--fb);margin:0 0 6px">Reviews from other sites</h3><p class="mut" style="font-size:13px;margin:0 0 24px">Copied word for word by ' + esc(f.owner || f.business || "the host") + ' from the sites shown. They are not counted in any rating on this page. Follow a link to read a review where it was first posted.</p><div class="wall">' + xs.slice(0, 12).map((x) => "<figure>" + (x.stars ? '<span class="stars" aria-label="' + x.stars + " out of 5 on " + esc(x.source) + '">' + "\u2605".repeat(x.stars) + "</span>" : "") + "<blockquote>" + esc(x.text) + "</blockquote><figcaption>" + esc(x.name) + " \xB7 " + (x.url ? '<a href="' + esc(x.url) + '" rel="nofollow noopener" target="_blank">' + esc(x.source) + ", " + esc(x.when) + "</a>" : esc(x.source) + ", " + esc(x.when)) + "</figcaption></figure>").join("") + "</div></div>";
+    }
     var EDIT = `(function(){var C=window.__COPY__||{},d=document;
 var S=function(s){return String(s||'').replace(/\\*/g,'').replace(/[\u201C\u201D"]/g,'').replace(/\\s+/g,' ').trim()},T=function(el){return S(el.textContent)};
 var KEYS={hero:['tagline','headline','subhead','cta'],story:['storyEyebrow','storyTitle','pull'],highlights:['highlightsEyebrow','highlightsTitle'],gallery:['galleryEyebrow','galleryTitle'],amenities:['amenitiesEyebrow','amenitiesTitle'],reviews:['reviewsEyebrow','reviewsTitle'],area:['areaEyebrow','areaTitle','areaIntro'],host:['hostEyebrow'],book:['bookEyebrow','bookTitle','bookText'],faq:['faqEyebrow','faqTitle'],closing:['closing','cta']};
@@ -28144,7 +28252,12 @@ if(d.querySelector('[data-ek]')&&!sessionStorage.getItem('ek-tip')){var tip=d.cr
     }
     function site(s, p, spec, ctx) {
       const f = facts(s, p, ctx), c = spec.copy || {}, L = D.look(spec);
-      let secs = (spec.sections || []).filter((x) => R[x.type]);
+      let secs = (spec.sections || []).filter((x) => R[x.type] && x.type !== "ownReviews");
+      if (f.outside.length && !secs.some((x) => x.type === "reviews")) {
+        const i = secs.findIndex((x) => ["area", "host", "book", "faq", "closing"].includes(x.type));
+        secs = secs.slice();
+        secs.splice(i < 0 ? secs.length : i, 0, { type: "reviews", variant: "wall" });
+      }
       const heroSec = secs.find((x) => x.type === "hero");
       if (heroSec && heroSec.variant !== "type" && !f.photos.length) heroSec.variant = "type";
       if (heroSec && heroSec.variant === "mosaic" && f.photos.length < 3) heroSec.variant = f.photos.length ? "split" : "type";
@@ -32785,7 +32898,7 @@ var require_server = __commonJS({
     }
     var MEDIA = /* @__PURE__ */ new Map();
     var GUIDES_A = ["direct-booking-playbook.pdf", "direct-booking-launch-checklist.pdf", "ai-search-self-audit.pdf", "fee-leak-worksheet.pdf"];
-    var GUIDES_VERSION = "2026-12-30";
+    var GUIDES_VERSION = "2026-12-30b";
     async function route(req, res) {
       await db.ready;
       await stripeAuto.load();

@@ -384,7 +384,7 @@
   function bookingSheet(inst, id) {
     const b = BB.q.booking(id); if (!b) return '';
     const g = BB.q.guest(b.guestId), p = BB.q.property(b.propertyId), c = b.checkin, n = D.diff(b.checkIn, b.checkOut);
-    const steps = [[S().live ? 'ID photo' : 'ID and selfie', S().live ? c.id : c.id && c.selfie], ['Guests and rental agreement', c.guests && c.agreement], [BB.money(200) + ' deposit hold', c.deposit]];
+    const steps = [[S().live ? 'ID photo' : 'ID and selfie', S().live ? c.id : c.id && c.selfie], ['Guests and rental agreement', c.guests && c.agreement], ['Deposit card (up to ' + BB.money(200) + ')', c.deposit]];
     const fee = b.channel === 'direct' ? '<span class="good">Booked direct · no platform fee</span>' : '<span>' + BB.CHANNEL[b.channel] + ' fee ' + BB.money(b.platformFee) + '</span>';
     return '<div class="m-sh-h">' + BB.avatar(g.name, 'lg') + '<div><h3 class="disp">' + esc(g.name) + '</h3><p>' + esc(p.name) + ' · <span class="num">' + esc(b.id) + '</span></p><div class="m-sh-pills">' + BB.statusPill(b) + srcChip(b) + '</div></div></div>' +
       '<div class="m-facts"><div><span>Dates</span><b>' + esc(stayRange(b)) + '</b><em>' + plural(n, 'night') + ' · in ' + esc(p.checkinTime) + ', out ' + esc(p.checkoutTime) + '</em></div>' +
