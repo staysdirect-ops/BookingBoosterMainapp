@@ -735,6 +735,7 @@
     const a = inst.st.ob.acct || (inst.st.ob.acct = { name: '', email: '', password: '', business: '', ref: inst.ref || '', terms: false }), u = inst.uid;
     const f = (k, label, type, ac, ph) => '<label class="s-f"><span>' + label + '</span><input id="s-ac-' + k + '-' + u + '" data-ac="' + k + '" type="' + type + '" autocomplete="' + ac + '" value="' + esc(a[k]) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '></label>';
     return '<div class="s-acct"><h2 class="s-acct-h">Create your account</h2><p class="s-ob-sub">You will sign in with this to run your bookings. ' + (PAYFIRST() ? 'You pay on the next screen with Stripe, then set up your site straight after. No setup fee.' : 'No setup fee.') + '</p>' +
+      '<p class="s-fine" role="note">' + icon('lock') + 'When you fill in your name and email we save them, with your business name, so we can help if you don’t finish. We don’t add you to marketing emails. <a href="/privacy" target="_blank">Privacy notice</a></p>' +
       '<div class="s-grid2">' + f('name', 'Your name', 'text', 'name') + f('business', 'Business name (optional)', 'text', 'organization', 'For example, Fell & Harbour Stays') + f('email', 'Email', 'email', 'email') + f('password', 'Password', 'password', 'new-password', 'At least 10 characters') + f('ref', 'Referral code (optional)', 'text', 'off', 'If someone recommended us') + '</div>' +
       '<label class="s-terms"><input type="checkbox" id="s-ac-terms-' + u + '" data-ac="terms"' + (a.terms ? ' checked' : '') + '> <span>I accept the <a href="/terms" target="_blank">terms</a> and <a href="/privacy" target="_blank">privacy notice</a>.</span></label>' +
       (buying(inst.st.ob) ? regFields(inst) : '') +
@@ -806,7 +807,19 @@
           '<p class="s-fine">' + icon('lock') + 'You pay securely with Stripe. ' + (ob.annual ? 'The plan renews every year.' : fo ? 'From your second month the plan is £' + total + ' a month.' : 'The plan renews every month.') + ' Prices include VAT.</p></form>' +
       '</main></div></div>';
   }
+  // Unfinished sign-ups: once the name and a valid email are filled in, save them as a lead (see /api/signup-lead), so the
+  // team can help someone who stops before paying. Sent again only when the name, email or business name change.
+  function saveLead(inst) {
+    const ob = inst.st.ob, a = ob.acct || {};
+    if (!REAL() || SETUP() || !BB.BOOT.signupLeadUrl) return;
+    const name = String(a.name || '').trim(), email = String(a.email || '').trim(), key = [name, email.toLowerCase(), String(a.business || '').trim()].join('|');
+    if (name.length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || inst._leadKey === key) return;
+    inst._leadKey = key;
+    BB.api.call(BB.BOOT.signupLeadUrl, { name, email, business: a.business || '', plan: plan(ob.plan).name, annual: !!ob.annual, offer: ob.founding && !ob.annual ? 'founding' : '', listing: ob.url || '', utm: (window.bbUtm && window.bbUtm()) || null })
+      .catch(() => { inst._leadKey = ''; });
+  }
   function payNow(inst) {
+    saveLead(inst);
     const ob = inst.st.ob, a = ob.acct || {}, e = acctError(a);
     if (e) { ob.acctErr = e; inst.render(); return; }
     ob.paying = true; inst.render();
@@ -907,6 +920,7 @@
       BB.on(root, 'input', '[data-ai]', el => { inst.st.ai[el.dataset.ai] = el.value; });
       BB.on(root, 'change', '[data-ai]', el => { inst.st.ai[el.dataset.ai] = el.value; });
       BB.on(root, 'input', '[data-rg]', el => { const ob = inst.st.ob; (ob.reg2 || (ob.reg2 = {}))[el.dataset.rg] = el.value; if (ob.acctErr) { ob.acctErr = ''; const er = root.querySelector('.s-acct .s-err'); if (er) er.remove(); } });
+      BB.on(root, 'change', '[data-ac]', el => { if (['name', 'email', 'business'].includes(el.dataset.ac)) saveLead(inst); });
       BB.on(root, 'input', '[data-ac]', el => { const a = inst.st.ob.acct; a[el.dataset.ac] = el.type === 'checkbox' ? el.checked : el.value; if (inst.st.ob.acctErr) { inst.st.ob.acctErr = ''; const er = root.querySelector('.s-acct .s-err'); if (er) er.remove(); } });
       BB.on(root, 'change', '[data-ac="terms"]', el => { inst.st.ob.acct.terms = el.checked; });
       BB.on(root, 'input', '[data-ob]', el => { inst.st.ob[el.dataset.ob] = el.value; if (el.dataset.ob === 'url' && inst.st.ob.urlErr) { inst.st.ob.urlErr = ''; inst.render(); } });
@@ -932,7 +946,7 @@
           scrollTopOb(); return;
         }
         if (kind === 'pay') { if (!ob.paying) payNow(inst); return; }
-        if (kind === 'launch') { if (REAL()) { const e = (SETUP() ? '' : acctError(ob.acct)) || (buying(ob) ? regError(ob.reg2) : ''); if (e) { ob.acctErr = e; inst.render(); return; } } if (ob.launchN < 0) launch(inst); }
+        if (kind === 'launch') { if (REAL()) { saveLead(inst); const e = (SETUP() ? '' : acctError(ob.acct)) || (buying(ob) ? regError(ob.reg2) : ''); if (e) { ob.acctErr = e; inst.render(); return; } } if (ob.launchN < 0) launch(inst); }
       });
       function scrollTopOb() { window.scrollTo({ top: 0 }); }
       function mapConn(c) { const o = {}; Object.keys(c).forEach(k => o[k] = c[k] === 'on' ? 'on' : 'off'); return o; }
