@@ -213,7 +213,7 @@ module.exports = function ({ cfg, ws, db, log }) {
   // Where Channex sends booking webhooks. On Supabase that is the function's own address: the web host's bot check
   // answers Channex with a "Security Verification" page (401), and supabase/adapter.js lets this one path in directly.
   // The secret travels in x-cx-hook, because the pass-through drops any x-bb-* header a caller sends.
-  const hookUrl = () => C.hookUrl || (cfg.serverless && cfg.supabaseUrl ? cfg.supabaseUrl.replace(/\/$/, '') + '/functions/v1/bb' : cfg.baseUrl) + '/webhooks/channex';
+  const hookUrl = () => C.hookUrl || require('./hook-base')(cfg) + '/webhooks/channex';
   // Registers the webhook once, and repairs it when the address or the secret header changes (a changed secret meant
   // every delivery was refused). The secret itself is never stored, only a short fingerprint of it.
   async function ensureHook() {

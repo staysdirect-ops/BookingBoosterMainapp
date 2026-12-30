@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
 
-const prices = [], products = [], hooks = [], deleted = [], sessions = [], archived = [], updated = [];
+const prices = [], products = [], hooks = [], deleted = [], sessions = [], archived = [], updated = [], moved = [];
 let mock;
 test.before(() => new Promise(r => { mock = http.createServer((q, s) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => {
   const u = new URL(q.url, 'http://x'), f = new URLSearchParams(raw), send = o => { s.writeHead(200, { 'content-type': 'application/json' }); s.end(JSON.stringify(o)); };
@@ -15,6 +15,9 @@ test.before(() => new Promise(r => { mock = http.createServer((q, s) => { let ra
   if (u.pathname === '/v1/products') { const p = { id: 'prod_' + products.length, metadata: { bb_plan: f.get('metadata[bb_plan]') } }; products.push(p); return send(p); }
   if (u.pathname === '/v1/webhook_endpoints' && q.method === 'GET') return send({ data: hooks });
   if (u.pathname.startsWith('/v1/webhook_endpoints/') && q.method === 'DELETE') { const id = u.pathname.split('/').pop(); deleted.push(id); hooks.splice(hooks.findIndex(h => h.id === id), 1); return send({ id, deleted: true }); }
+  if (u.pathname.startsWith('/v1/webhook_endpoints/') && q.method === 'POST' && f.get('url')) { moved.push([u.pathname.split('/').pop(), f.get('url')]); return send({ id: u.pathname.split('/').pop() }); }
+  if (u.pathname.startsWith('/v1/webhook_endpoints/') && q.method === 'GET') { const id = u.pathname.split('/').pop(); return send({ id, url: (moved.filter(m => m[0] === id).pop() || [])[1], status: 'enabled' }); }
+  if (u.pathname === '/v1/events') return send({ data: [{ id: 'evt_1', type: 'invoice.paid', created: 1798600000, pending_webhooks: 1 }, { id: 'evt_2', type: 'charge.refunded', created: 1798500000, pending_webhooks: 0 }] });
   if (u.pathname.startsWith('/v1/webhook_endpoints/') && q.method === 'POST') { updated.push([u.pathname.split('/').pop(), [...f.keys()].filter(k => k.startsWith('enabled_events')).map(k => f.get(k))]); return send({ id: u.pathname.split('/').pop() }); }
   if (u.pathname === '/v1/webhook_endpoints') { const h = { id: 'we_' + (hooks.length + deleted.length), url: f.get('url'), description: f.get('description'), secret: 'whsec_' + (hooks.length + deleted.length) }; hooks.push(h); return send(h); }
   if (/^\/v1\/prices\/price_/.test(u.pathname) && q.method === 'POST') { archived.push(u.pathname.split('/').pop() + ' ' + raw); return send({}); }
@@ -106,4 +109,26 @@ test('a setup saved at the old £200 price gets new £197 prices once, and new c
   assert.equal(cfg.stripe.prices.Growth, now.prices.STRIPE_PRICE_GROWTH); assert.equal(cfg.stripe.prices.GrowthAnnual, now.prices.STRIPE_PRICE_GROWTH_ANNUAL);
   assert.equal(prices.length, before, 'the £197 prices already existed, so they are found, not made again');
   await a.ensure(); assert.equal(JSON.parse(db.kv.get('config:stripe')).prices.STRIPE_PRICE_GROWTH, now.prices.STRIPE_PRICE_GROWTH);
+});
+
+test('on Supabase the webhooks go straight to the function: new ones are made there, old ones move and keep their secret', async () => {
+  const db = fakeDb();
+  const { cfg, a } = mk('sk_live_supa', db);
+  await a.ensure(); // made the old way, through the website
+  const s0 = JSON.parse(db.kv.get('config:stripe'));
+  assert.strictEqual(s0.url, 'https://app.example.co.uk/webhooks/stripe');
+  cfg.serverless = true; cfg.supabaseUrl = 'https://proj.supabase.co/';
+  await a.ensure(1e13);
+  const s1 = JSON.parse(db.kv.get('config:stripe'));
+  assert.deepEqual(moved.slice(-2), s0.endpoints.map(id => [id, 'https://proj.supabase.co/functions/v1/bb/webhooks/stripe']));
+  assert.strictEqual(s1.url, 'https://proj.supabase.co/functions/v1/bb/webhooks/stripe');
+  assert.strictEqual(s1.webhookSecret, s0.webhookSecret, 'the signing secret is kept');
+  assert.strictEqual(s1.health.pending, 1); assert.deepEqual(s1.health.pendingTypes, ['invoice.paid']);
+  assert.strictEqual(s1.health.endpoints[0].url, 'https://proj.supabase.co/functions/v1/bb/webhooks/stripe');
+  const n = moved.length; await a.ensure(1e13 + 1000); assert.strictEqual(moved.length, n, 'moved once');
+  // a fresh setup on Supabase makes them at the function's address
+  const db2 = fakeDb(); const b = mk('sk_live_supa2', db2); b.cfg.serverless = true; b.cfg.supabaseUrl = 'https://proj.supabase.co';
+  await b.a.ensure();
+  const ids = JSON.parse(db2.kv.get('config:stripe')).endpoints;
+  for (const id of ids) assert.strictEqual(hooks.find(h => h.id === id).url, 'https://proj.supabase.co/functions/v1/bb/webhooks/stripe');
 });

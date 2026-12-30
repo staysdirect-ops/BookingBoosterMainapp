@@ -5,6 +5,7 @@
 //    when set, always win over what is kept there. A different key (test to live, or another account) sets everything up again.
 'use strict';
 const crypto = require('crypto');
+const hookBase = require('./hook-base');
 
 // One plan: £197 a month, paid from the first month (no setup fee). Calendar links are included; only All channels (when on sale) adds a charge.
 const PLANS = [
@@ -18,11 +19,11 @@ const CONNECT_EVENTS = ['account.updated', 'checkout.session.completed', 'checko
 
 // Creates (or finds) everything. Returns { prices: { STRIPE_PRICE_...: id }, webhookSecret, connectWebhookSecret, endpoints }.
 // recreate: an endpoint that already exists has a signing secret Stripe will not show again, so with recreate it is replaced.
-async function setup(stripe, baseUrl, { recreate } = {}) {
+async function setup(stripe, baseUrl, { recreate, hookBase } = {}) {
   async function endpoint(url, events, connect) {
     const description = connect ? 'Bookingbooster Connect events' : 'Bookingbooster platform events';
     const all = await stripe.api('GET', '/webhook_endpoints', { limit: 100 });
-    const ex = (all.data || []).find(e => e.url === url && e.description === description);
+    const ex = (all.data || []).find(e => (e.url === url || e.url === legacy) && e.description === description);
     if (ex && !recreate) { await stripe.api('POST', '/webhook_endpoints/' + ex.id, { enabled_events: events }); return { id: ex.id, secret: null }; }
     if (ex) await stripe.api('DELETE', '/webhook_endpoints/' + ex.id);
     const e = await stripe.api('POST', '/webhook_endpoints', Object.assign({ url, enabled_events: events, description }, connect ? { connect: true } : {}));
@@ -30,7 +31,7 @@ async function setup(stripe, baseUrl, { recreate } = {}) {
   }
 
   const prices = await makePrices(stripe);
-  const url = baseUrl + '/webhooks/stripe';
+  const url = (hookBase || baseUrl) + '/webhooks/stripe', legacy = baseUrl + '/webhooks/stripe';
   const a = await endpoint(url, PLATFORM_EVENTS, false), b = await endpoint(url, CONNECT_EVENTS, true);
   return { prices, webhookSecret: a.secret, connectWebhookSecret: b.secret, endpoints: [a.id, b.id] };
 }
@@ -73,6 +74,7 @@ function auto({ cfg, stripe, db, log }) {
   const mode = () => /^(sk|rk)_live_/.test(cfg.stripe.key || '') ? 'live' : 'test';
   const P = { STRIPE_PRICE_GROWTH: 'Growth', STRIPE_PRICE_GROWTH_ANNUAL: 'GrowthAnnual', STRIPE_PRICE_CALENDAR_SYNC: 'addon', STRIPE_PRICE_CALENDAR_SYNC_ANNUAL: 'addonAnnual', STRIPE_PRICE_ALL_CHANNELS: 'allChannels', STRIPE_PRICE_ALL_CHANNELS_ANNUAL: 'allChannelsAnnual' };
   const read = async () => { const r = await get.get(KEY); try { return r ? JSON.parse(r.v) : null; } catch (_) { return null; } };
+  const hookUrl = () => hookBase(cfg) + '/webhooks/stripe';
   const complete = s => !!(s && s.fp === fp() && s.prices && s.webhookSecret && s.connectWebhookSecret);
   // Only fills what the environment left empty.
   function apply(s) {
@@ -139,14 +141,30 @@ function auto({ cfg, stripe, db, log }) {
       if (s.cevents !== CONNECT_EVENTS.join(',') && s.endpoints && s.endpoints[1]) {
         try { await stripe.api('POST', '/webhook_endpoints/' + s.endpoints[1], { enabled_events: CONNECT_EVENTS }); s.cevents = CONNECT_EVENTS.join(','); await set.run(KEY, JSON.stringify(s)); } catch (e) { log('stripe connect events', e.message); }
       }
+      // Webhooks go straight to the function (see hook-base.js). Moving an endpoint keeps its signing secret.
+      const want = hookUrl();
+      if (s.url !== want && s.endpoints && s.endpoints.length) {
+        try { for (const id of s.endpoints) await stripe.api('POST', '/webhook_endpoints/' + id, { url: want }); s.url = want; await set.run(KEY, JSON.stringify(s)); log('stripe', 'Webhooks now go to ' + want); }
+        catch (e) { log('stripe webhook url', e.message); }
+      }
+      // Once a day: are the endpoints on, and has Stripe got events it could not deliver? Kept for the team page and checks.
+      if (s.endpoints && s.endpoints.length && t - ((s.health && s.health.at) || 0) > 24 * 3600e3) {
+        try {
+          const eps = []; for (const id of s.endpoints) { const e = await stripe.api('GET', '/webhook_endpoints/' + id); eps.push({ id, url: e.url, status: e.status }); }
+          const evs = (await stripe.api('GET', '/events', { limit: 100 })).data || [], stuck = evs.filter(e => e.pending_webhooks > 0);
+          s.health = { at: t, endpoints: eps, events: evs.length, pending: stuck.length, oldestPending: stuck.length ? Math.min(...stuck.map(e => e.created)) * 1000 : null, pendingTypes: [...new Set(stuck.map(e => e.type))].slice(0, 10) };
+          await set.run(KEY, JSON.stringify(s));
+          if (stuck.length) log('stripe webhooks', stuck.length + ' recent events not yet delivered');
+        } catch (e) { log('stripe webhook check', e.message); }
+      }
       apply(s); return s;
     }
     if (s && s.fp === fp() && s.error && t - (s.at || 0) < 30 * 60e3) return s;
     const envDone = cfg.stripe.webhookSecret && cfg.stripe.connectWebhookSecret && Object.values(P).every(n => cfg.stripe.prices[n]);
     if (envDone) return null; // set by hand in the environment: nothing to do
     try {
-      const r = await setup(stripe, cfg.baseUrl, { recreate: true });
-      const saved = { fp: fp(), mode: mode(), at: t, amounts: AMOUNTS, events: PLATFORM_EVENTS.join(','), cevents: CONNECT_EVENTS.join(','), prices: r.prices, webhookSecret: r.webhookSecret, connectWebhookSecret: r.connectWebhookSecret, endpoints: r.endpoints };
+      const r = await setup(stripe, cfg.baseUrl, { recreate: true, hookBase: hookBase(cfg) });
+      const saved = { fp: fp(), mode: mode(), at: t, amounts: AMOUNTS, events: PLATFORM_EVENTS.join(','), cevents: CONNECT_EVENTS.join(','), prices: r.prices, webhookSecret: r.webhookSecret, connectWebhookSecret: r.connectWebhookSecret, endpoints: r.endpoints, url: hookUrl() };
       await set.run(KEY, JSON.stringify(saved)); apply(saved); log('stripe', 'Prices and webhooks set up in ' + mode() + ' mode' + (cfg.stripe.keyName ? ', key from ' + cfg.stripe.keyName : ''));
       return saved;
     } catch (e) {

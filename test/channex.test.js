@@ -318,7 +318,7 @@ test('webhook: on Supabase it goes straight to the function, with the secret in 
   } finally { f.restore(); }
 });
 
-test('the Supabase adapter lets only the Channex webhook in without the pass-through key', async () => {
+test('the Supabase adapter lets only the signed webhooks in without the pass-through key', async () => {
   const adapter = require('../supabase/adapter');
   const seen = [];
   const app = { handle: async (req, res) => { seen.push({ url: req.url, h: req.headers }); res.writeHead(200, {}); res.end('ok'); }, ws: { settle: async () => {} } };
@@ -328,8 +328,12 @@ test('the Supabase adapter lets only the Channex webhook in without the pass-thr
   assert.strictEqual(seen[0].url, '/webhooks/channex'); assert.strictEqual(seen[0].h['x-cx-hook'], 's');
   assert.strictEqual(seen[0].h.host, 'proj.supabase.co', 'a caller cannot claim a host'); assert.strictEqual(seen[0].h['x-forwarded-for'], '');
   assert.strictEqual((await R('/webhooks/channex', 'GET', {})).status, 404);
-  assert.strictEqual((await R('/webhooks/stripe', 'POST', {})).status, 404);
+  for (const p of ['/webhooks/stripe', '/webhooks/resend', '/webhooks/manychat', '/webhooks/manychat/guide']) assert.strictEqual((await R(p, 'POST', { 'stripe-signature': 't=1,v1=x', 'svix-id': 'm' })).status, 200, p);
+  assert.strictEqual(seen[1].h['stripe-signature'], 't=1,v1=x', 'signature headers reach the app');
+  assert.strictEqual((await R('/webhooks/stripe', 'GET', {})).status, 404);
+  assert.strictEqual((await R('/webhooks/twilio-voice/x', 'POST', {})).status, 404);
+  assert.strictEqual((await R('/api/leads', 'POST', {})).status, 404);
   assert.strictEqual((await R('/admin', 'GET', {})).status, 404);
   assert.strictEqual((await R('/admin', 'GET', { 'x-bb-proxy': 'k'.repeat(32) })).status, 200);
-  assert.strictEqual(seen.length, 2);
+  assert.strictEqual(seen.length, 6);
 });
