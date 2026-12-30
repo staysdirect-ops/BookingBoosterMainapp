@@ -168,7 +168,30 @@ module.exports = function ({ cfg, ws, db, log }) {
   /* ---------- pull: bookings from every site ---------- */
   const short = c => { if (!c) return ''; const n = String(c.name || '').trim(), sn = String(c.surname || '').trim(); const real = x => x && x !== '***'; return [real(n) ? n : '', real(sn) ? sn[0] + '.' : ''].filter(Boolean).join(' '); };
   let pulling = null;
-  function pull() { if (!pulling) pulling = pullNow().finally(() => { pulling = null; }); return pulling; }
+  // Bookings come in two ways. The webhook names the revision, which we read by its id: bookings made in Channex itself
+  // (Booking CRS) are acknowledged on creation and never reach the feed, so this is the only way to see them. The feed
+  // then picks up anything a missed webhook left behind. Each revision is saved, then acknowledged.
+  function pull(hint) {
+    const rev = hint && ((hint.payload && hint.payload.revision_id) || hint.revision_id);
+    if (rev) return pullOne(String(rev)).then(() => pull());
+    if (!pulling) pulling = pullNow().finally(() => { pulling = null; }); return pulling;
+  }
+  async function take(it) {
+    const a = Object.assign({ id: it.id }, it.attributes || {});
+    const at = await idx(a.property_id);
+    if (!at) { log('hub', 'booking for a property we do not know', a.property_id); return false; } // left in the feed; someone must look
+    const room = (a.rooms || [])[0] || {};
+    const r = { ref: String(a.booking_id || a.id), status: a.status, from: a.arrival_date || room.checkin_date, to: a.departure_date || room.checkout_date, ota: a.ota_name, guest: short(a.customer), code: a.ota_reservation_code || a.unique_id || '', amount: a.amount ? String(a.amount) : null, currency: a.currency || '' };
+    try {
+      await ws.withWs(at.wid, BB => BB.act.applyHubBooking(at.pid, r), { action: 'channexBooking' });
+      if (a.acknowledge_status !== 'acknowledged') await api('POST', '/booking_revisions/' + encodeURIComponent(a.id) + '/ack');
+      return true;
+    } catch (e) { log('channex pull', at.wid, a.id, e.message); return false; }
+  }
+  async function pullOne(id) {
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !ready() || !(await gate()).live) return { read: 0 };
+    try { const j = await api('GET', '/booking_revisions/' + id); return { read: j && j.data && (await take(j.data)) ? 1 : 0 }; } catch (e) { log('channex revision', id, e.message); return { read: 0 }; }
+  }
   async function pullNow() {
     if (!ready() || !(await gate()).live) return { read: 0 };
     let read = 0;
@@ -176,18 +199,7 @@ module.exports = function ({ cfg, ws, db, log }) {
       const j = await api('GET', '/booking_revisions/feed', { query: { 'order[inserted_at]': 'asc', 'pagination[limit]': '100' } });
       const list = (j && j.data) || []; if (!list.length) break;
       let done = 0;
-      for (const it of list) {
-        const a = Object.assign({ id: it.id }, it.attributes || {});
-        const at = await idx(a.property_id);
-        if (!at) { log('hub', 'booking for a property we do not know', a.property_id); continue; } // left in the feed; someone must look
-        const room = (a.rooms || [])[0] || {};
-        const r = { ref: String(a.booking_id || a.id), status: a.status, from: a.arrival_date || room.checkin_date, to: a.departure_date || room.checkout_date, ota: a.ota_name, guest: short(a.customer), code: a.ota_reservation_code || a.unique_id || '', amount: a.amount ? String(a.amount) : null, currency: a.currency || '' };
-        try {
-          await ws.withWs(at.wid, BB => BB.act.applyHubBooking(at.pid, r), { action: 'channexBooking' });
-          await api('POST', '/booking_revisions/' + encodeURIComponent(a.id) + '/ack');
-          read++; done++;
-        } catch (e) { log('channex pull', at.wid, a.id, e.message); }
-      }
+      for (const it of list) if (await take(it)) { read++; done++; }
       if (!done) break; // nothing could be saved; try again on the next tick rather than spin
     }
     return { read };

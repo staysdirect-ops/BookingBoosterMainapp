@@ -10889,6 +10889,7 @@ body.p-lock { overflow: hidden; }
     const a = inst.st.ob.acct || (inst.st.ob.acct = { name: '', email: '', password: '', business: '', ref: inst.ref || '', terms: false }), u = inst.uid;
     const f = (k, label, type, ac, ph) => '<label class="s-f"><span>' + label + '</span><input id="s-ac-' + k + '-' + u + '" data-ac="' + k + '" type="' + type + '" autocomplete="' + ac + '" value="' + esc(a[k]) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '></label>';
     return '<div class="s-acct"><h2 class="s-acct-h">Create your account</h2><p class="s-ob-sub">You will sign in with this to run your bookings. ' + (PAYFIRST() ? 'You pay on the next screen with Stripe, then set up your site straight after. No setup fee.' : 'No setup fee.') + '</p>' +
+      '<p class="s-fine" role="note">' + icon('lock') + 'When you fill in your name and email we save them, with your business name, so we can help if you don\u2019t finish. We don\u2019t add you to marketing emails. <a href="/privacy" target="_blank">Privacy notice</a></p>' +
       '<div class="s-grid2">' + f('name', 'Your name', 'text', 'name') + f('business', 'Business name (optional)', 'text', 'organization', 'For example, Fell & Harbour Stays') + f('email', 'Email', 'email', 'email') + f('password', 'Password', 'password', 'new-password', 'At least 10 characters') + f('ref', 'Referral code (optional)', 'text', 'off', 'If someone recommended us') + '</div>' +
       '<label class="s-terms"><input type="checkbox" id="s-ac-terms-' + u + '" data-ac="terms"' + (a.terms ? ' checked' : '') + '> <span>I accept the <a href="/terms" target="_blank">terms</a> and <a href="/privacy" target="_blank">privacy notice</a>.</span></label>' +
       (buying(inst.st.ob) ? regFields(inst) : '') +
@@ -10960,7 +10961,19 @@ body.p-lock { overflow: hidden; }
           '<p class="s-fine">' + icon('lock') + 'You pay securely with Stripe. ' + (ob.annual ? 'The plan renews every year.' : fo ? 'From your second month the plan is \xA3' + total + ' a month.' : 'The plan renews every month.') + ' Prices include VAT.</p></form>' +
       '</main></div></div>';
   }
+  // Unfinished sign-ups: once the name and a valid email are filled in, save them as a lead (see /api/signup-lead), so the
+  // team can help someone who stops before paying. Sent again only when the name, email or business name change.
+  function saveLead(inst) {
+    const ob = inst.st.ob, a = ob.acct || {};
+    if (!REAL() || SETUP() || !BB.BOOT.signupLeadUrl) return;
+    const name = String(a.name || '').trim(), email = String(a.email || '').trim(), key = [name, email.toLowerCase(), String(a.business || '').trim()].join('|');
+    if (name.length < 2 || !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email) || inst._leadKey === key) return;
+    inst._leadKey = key;
+    BB.api.call(BB.BOOT.signupLeadUrl, { name, email, business: a.business || '', plan: plan(ob.plan).name, annual: !!ob.annual, offer: ob.founding && !ob.annual ? 'founding' : '', listing: ob.url || '', utm: (window.bbUtm && window.bbUtm()) || null })
+      .catch(() => { inst._leadKey = ''; });
+  }
   function payNow(inst) {
+    saveLead(inst);
     const ob = inst.st.ob, a = ob.acct || {}, e = acctError(a);
     if (e) { ob.acctErr = e; inst.render(); return; }
     ob.paying = true; inst.render();
@@ -11061,6 +11074,7 @@ body.p-lock { overflow: hidden; }
       BB.on(root, 'input', '[data-ai]', el => { inst.st.ai[el.dataset.ai] = el.value; });
       BB.on(root, 'change', '[data-ai]', el => { inst.st.ai[el.dataset.ai] = el.value; });
       BB.on(root, 'input', '[data-rg]', el => { const ob = inst.st.ob; (ob.reg2 || (ob.reg2 = {}))[el.dataset.rg] = el.value; if (ob.acctErr) { ob.acctErr = ''; const er = root.querySelector('.s-acct .s-err'); if (er) er.remove(); } });
+      BB.on(root, 'change', '[data-ac]', el => { if (['name', 'email', 'business'].includes(el.dataset.ac)) saveLead(inst); });
       BB.on(root, 'input', '[data-ac]', el => { const a = inst.st.ob.acct; a[el.dataset.ac] = el.type === 'checkbox' ? el.checked : el.value; if (inst.st.ob.acctErr) { inst.st.ob.acctErr = ''; const er = root.querySelector('.s-acct .s-err'); if (er) er.remove(); } });
       BB.on(root, 'change', '[data-ac="terms"]', el => { inst.st.ob.acct.terms = el.checked; });
       BB.on(root, 'input', '[data-ob]', el => { inst.st.ob[el.dataset.ob] = el.value; if (el.dataset.ob === 'url' && inst.st.ob.urlErr) { inst.st.ob.urlErr = ''; inst.render(); } });
@@ -11086,7 +11100,7 @@ body.p-lock { overflow: hidden; }
           scrollTopOb(); return;
         }
         if (kind === 'pay') { if (!ob.paying) payNow(inst); return; }
-        if (kind === 'launch') { if (REAL()) { const e = (SETUP() ? '' : acctError(ob.acct)) || (buying(ob) ? regError(ob.reg2) : ''); if (e) { ob.acctErr = e; inst.render(); return; } } if (ob.launchN < 0) launch(inst); }
+        if (kind === 'launch') { if (REAL()) { saveLead(inst); const e = (SETUP() ? '' : acctError(ob.acct)) || (buying(ob) ? regError(ob.reg2) : ''); if (e) { ob.acctErr = e; inst.render(); return; } } if (ob.launchN < 0) launch(inst); }
       });
       function scrollTopOb() { window.scrollTo({ top: 0 }); }
       function mapConn(c) { const o = {}; Object.keys(c).forEach(k => o[k] = c[k] === 'on' ? 'on' : 'off'); return o; }
@@ -24910,11 +24924,41 @@ var require_channex = __commonJS({
         return [real(n) ? n : "", real(sn) ? sn[0] + "." : ""].filter(Boolean).join(" ");
       };
       let pulling = null;
-      function pull() {
+      function pull(hint) {
+        const rev = hint && (hint.payload && hint.payload.revision_id || hint.revision_id);
+        if (rev) return pullOne(String(rev)).then(() => pull());
         if (!pulling) pulling = pullNow().finally(() => {
           pulling = null;
         });
         return pulling;
+      }
+      async function take(it) {
+        const a = Object.assign({ id: it.id }, it.attributes || {});
+        const at = await idx(a.property_id);
+        if (!at) {
+          log("hub", "booking for a property we do not know", a.property_id);
+          return false;
+        }
+        const room = (a.rooms || [])[0] || {};
+        const r = { ref: String(a.booking_id || a.id), status: a.status, from: a.arrival_date || room.checkin_date, to: a.departure_date || room.checkout_date, ota: a.ota_name, guest: short(a.customer), code: a.ota_reservation_code || a.unique_id || "", amount: a.amount ? String(a.amount) : null, currency: a.currency || "" };
+        try {
+          await ws.withWs(at.wid, (BB) => BB.act.applyHubBooking(at.pid, r), { action: "channexBooking" });
+          if (a.acknowledge_status !== "acknowledged") await api("POST", "/booking_revisions/" + encodeURIComponent(a.id) + "/ack");
+          return true;
+        } catch (e) {
+          log("channex pull", at.wid, a.id, e.message);
+          return false;
+        }
+      }
+      async function pullOne(id) {
+        if (!/^[0-9a-f-]{36}$/i.test(id) || !ready() || !(await gate()).live) return { read: 0 };
+        try {
+          const j = await api("GET", "/booking_revisions/" + id);
+          return { read: j && j.data && await take(j.data) ? 1 : 0 };
+        } catch (e) {
+          log("channex revision", id, e.message);
+          return { read: 0 };
+        }
       }
       async function pullNow() {
         if (!ready() || !(await gate()).live) return { read: 0 };
@@ -24924,23 +24968,9 @@ var require_channex = __commonJS({
           const list = j && j.data || [];
           if (!list.length) break;
           let done = 0;
-          for (const it of list) {
-            const a = Object.assign({ id: it.id }, it.attributes || {});
-            const at = await idx(a.property_id);
-            if (!at) {
-              log("hub", "booking for a property we do not know", a.property_id);
-              continue;
-            }
-            const room = (a.rooms || [])[0] || {};
-            const r = { ref: String(a.booking_id || a.id), status: a.status, from: a.arrival_date || room.checkin_date, to: a.departure_date || room.checkout_date, ota: a.ota_name, guest: short(a.customer), code: a.ota_reservation_code || a.unique_id || "", amount: a.amount ? String(a.amount) : null, currency: a.currency || "" };
-            try {
-              await ws.withWs(at.wid, (BB) => BB.act.applyHubBooking(at.pid, r), { action: "channexBooking" });
-              await api("POST", "/booking_revisions/" + encodeURIComponent(a.id) + "/ack");
-              read++;
-              done++;
-            } catch (e) {
-              log("channex pull", at.wid, a.id, e.message);
-            }
+          for (const it of list) if (await take(it)) {
+            read++;
+            done++;
           }
           if (!done) break;
         }
@@ -30587,6 +30617,7 @@ var require_legal = __commonJS({
           "<b>Hosts:</b> name, business name, email, password (stored only as a salted hash), plan and billing status, the homes and details you add, photos you upload, and the tokens you paste in to connect smart locks (stored encrypted).",
           "<b>Guests:</b> name, email, phone, dates, party size, payments and refunds, messages with the host, check-in answers and signature, an ID photo if the host asks for one, ratings and reviews.",
           "<b>People who fill in our forms:</b> email, name and the answers you give, the page you came from and campaign tags in the link.",
+          "<b>People who start signing up:</b> the name, email and business name you type into the sign-up form, the plan you pick and campaign tags in the link. We save them once your name and email are filled in, even if you do not finish.",
           "<b>Visitors to booking sites:</b> a daily count of visits per site and whether the visit came from a search engine or AI assistant. We do not store IP addresses or set tracking cookies."
         ]
       ) + sec(
@@ -30597,6 +30628,7 @@ var require_legal = __commonJS({
           "To send a host's marketing emails to their guest list: only guests who agreed, and anyone can unsubscribe in one click. The host is responsible for that consent.",
           "To send the emails our forms promise, such as a guide, audit or live demo details: our legitimate interest in answering your request. Every email has an unsubscribe link, and we stop when you use it or open an account.",
           "To contact a holiday let business about Booking Booster: we use the business name, website, town and the email address or phone number the business publishes on its own website for enquiries. Our legitimate interest is telling businesses about a service that fits what they do. We only email limited companies and LLPs this way, never sole traders. Each email says where we found the address and has an unsubscribe link. If you opt out, we keep your address on a do-not-contact list so we never contact you again. You can ask us at any time to delete the other details.",
+          "To help with a sign-up you started but did not finish, for example if a payment did not go through: our legitimate interest in helping you finish what you started. We do not add you to marketing emails because of it, and we stop if you ask us to.",
           "To keep the service secure and to keep records the law requires: legitimate interests and legal obligations."
         ]
       ) + sec(
@@ -30618,7 +30650,8 @@ var require_legal = __commonJS({
           "ID photos: deleted 30 days after checkout, or when the booking is cancelled.",
           "Host accounts: until the host deletes the account, which removes it straight away. Daily backups are kept for 14 days and then overwritten.",
           "Guest records: for as long as the host keeps their account, unless the host deletes them sooner.",
-          "Form answers: until you unsubscribe or ask us to delete them, and we review them at least once a year."
+          "Form answers: until you unsubscribe or ask us to delete them, and we review them at least once a year.",
+          "Unfinished sign-ups: up to 12 months, unless you ask us to delete them sooner. If you finish signing up, they become part of your account."
         ]
       ) + sec(
         "Your rights",
@@ -31352,6 +31385,11 @@ var require_server = __commonJS({
       await ws.setMeta(wid, { plan, billing_status: "trial" });
       if (wantsFounding(req, b)) await kvSetQ.run("founding:" + wid, JSON.stringify({ at: Date.now() }));
       await aff.attach(wid, ref);
+      try {
+        await saveSignupLead(email, name, Object.assign({ business: a.business, plan, billing: b.annual ? "yearly" : "monthly", finished: "yes" }, utmFields(b.utm)));
+      } catch (e) {
+        log("signup lead", e.message);
+      }
       const utm = attribution.clean(b.utm);
       if (utm) await ws.withWs(wid, (BB) => {
         BB.store.get().account.utm = Object.assign(utm, { at: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) });
@@ -31660,9 +31698,9 @@ Disallow: /
         return to ? redirect(res, to) : notFound(res);
       }
       if (p === "/webhooks/channex" && m === "POST") {
-        await jsonBody(req, 2e5).catch(() => null);
+        const hb = await jsonBody(req, 2e5).catch(() => null);
         if (!effects.channex.hookOk(req.headers["x-bb-hook"])) return notFound(res);
-        effects.channex.pull().catch((e) => log("channex hook", e.message));
+        effects.channex.pull(hb).catch((e) => log("channex hook", e.message));
         return json(res, { ok: true });
       }
       if (p === "/webhooks/manychat" && m === "POST") return await manychatLead(req, res);
@@ -31990,7 +32028,7 @@ Disallow: /
           description: mkt.DESCRIPTION,
           head: await ourTags() + mkt.head(cfg.baseUrl, p) + (p === "/" ? mkt.ldScript(cfg.baseUrl, co) + (google.enabled ? await google.metaTag(new URL(cfg.baseUrl).origin) : "") + (bing.enabled ? await bing.metaTag(new URL(cfg.baseUrl).origin) : "") + (cfg.bingVerification ? '<meta name="msvalidate.01" content="' + cfg.bingVerification + '">' : "") : ""),
           content: p === "/" ? mkt.content(cfg.baseUrl, co) : "",
-          boot: { mode: "marketing", state: marketing(), opts: Object.assign({ view }, pre), company: co, aiCheck: { live: ai.available().length > 0, url: "/api/ai-check" }, signupUrl: "/api/signup", hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: "/api/domains/search", payFirst: stripe.enabled, loggedIn: !!await me(req) }
+          boot: { mode: "marketing", state: marketing(), opts: Object.assign({ view }, pre), company: co, aiCheck: { live: ai.available().length > 0, url: "/api/ai-check" }, signupUrl: "/api/signup", signupLeadUrl: "/api/signup-lead", hub: effects.channex.pub(), dns: await domains.targets(), domainOffer: registrar.offer(), domainSearchUrl: "/api/domains/search", payFirst: stripe.enabled, loggedIn: !!await me(req) }
         }), "text/html; charset=utf-8", Object.assign({ "cache-control": "no-cache" }, offerCookie));
       }
       if (m === "GET" && Object.hasOwn(answers.PAGES, p)) {
@@ -32129,6 +32167,7 @@ Disallow: /
         return await adminPost(req, res, p);
       }
       if (p === "/api/leads" && (m === "POST" || m === "OPTIONS")) return lead(req, res);
+      if (p === "/api/signup-lead" && m === "POST") return signupLead(req, res);
       if (p === "/api/ai-check" && m === "POST") return aiAreaCheck(req, res);
       if (p === "/demo" || p.startsWith("/api/demo/") || p.startsWith("/demo/")) {
         const c = cookies(req);
@@ -32782,6 +32821,47 @@ Disallow: /
       const r = await ai.askAll(question), out = { at: Date.now(), keys: r.keys, answers: r.answers };
       await kvSet.run(key, JSON.stringify(out));
       return json(res, Object.assign({ live: true, question }, out));
+    }
+    var signupFind = db.prepare("SELECT id, data FROM leads WHERE kind = 'signup' AND lower(email) = lower(?) ORDER BY id DESC LIMIT 1");
+    var signupUpd = db.prepare("UPDATE leads SET name = ?, data = ? WHERE id = ?");
+    async function saveSignupLead(email, name, more) {
+      email = String(email || "").trim().toLowerCase().slice(0, 160);
+      name = String(name || "").trim().slice(0, 120);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return null;
+      const add = {};
+      Object.entries(more || {}).forEach(([k, v]) => {
+        v = String(v == null ? "" : v).replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 300);
+        if (v) add[k] = v;
+      });
+      const was = await signupFind.get(email);
+      if (was) {
+        let d = {};
+        try {
+          d = JSON.parse(was.data || "{}") || {};
+        } catch (_) {
+        }
+        if (d.finished === "yes") delete add.finished;
+        Object.keys(add).filter((k) => k.startsWith("utm_") && d[k]).forEach((k) => delete add[k]);
+        await signupUpd.run(name || was.name || "", JSON.stringify(Object.assign(d, add)), was.id);
+        return { id: was.id, isNew: false };
+      }
+      const id = Number((await leadIns.run("signup", email, name, JSON.stringify(Object.assign({ page: "start", finished: "no" }, add)), Date.now())).lastInsertRowid);
+      return { id, isNew: true };
+    }
+    var utmFields = (o) => {
+      const t = attribution.clean(o) || {}, r = {};
+      Object.keys(t).forEach((k) => r[k === "landing" ? "utm_landing" : k] = t[k]);
+      return r;
+    };
+    async function signupLead(req, res) {
+      if (!auth.limit("signup-lead:" + ip(req), 30, 36e5)) return json(res, { error: "Too many requests" }, 429);
+      const b = await jsonBody(req, 8e3);
+      if (b.company_website) return json(res, { ok: true });
+      const name = String(b.name || "").trim();
+      if (name.length < 2) return json(res, { error: "Enter your name." }, 400);
+      const r = await saveSignupLead(b.email, name, Object.assign({ business: b.business, plan: b.plan, billing: b.annual ? "yearly" : b.annual === false ? "monthly" : "", offer: b.offer, listing: /^https?:\/\//.test(String(b.listing || "")) ? b.listing : "" }, utmFields(b.utm)));
+      if (!r) return json(res, { error: "Enter a valid email." }, 400);
+      json(res, { ok: true });
     }
     async function lead(req, res) {
       const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type" };
