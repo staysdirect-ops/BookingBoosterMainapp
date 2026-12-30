@@ -295,7 +295,7 @@ test('prices and minimum stays set on the calendar go out as only those nights, 
   } finally { f.restore(); }
 });
 
-test('webhook: the secret goes in a header the pass-through keeps, and a changed secret repairs the same webhook', async () => {
+test('webhook: on Supabase it goes straight to the function, with the secret in a header the pass-through keeps; a changed secret repairs the same webhook', async () => {
   const { db, cfg, cx } = rig();
   cfg.serverless = true; cfg.supabaseUrl = 'https://proj.supabase.co'; cfg.channex.always = true;
   const f = fakeFetch([c => c.method === 'POST' && c.path === '/api/v1/webhooks' ? [201, { data: { id: 'hook-1' } }] : undefined,
@@ -304,7 +304,7 @@ test('webhook: the secret goes in a header the pass-through keeps, and a changed
     await cx.ensureHook();
     const made = f.calls.filter(c => c.path.startsWith('/api/v1/webhooks'));
     assert.strictEqual(made.length, 1); assert.strictEqual(made[0].method, 'POST');
-    assert.strictEqual(made[0].body.webhook.callback_url, 'https://booking-booster.co.uk/webhooks/channex');
+    assert.strictEqual(made[0].body.webhook.callback_url, 'https://proj.supabase.co/functions/v1/bb/webhooks/channex');
     const first = made[0].body.webhook.headers['x-cx-hook'];
     assert.ok(cx.hookOk(first));
     await cx.ensureHook(); // nothing changed: no call
@@ -316,4 +316,20 @@ test('webhook: the secret goes in a header the pass-through keeps, and a changed
     assert.strictEqual(fix.body.webhook.headers['x-cx-hook'], 'a-new-secret-0123456789abcdef0123456789');
     assert.ok(!JSON.stringify([...db.kv.values()]).includes('a-new-secret'), 'the secret itself is not stored');
   } finally { f.restore(); }
+});
+
+test('the Supabase adapter lets only the Channex webhook in without the pass-through key', async () => {
+  const adapter = require('../supabase/adapter');
+  const seen = [];
+  const app = { handle: async (req, res) => { seen.push({ url: req.url, h: req.headers }); res.writeHead(200, {}); res.end('ok'); }, ws: { settle: async () => {} } };
+  const serve = adapter(app, { proxyKey: 'k'.repeat(32), prefix: '/bb' });
+  const R = (path, method, headers) => serve(new Request('https://proj.supabase.co/bb' + path, { method, headers, body: method === 'POST' ? '{}' : undefined }));
+  assert.strictEqual((await R('/webhooks/channex', 'POST', { 'x-cx-hook': 's', 'x-bb-host': 'evil.example', 'x-bb-ip': '1.2.3.4' })).status, 200);
+  assert.strictEqual(seen[0].url, '/webhooks/channex'); assert.strictEqual(seen[0].h['x-cx-hook'], 's');
+  assert.strictEqual(seen[0].h.host, 'proj.supabase.co', 'a caller cannot claim a host'); assert.strictEqual(seen[0].h['x-forwarded-for'], '');
+  assert.strictEqual((await R('/webhooks/channex', 'GET', {})).status, 404);
+  assert.strictEqual((await R('/webhooks/stripe', 'POST', {})).status, 404);
+  assert.strictEqual((await R('/admin', 'GET', {})).status, 404);
+  assert.strictEqual((await R('/admin', 'GET', { 'x-bb-proxy': 'k'.repeat(32) })).status, 200);
+  assert.strictEqual(seen.length, 2);
 });

@@ -25076,7 +25076,7 @@ var require_channex = __commonJS({
         }
         return { read };
       }
-      const hookUrl = () => C.hookUrl || cfg.baseUrl + "/webhooks/channex";
+      const hookUrl = () => C.hookUrl || (cfg.serverless && cfg.supabaseUrl ? cfg.supabaseUrl.replace(/\/$/, "") + "/functions/v1/bb" : cfg.baseUrl) + "/webhooks/channex";
       async function ensureHook() {
         if (!ready() || !cfg.baseUrl || /localhost|127\.0\.0\.1/.test(cfg.baseUrl)) return;
         const url = hookUrl(), fp = crypto.createHash("sha256").update("x-cx-hook:" + hookSecret()).digest("hex").slice(0, 12);
@@ -33331,6 +33331,7 @@ var require_adapter = __commonJS({
   "supabase/adapter.js"(exports, module) {
     var { Readable } = __require("node:stream");
     var crypto = __require("node:crypto");
+    var OPEN = ["/webhooks/channex"];
     module.exports = function(app, { proxyKey, prefix }) {
       let key = null;
       const getKey = async () => key != null ? key : key = String((typeof proxyKey === "function" ? await proxyKey() : proxyKey) || "");
@@ -33344,7 +33345,12 @@ var require_adapter = __commonJS({
           headers[k] = v;
         });
         const trusted = okKey(headers["x-bb-proxy"], await getKey());
-        if (!trusted) return new Response("Not found", { status: 404 });
+        const open = !trusted && request.method === "POST" && OPEN.includes(path);
+        if (!trusted && !open) return new Response("Not found", { status: 404 });
+        if (open) {
+          for (const k of Object.keys(headers)) if (k.startsWith("x-bb-")) delete headers[k];
+          headers.host = u.host;
+        }
         headers.host = headers["x-bb-host"] || headers.host;
         const ip = headers["x-bb-ip"] || "";
         headers["x-forwarded-for"] = ip;
