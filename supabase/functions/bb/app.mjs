@@ -33054,11 +33054,13 @@ Disallow: /
       if (p === "/webhooks/manychat/explainer" && m === "POST") {
         if (!auth.limit("manychat-explainer", 2e3, 36e5)) return json(res, { error: "Too many requests" }, 429);
         const body2 = await jsonBody(req, 2e4).catch(() => ({}));
+        await dmFromBlock(req, body2, "Sent the explainer video");
         return json(res, { version: "v2", content: { type: body2 && (body2.ig_id || body2.ig_username) ? "instagram" : "messenger", messages: [{ type: "video", url: cfg.baseUrl + "/media/explainer.mp4" }], actions: [], quick_replies: [] } });
       }
       if (p === "/webhooks/manychat/guide" && m === "POST") {
         if (!auth.limit("manychat-guide", 2e3, 36e5)) return json(res, { error: "Too many requests" }, 429);
         const body2 = await jsonBody(req, 2e4), g = manychat.lookup(body2);
+        await dmFromBlock(req, body2, "Sent " + g.guide_title);
         return json(res, new URL(req.url, "http://x").searchParams.get("dynamic") ? manychat.dynamic(g, body2) : g);
       }
       if (p.startsWith("/webhooks/twilio-voice/") && m === "POST") {
@@ -34126,6 +34128,18 @@ Disallow: /
       const id = Number((await dmMsgIns.get(mm.sub, mm.channel, mm.dir, mm.text, JSON.stringify(meta || {}), now) || {}).id);
       await kvSet.run("manychat:dm:" + mm.channel, String(now));
       return { ok: true, id };
+    }
+    async function dmFromBlock(req, body2, what) {
+      try {
+        if (!body2 || !(body2.id || body2.subscriber_id) || !String(req.headers["x-manychat-key"] || "").trim() || !await manychat.allowed(req)) return;
+        const mm = manychat.message(body2);
+        if (mm.error) return;
+        await kvSet.run("manychat:last_ok", String(Date.now()));
+        await recordDm(mm, { from: "manychat" });
+        await recordDm(Object.assign({}, mm, { dir: "bot", text: what }), { from: "manychat" });
+      } catch (e) {
+        log && log.warn && log.warn("manychat dm log", e.message);
+      }
     }
     async function manychatMessage(req, res) {
       if (!await manychat.allowed(req)) {

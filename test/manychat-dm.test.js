@@ -68,3 +68,13 @@ test('replies from the inbox go back through ManyChat once the API key is saved'
   assert.equal(out.length, 1);
   assert.match((await t.call('/admin/inbox?c=' + id)).body, /You \(BookingBooster\)[\s\S]*Hi Jo, yes we do/);
 });
+
+test('the guide block keeps the keyword and what it sent when ManyChat sends the key', async () => {
+  const before = (await t.sql('SELECT count(*)::int AS n FROM dm_messages'))[0].n;
+  const r = await fetch(t.base + '/webhooks/manychat/guide?dynamic=1', { method: 'POST', headers: { 'content-type': 'application/json', 'x-manychat-key': KEY }, body: JSON.stringify(contact('SWIPE', { id: '111222333', name: 'Sam Shore', ig_username: 'samshore' })) });
+  assert.equal(r.status, 200); assert.equal((await r.json()).version, 'v2');
+  const rows = await t.sql("SELECT dir, text FROM dm_messages WHERE sub = '111222333' ORDER BY id");
+  assert.deepEqual(rows.map(x => x.dir + ':' + x.text), ['in:SWIPE', 'bot:Sent Repeat Guest Swipe File']);
+  await fetch(t.base + '/webhooks/manychat/guide?dynamic=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(contact('LEAK', { id: '444555666' })) });
+  assert.equal((await t.sql('SELECT count(*)::int AS n FROM dm_messages'))[0].n, before + 2, 'without the key nothing is kept');
+});
