@@ -295,7 +295,7 @@ test('prices and minimum stays set on the calendar go out as only those nights, 
   } finally { f.restore(); }
 });
 
-test('webhook: on Supabase it goes straight to the function, and a changed secret repairs the same webhook', async () => {
+test('webhook: the secret goes in a header the pass-through keeps, and a changed secret repairs the same webhook', async () => {
   const { db, cfg, cx } = rig();
   cfg.serverless = true; cfg.supabaseUrl = 'https://proj.supabase.co'; cfg.channex.always = true;
   const f = fakeFetch([c => c.method === 'POST' && c.path === '/api/v1/webhooks' ? [201, { data: { id: 'hook-1' } }] : undefined,
@@ -304,8 +304,8 @@ test('webhook: on Supabase it goes straight to the function, and a changed secre
     await cx.ensureHook();
     const made = f.calls.filter(c => c.path.startsWith('/api/v1/webhooks'));
     assert.strictEqual(made.length, 1); assert.strictEqual(made[0].method, 'POST');
-    assert.strictEqual(made[0].body.webhook.callback_url, 'https://proj.supabase.co/functions/v1/bb/webhooks/channex');
-    const first = made[0].body.webhook.headers['x-bb-hook'];
+    assert.strictEqual(made[0].body.webhook.callback_url, 'https://booking-booster.co.uk/webhooks/channex');
+    const first = made[0].body.webhook.headers['x-cx-hook'];
     assert.ok(cx.hookOk(first));
     await cx.ensureHook(); // nothing changed: no call
     assert.strictEqual(f.calls.filter(c => c.path.startsWith('/api/v1/webhooks')).length, 1);
@@ -313,7 +313,7 @@ test('webhook: on Supabase it goes straight to the function, and a changed secre
     await cx.ensureHook();
     const fix = f.calls.filter(c => c.path.startsWith('/api/v1/webhooks'))[1];
     assert.strictEqual(fix.method, 'PUT'); assert.strictEqual(fix.path, '/api/v1/webhooks/hook-1');
-    assert.strictEqual(fix.body.webhook.headers['x-bb-hook'], 'a-new-secret-0123456789abcdef0123456789');
+    assert.strictEqual(fix.body.webhook.headers['x-cx-hook'], 'a-new-secret-0123456789abcdef0123456789');
     assert.ok(!JSON.stringify([...db.kv.values()]).includes('a-new-secret'), 'the secret itself is not stored');
   } finally { f.restore(); }
 });

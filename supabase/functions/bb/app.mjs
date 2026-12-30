@@ -25076,13 +25076,13 @@ var require_channex = __commonJS({
         }
         return { read };
       }
-      const hookUrl = () => C.hookUrl || (cfg.serverless && cfg.supabaseUrl ? cfg.supabaseUrl.replace(/\/$/, "") + "/functions/v1/bb" : cfg.baseUrl) + "/webhooks/channex";
+      const hookUrl = () => C.hookUrl || cfg.baseUrl + "/webhooks/channex";
       async function ensureHook() {
         if (!ready() || !cfg.baseUrl || /localhost|127\.0\.0\.1/.test(cfg.baseUrl)) return;
-        const url = hookUrl(), fp = crypto.createHash("sha256").update(hookSecret()).digest("hex").slice(0, 12);
+        const url = hookUrl(), fp = crypto.createHash("sha256").update("x-cx-hook:" + hookSecret()).digest("hex").slice(0, 12);
         const r = await kvGet.get("channex:hook"), old = r ? JSON.parse(r.v) : null;
         if (old && old.base === base() && old.url === url && old.fp === fp) return;
-        const body = { webhook: { callback_url: url, event_mask: "booking_new;booking_modification;booking_cancellation", is_global: true, is_active: true, send_data: false, headers: { "x-bb-hook": hookSecret() } } };
+        const body = { webhook: { callback_url: url, event_mask: "booking_new;booking_modification;booking_cancellation", is_global: true, is_active: true, send_data: false, headers: { "x-cx-hook": hookSecret() } } };
         try {
           let j = null;
           if (old && old.base === base() && old.id) j = await api("PUT", "/webhooks/" + old.id, { body }).catch((e) => {
@@ -31826,7 +31826,7 @@ Disallow: /
       }
       if (p === "/webhooks/channex" && m === "POST") {
         const hb = await jsonBody(req, 2e5).catch(() => null);
-        if (!effects.channex.hookOk(req.headers["x-bb-hook"])) return notFound(res);
+        if (!effects.channex.hookOk(req.headers["x-cx-hook"])) return notFound(res);
         effects.channex.pull(hb).catch((e) => log("channex hook", e.message));
         return json(res, { ok: true });
       }

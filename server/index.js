@@ -697,7 +697,7 @@ async function route(req, res) {
   // Channex tells us a booking came in on one of the sites; we read the details back from its feed.
   if (p === '/webhooks/channex' && m === 'POST') {
     const hb = await jsonBody(req, 2e5).catch(() => null);
-    if (!effects.channex.hookOk(req.headers['x-bb-hook'])) return notFound(res);
+    if (!effects.channex.hookOk(req.headers['x-cx-hook'])) return notFound(res);
     effects.channex.pull(hb).catch(e => log('channex hook', e.message));
     return json(res, { ok: true });
   }
