@@ -717,8 +717,8 @@ async function route(req, res) {
   if (p === '/webhooks/manychat' && m === 'POST') return await manychatLead(req, res);
   // ManyChat Dynamic Block that plays the explainer video right in the chat (the flow editor can't take a video by URL).
   if (p === '/webhooks/manychat/message' && m === 'POST') return await manychatMessage(req, res);
-  if (p === '/webhooks/manychat/explainer' && m === 'POST') { if (!auth.limit('manychat-explainer', 2000, 3600e3)) return json(res, { error: 'Too many requests' }, 429); const body = await jsonBody(req, 2e4).catch(() => ({})); return json(res, { version: 'v2', content: { type: body && (body.ig_id || body.ig_username) ? 'instagram' : 'messenger', messages: [{ type: 'video', url: cfg.baseUrl + '/media/explainer.mp4' }], actions: [], quick_replies: [] } }); }
-  if (p === '/webhooks/manychat/guide' && m === 'POST') { if (!auth.limit('manychat-guide', 2000, 3600e3)) return json(res, { error: 'Too many requests' }, 429); const body = await jsonBody(req, 2e4), g = manychat.lookup(body); return json(res, new URL(req.url, 'http://x').searchParams.get('dynamic') ? manychat.dynamic(g, body) : g); }
+  if (p === '/webhooks/manychat/explainer' && m === 'POST') { if (!auth.limit('manychat-explainer', 2000, 3600e3)) return json(res, { error: 'Too many requests' }, 429); const body = await jsonBody(req, 2e4).catch(() => ({})); await dmFromBlock(req, body, 'Sent the explainer video'); return json(res, { version: 'v2', content: { type: body && (body.ig_id || body.ig_username) ? 'instagram' : 'messenger', messages: [{ type: 'video', url: cfg.baseUrl + '/media/explainer.mp4' }], actions: [], quick_replies: [] } }); }
+  if (p === '/webhooks/manychat/guide' && m === 'POST') { if (!auth.limit('manychat-guide', 2000, 3600e3)) return json(res, { error: 'Too many requests' }, 429); const body = await jsonBody(req, 2e4), g = manychat.lookup(body); await dmFromBlock(req, body, 'Sent ' + g.guide_title); return json(res, new URL(req.url, 'http://x').searchParams.get('dynamic') ? manychat.dynamic(g, body) : g); }
   if (p.startsWith('/webhooks/twilio-voice/') && m === 'POST') { if (await dialler(req)(req, res, p, m, u) === false) return notFound(res); return; }
   // Resend: deliveries, bounces and spam complaints (signed); bounces and complaints go on the do-not-email list
   if (p === '/webhooks/resend' && m === 'POST') { const r = await emailOps.webhook(await body(req, 3e5), req.headers); return json(res, { ok: r.status === 200 }, r.status); }
@@ -1454,6 +1454,17 @@ async function recordDm(mm, meta) {
   const id = Number(((await dmMsgIns.get(mm.sub, mm.channel, mm.dir, mm.text, JSON.stringify(meta || {}), now)) || {}).id);
   await kvSet.run('manychat:dm:' + mm.channel, String(now));
   return { ok: true, id };
+}
+// The guide and explainer Dynamic Blocks need no key, but when ManyChat sends one (X-ManyChat-Key) and the contact,
+// the words that started the flow and what the flow sent back are kept in the conversation too.
+async function dmFromBlock(req, body, what) {
+  try {
+    if (!body || !(body.id || body.subscriber_id) || !String(req.headers['x-manychat-key'] || '').trim() || !await manychat.allowed(req)) return;
+    const mm = manychat.message(body); if (mm.error) return;
+    await kvSet.run('manychat:last_ok', String(Date.now()));
+    await recordDm(mm, { from: 'manychat' });
+    await recordDm(Object.assign({}, mm, { dir: 'bot', text: what }), { from: 'manychat' });
+  } catch (e) { log && log.warn && log.warn('manychat dm log', e.message); }
 }
 async function manychatMessage(req, res) {
   if (!await manychat.allowed(req)) { await kvSet.run('manychat:last_refused', String(Date.now())); return json(res, { error: 'Not allowed' }, 401); }
