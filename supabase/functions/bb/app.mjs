@@ -10904,7 +10904,6 @@ body.p-lock { overflow: hidden; }
     airbnb: { url: 'https://www.airbnb.co.uk/rooms/48213907', name: 'Bracken Howe Cottage', area: 'Keswick, Cumbria', nightly: 165, sleeps: 6, bedrooms: 3, pets: true, theme: 'cabin' },
     vrbo: { name: 'Gull Rock Cottage', area: 'Padstow, Cornwall', nightly: 195, sleeps: 4, bedrooms: 2, pets: false, theme: 'lake' },
   };
-  const IMPORTS = [['image', 'Photos', '38 photos, sorted by room'], ['star', 'Reviews', '212 reviews, 4.9 average'], ['list', 'House rules', 'Quiet hours, pets, max guests'], ['tag', 'Prices', 'Nightly rates, cleaning fee, minimum stay'], ['home', 'Amenities', '16 amenities and the home description']];
   const LAUNCH = ['Publishing your site', 'Writing 6 local SEO pages', 'Adding AI-ready answers', 'Setting up guest check-in', 'Starting your guest list'];
   const CONNECT = [
     ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay into your own Stripe account, and save deposit cards there. Stripe pays out to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
@@ -10976,17 +10975,6 @@ body.p-lock { overflow: hidden; }
         '<li><b>We set up the padlock</b><span>A free security certificate (HTTPS) is added automatically, so guests see <span class="mono">https://' + esc(h) + '</span>.</span></li>' +
       '</ol></div>';
   }
-  function startImport(inst) {
-    const ob = inst.st.ob; ob.importN = 0; ob.imported = false; ob.importedFrom = ob.url;
-    const S = SAMPLES[ob.source];
-    const t = () => later(inst, 430, () => {
-      ob.importN++;
-      if (ob.importN >= IMPORTS.length) { later(inst, 350, () => { ob.imported = true; ob.d = { name: S.name, area: S.area, nightly: S.nightly, sleeps: S.sleeps, bedrooms: S.bedrooms, pets: S.pets }; ob.theme = S.theme; ob.dq = ''; ob.dRes = null; ob.domain = ''; inst.render(); }); }
-      else t();
-      inst.render();
-    });
-    t();
-  }
   function validDetails(d) {
     if (!String(d.name).trim()) return 'Give your home a name.';
     if (!String(d.area).trim()) return 'Add the town or area your home is in.';
@@ -10997,18 +10985,17 @@ body.p-lock { overflow: hidden; }
   }
   function buildData(ob) {
     const d = ob.d, tn = town(d.area), beds = +d.bedrooms, sleeps = +d.sleeps;
-    const first = d.name.trim().split(' ')[0];
     // Headlines state only what the host told us (the town): the theme is a look, not a fact about the home.
     const H = { cabin: 'A cosy base for exploring ' + tn + '.', lake: 'Slow mornings and easy days in ' + tn + '.', city: 'A comfortable stay in ' + tn + '.' };
-    const AM = { cabin: ['Hot tub', 'Wood burner', 'Fell views'], lake: ['Sea view', 'Harbour five minutes\u2019 walk', 'Garden with fire pit'], city: ['King-size bed', 'Espresso machine', 'Washer-dryer'] }[ob.theme];
     return {
       name: d.name.trim(), short: d.name.trim().split(' ').slice(0, 2).join(' '), theme: ob.theme, domain: ob.domain, nightly: +d.nightly, maxGuests: sleeps, bedrooms: beds, baths: Math.max(1, Math.round(beds / 2)),
       petsAllowed: !!d.pets, petFee: d.pets ? 30 : 0, area: d.area.trim(), color: THEMES[ob.theme].color,
       headline: H[ob.theme], sub: beds + ' bedroom' + (beds === 1 ? '' : 's') + ' \xB7 sleeps ' + sleeps + ' \xB7 ' + tn,
       about: d.name.trim() + ' sleeps ' + sleeps + ' across ' + beds + ' bedroom' + (beds === 1 ? '' : 's') + ' in ' + tn + '. Book direct here to skip the platform service fee and talk to your host yourself.',
-      amenities: AM.concat(['Fast Wi-Fi', d.pets ? 'Dogs welcome' : 'Free parking', 'Self check-in']),
-      rules: ['Quiet hours are 10pm to 8am.', 'No parties or events, and no more than ' + sleeps + ' guests overnight.', d.pets ? 'One dog is welcome (\xA330 pet fee).' : 'Sorry, no pets at this home.'],
-      address: (1 + hash(d.name) % 60) + ' ' + first + ' Lane, ' + tn + (county(d.area) ? ', ' + county(d.area) : ''), reviews: 212, rating: 4.9,
+      // only what the host told us: amenities, rules and the address are theirs to add in the console, and reviews are earned
+      amenities: d.pets ? ['Dogs welcome'] : [],
+      rules: ['No more than ' + sleeps + ' guests overnight.', d.pets ? 'Dogs are welcome (\xA330 pet fee).' : 'Sorry, no pets at this home.'],
+      address: '', reviews: 0, rating: 0,
     };
   }
   const REAL = () => !!(BB.BOOT && BB.BOOT.mode === 'marketing');
@@ -11078,15 +11065,14 @@ body.p-lock { overflow: hidden; }
   function obStep(inst) {
     const ob = inst.st.ob, u = inst.uid, d = ob.d;
     switch (ob.step) {
-      case 1: return '<h1 class="s-ob-h">Paste your Airbnb or Vrbo listing link.</h1><p class="s-ob-sub">We copy your photos, reviews and house rules to start your site. We don\u2019t connect to the platform, and nothing changes on your listing.</p>' +
+      // We cannot copy a listing from Airbnb or Vrbo automatically, so this step says so and never fills in a made-up home.
+      case 1: return '<h1 class="s-ob-h">Your listing link, if you have one.</h1><p class="s-ob-sub">We can\u2019t copy your listing from Airbnb or Vrbo automatically, so on the next step you fill in your home\u2019s details yourself. Paste the link here so we have it on file. Nothing changes on your listing.</p>' +
         '<form data-form="url" novalidate class="s-ob-form"><label class="s-f s-f-big"><span>Listing link</span><span class="s-inwrap">' + icon('globe') + '<input id="s-ob-url-' + u + '" data-ob="url" type="url" inputmode="url" value="' + esc(ob.url) + '" placeholder="https://www.airbnb.co.uk/rooms/\u2026" autocomplete="off" aria-invalid="' + !!ob.urlErr + '"></span></label>' +
         (ob.urlErr ? '<p class="s-err" role="alert">' + esc(ob.urlErr) + '</p>' : '') +
-        '<div class="s-ob-alt"><button type="button" class="btn ghost" data-act="sample">' + icon('spark') + 'Use a sample listing</button><span class="muted">Find it in the Airbnb app under Listings, then Share.</span></div>' +
-        '<div class="s-ob-nav"><span></span><button class="btn primary lg" type="submit">Import my listing' + icon('arrow') + '</button></div></form>';
-      case 2: if (!ob.imported) return '<h1 class="s-ob-h">Importing your listing\u2026</h1><p class="s-ob-sub">This takes about a minute on a real listing.</p>' +
-        '<ul class="s-imp">' + IMPORTS.map(([ic, t, sub], i) => '<li class="' + (i < ob.importN ? 'done' : i === ob.importN ? 'on' : '') + '"><span class="s-imp-ic">' + (i < ob.importN ? icon('check') : i === ob.importN ? '<i class="s-spin"></i>' : icon(ic)) + '</span><span><b>' + t + '</b><em>' + (i < ob.importN ? sub : i === ob.importN ? 'Importing\u2026' : 'Waiting') + '</em></span></li>').join('') + '</ul>' +
-        '<div class="s-prog s-prog-lg"><i style="width:' + (100 * ob.importN / IMPORTS.length) + '%"></i></div>';
-        return '<h1 class="s-ob-h">Here is what we found. Check the details.</h1><p class="s-ob-sub">Copied 38 photos, 212 reviews, house rules and your prices. Edit anything that looks off.</p>' +
+        '<div class="s-ob-alt">' + (REAL() ? '' : '<button type="button" class="btn ghost" data-act="sample">' + icon('spark') + 'Fill in a sample home</button>') + '<span class="muted">Find it in the Airbnb app under Listings, then Share. No listing? Leave it empty.</span></div>' +
+        '<div class="s-ob-nav"><span></span><button class="btn primary lg" type="submit">Next: your home\u2019s details' + icon('arrow') + '</button></div></form>';
+      case 2:
+        return '<h1 class="s-ob-h">' + (ob.sample ? 'A sample home, to try the steps.' : 'Tell us about your home.') + '</h1><p class="s-ob-sub">' + (ob.sample ? 'These details are made up for the demo. Change any of them.' : 'The basics guests see first. You add photos, amenities, house rules and prices for single dates in your console afterwards.') + '</p>' +
         '<form data-form="details" novalidate class="s-ob-form"><div class="s-grid2">' +
           '<label class="s-f s-span2"><span>Home name</span><input id="s-d-name-' + u + '" data-d="name" value="' + esc(d.name) + '" maxlength="48"></label>' +
           '<label class="s-f s-span2"><span>Town and county</span><input id="s-d-area-' + u + '" data-d="area" value="' + esc(d.area) + '" maxlength="60"></label>' +
@@ -11095,7 +11081,6 @@ body.p-lock { overflow: hidden; }
           '<label class="s-f"><span>Bedrooms</span><input id="s-d-bedrooms-' + u + '" data-d="bedrooms" type="number" inputmode="numeric" min="0" max="12" value="' + esc(d.bedrooms) + '"></label>' +
           '<div class="s-f"><span id="s-pets-l-' + u + '">Pets allowed</span><div class="s-switchrow"><button type="button" class="switch" role="switch" id="s-d-pets-' + u + '" data-act="pets" aria-checked="' + !!d.pets + '" aria-labelledby="s-pets-l-' + u + '"></button><span>' + (d.pets ? 'Yes, \xA330 pet fee' : 'No pets') + '</span></div></div>' +
         '</div>' +
-        '<div class="s-imported">' + IMPORTS.map(([ic, t, sub]) => '<span>' + icon('check') + sub + '</span>').join('') + '</div>' +
         (ob.dErr ? '<p class="s-err" role="alert">' + esc(ob.dErr) + '</p>' : '') +
         navRow('Looks right') + '</form>';
       case 3: return '<h1 class="s-ob-h">Choose a look.</h1><p class="s-ob-sub">Each theme is built for booking: fast, mobile first and easy for search engines and AI to read. You can change it any time.</p>' +
@@ -11221,7 +11206,7 @@ body.p-lock { overflow: hidden; }
         '<div class="s-done-copy"><span class="s-burst">' + icon('check') + '</span><p class="eyebrow">' + esc(p.name) + '</p><h1 class="s-ob-h s-done-h">Your site is live.</h1>' +
         (ob.dMode === 'own' ? '<p class="s-ob-sub">Guests can book <b>' + esc(p.name) + '</b> on your free address right now, with no platform fee. Add the DNS records shown in your console and your site moves to <b class="s-dom-live">' + esc(p.domain) + '</b> by itself.</p>' : '<p class="s-ob-sub">Guests can book <b>' + esc(p.name) + '</b> at <b class="s-dom-live">' + esc(p.domain) + '</b> right now, with no platform fee. We also told your console, so it is ready when you log in.</p>') +
         '<div class="s-cta"><button class="btn primary lg"' + go('property', { propertyId: p.id }) + '>' + icon('out') + 'Open your site</button><button class="btn lg"' + go('app', { view: 'website' }) + '>' + icon('dash') + 'Go to your console</button></div>' +
-        '<div class="s-done-stats"><span><b class="num">' + p.reviews + '</b>reviews imported</span><span><b class="num">6</b>SEO pages for ' + esc(town(p.area)) + '</span><span><b class="num">' + $(Math.round(p.nightly * 0.155 * 3)) + '</b>kept on a 3-night stay</span></div>' +
+        '<div class="s-done-stats"><span><b class="num">' + p.maxGuests + '</b>guests it sleeps</span><span><b class="num">6</b>SEO pages for ' + esc(town(p.area)) + '</span><span><b class="num">' + $(Math.round(p.nightly * 0.155 * 3)) + '</b>kept on a 3-night stay</span></div>' +
         '<button class="btn ghost s-again" data-act="again">' + icon('plus') + 'Add another home</button></div>' +
         '<div class="s-done-r">' + miniSite({ theme: p.theme, name: p.name, domain: p.domain, price: p.nightly, save: Math.round(p.nightly * 3 * 0.142), cls: 's-done-browser' }) +
         '<div class="s-auto"><h2>What Bookingbooster now does for you</h2><ul>' + auto.map(([ic, t, ok, ai]) => '<li class="' + (ok ? 'ok' : 'wait') + '"><span>' + icon(ok ? 'check' : ic) + '</span>' + (ai ? BB.aiText(t) : esc(t)) + '</li>').join('') + '</ul>' + BB.aiTm() + '</div></div>' +
@@ -11328,7 +11313,8 @@ body.p-lock { overflow: hidden; }
         else if (a === 'menu') inst.set({ menu: !inst.st.menu });
         else if (a === 'home' && SETUP()) return; // after payment there is no marketing page to go back to
         else if (a === 'home') { clearTimers(inst); if (ob.launchN >= 0 && ob.step === 7) ob.launchN = -1; BB.go('site', { view: 'home' }); }
-        else if (a === 'sample') { ob.url = SAMPLES.airbnb.url; ob.urlErr = ''; ob.source = 'airbnb'; ob.step = 2; startImport(inst); inst.render(); }
+        else if (a === 'sample') { const S = SAMPLES.airbnb; ob.url = ''; ob.urlErr = ''; ob.source = ''; ob.sample = true; ob.step = 2; ob.imported = true; ob.importedFrom = '';
+          ob.d = { name: S.name, area: S.area, nightly: S.nightly, sleeps: S.sleeps, bedrooms: S.bedrooms, pets: S.pets }; ob.theme = S.theme; ob.dq = ''; ob.dRes = null; ob.domain = ''; inst.render(); }
         else if (a === 'back') { clearTimers(inst); if (ob.step === 2 && !ob.imported) ob.importedFrom = ''; ob.dState = ob.dState === 'checking' ? 'idle' : ob.dState; ob.conn = mapConn(ob.conn); ob.step = prevStep(ob.step); inst.render(); scrollTopOb(); }
         else if (a === 'pets') { ob.d.pets = !ob.d.pets; inst.render(); }
         else if (a === 'addon') { ob.addon = !ob.addon; if (!ob.addon) ob.allCh = false; inst.render(); }
@@ -11375,9 +11361,8 @@ body.p-lock { overflow: hidden; }
         if (kind === 'ai') { runAi(inst); return; }
         if (kind === 'url') {
           const src = parseListing(ob.url || '');
-          if (!ob.url.trim()) { ob.urlErr = 'Paste the link to your Airbnb or Vrbo listing, or use a sample listing.'; inst.render(); return; }
-          if (!src) { ob.urlErr = 'That does not look like an Airbnb or Vrbo listing link. It should look like airbnb.co.uk/rooms/12345 or vrbo.com/12345.'; inst.render(); return; }
-          ob.source = src; ob.urlErr = ''; ob.step = 2; if (ob.importedFrom !== ob.url || !ob.imported) startImport(inst); inst.render(); scrollTopOb(); return;
+          if (ob.url.trim() && !src) { ob.urlErr = 'That does not look like an Airbnb or Vrbo listing link. It should look like airbnb.co.uk/rooms/12345 or vrbo.com/12345. Or leave it empty.'; inst.render(); return; }
+          ob.source = src || ''; ob.urlErr = ''; ob.step = 2; ob.imported = true; ob.importedFrom = ob.url.trim(); inst.render(); scrollTopOb(); return;
         }
         if (kind === 'details') { const e = validDetails(ob.d); if (e) { ob.dErr = e; inst.render(); return; } ob.step = 3; inst.render(); scrollTopOb(); return; }
         if (kind === 'domain') { checkDomain(inst); return; }
@@ -27551,12 +27536,74 @@ var require_design = __commonJS({
   }
 });
 
+// server/guest-legal.js
+var require_guest_legal = __commonJS({
+  "server/guest-legal.js"(exports, module) {
+    var { esc } = require_pages();
+    function trader(s) {
+      const a = s && s.account || {};
+      return { business: a.business || "", owner: a.owner || "", address: a.address || "", email: a.contactEmail || a.email || "", phone: a.contactPhone || "" };
+    }
+    var tel = (n) => String(n).replace(/[^\d+]/g, "");
+    function block(s, base) {
+      const t = trader(s), b = String(base || "").replace(/\/$/, "");
+      return '<div class="lg-block"><p><b>' + esc(t.business || t.owner) + "</b>" + (t.owner && t.business ? ", run by " + esc(t.owner) : "") + (t.address ? ". " + esc(t.address) : "") + ".</p><p>" + (t.email ? '<a href="mailto:' + esc(t.email) + '">' + esc(t.email) + "</a>" : "") + (t.phone ? (t.email ? " \xB7 " : "") + '<a href="tel:' + esc(tel(t.phone)) + '">' + esc(t.phone) + "</a>" : "") + '</p><p><a href="' + esc(b + "/terms") + '">Booking terms</a> \xB7 <a href="' + esc(b + "/privacy") + '">Privacy notice</a> \xB7 Card payments are processed securely by Stripe.</p></div>';
+    }
+    function page(title, body, s, p, base) {
+      const t = trader(s);
+      return '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(title) + " \xB7 " + esc(p.name) + '</title><meta name="robots" content="noindex"><style>body{font:16px/1.65 system-ui,-apple-system,Segoe UI,sans-serif;color:#1d1d1f;background:#fafaf8;margin:0}main{max-width:720px;margin:0 auto;padding:48px 22px 80px}h1{font-size:32px;line-height:1.15;margin:0 0 8px}h2{font-size:19px;margin:30px 0 6px}p,li{color:#3a3a3c}a{color:#1f4fb8}.top{font-size:14px;margin-bottom:28px;display:block}ul{padding-left:20px}.who{background:#fff;border:1px solid #e5e5e0;border-radius:12px;padding:14px 18px}</style></head><body><main><a class="top" href="' + esc(base) + '">\u2190 Back to ' + esc(p.name) + "</a><h1>" + esc(title) + '</h1><div class="who"><p style="margin:0"><b>' + esc(t.business || t.owner) + "</b>" + (t.owner && t.business ? ", run by " + esc(t.owner) : "") + "<br>" + (t.address ? esc(t.address) + "<br>" : "") + (t.email ? 'Email: <a href="mailto:' + esc(t.email) + '">' + esc(t.email) + "</a>" : "") + (t.phone ? '<br>Phone: <a href="tel:' + esc(tel(t.phone)) + '">' + esc(t.phone) + "</a>" : "") + "</p></div>" + body + "</main></body></html>";
+    }
+    var sec = (h, ...ps) => "<h2>" + h + "</h2>" + ps.map((x) => Array.isArray(x) ? "<ul>" + x.map((i) => "<li>" + i + "</li>").join("") + "</ul>" : "<p>" + x + "</p>").join("");
+    function terms(s, p, base) {
+      const t = trader(s), who = esc(t.business || t.owner || "your host"), money = (n) => "\xA3" + Number(n || 0).toLocaleString("en-GB");
+      const rules = (p.rules || []).map(esc);
+      return page("Booking terms", "<p>These terms apply when you book " + esc(p.name) + " on this website. Your booking is a contract between you and " + who + ". Bookingbooster provides the website and booking software, and is not a party to your booking.</p>" + sec(
+        "The price",
+        "The total you see before you pay is the full price of your stay: the nights you choose, the cleaning fee" + (p.petsAllowed && +p.petFee ? ", the pet fee if you bring a dog," : "") + " and any promo code you use. There is no booking fee.",
+        "Prices are per stay, in pounds, and can differ by date. The price you are charged is the one shown when you book."
+      ) + sec(
+        "Paying",
+        "Card payments are taken by Stripe and paid straight to " + who + ". Your card details go to Stripe, not to us or the host.",
+        "If the host offers bank transfer, your invoice shows the amount, the bank details and the date it is due. Your dates are held until then."
+      ) + sec(
+        "Your stay",
+        [
+          "Check-in is from " + esc(p.checkinTime || "4pm") + " and checkout is by " + esc(p.checkoutTime || "10am") + ".",
+          "The home sleeps up to " + (+p.maxGuests || 2) + " guests. The minimum stay is " + (+p.minNights || 1) + " night" + (+p.minNights === 1 ? "" : "s") + ", and can be longer on some dates.",
+          p.petsAllowed ? "Dogs are welcome" + (+p.petFee ? " for " + money(p.petFee) + " a stay" : "") + "." : "Pets are not allowed."
+        ].concat(rules)
+      ) + sec(
+        "Changes and cancelling",
+        p.cancellation ? esc(p.cancellation) : "Ask " + who + " about cancelling before you book. Your booking confirmation email sets out the cancellation terms for your stay.",
+        "Because this is accommodation for fixed dates, the 14-day cancellation right in the Consumer Contracts Regulations does not apply. Your other legal rights are not affected."
+      ) + sec("Questions and complaints", "Contact " + who + " using the details at the top of this page. If something is wrong during your stay, tell the host as soon as you can so they can put it right.") + sec("The law", "These terms are governed by the law of the part of the United Kingdom where the home is, and its courts can hear any dispute."), s, p, base);
+    }
+    function privacy(s, p, base) {
+      const t = trader(s), who = esc(t.business || t.owner || "your host");
+      return page("Privacy notice", "<p>How " + who + " uses your personal data when you look at or book " + esc(p.name) + " on this website.</p>" + sec("Who is responsible", who + " is the controller of your data. Bookingbooster runs this website, payments, check-in and messages for the host and processes your data on the host\u2019s behalf, under a contract.") + sec("What we collect", [
+        "Your name, email and phone number, your dates and party size, and any message you send.",
+        "Payment details are handled by Stripe. Neither the host nor Bookingbooster sees your full card number.",
+        "If the host asks for them before you arrive: check-in answers, your signature on the house rules and a photo of your ID.",
+        "Reviews and ratings you choose to leave.",
+        "Visits to this website are counted each day without cookies and without storing your IP address. Advertising or analytics tags from the host, if any, only load after you agree in the cookie banner."
+      ]) + sec("Why we use it", [
+        "To take and manage your booking, payment and stay: this is needed for our contract with you.",
+        "To send booking emails and messages about your stay: the same.",
+        "To send you offers by email: only if you ticked the box to join the guest list. Every email has a one-click unsubscribe link.",
+        "To keep records the law requires, such as for tax: a legal obligation."
+      ]) + sec("Who sees it", "The host, Bookingbooster as their processor, Stripe for payments, the email and text services that deliver your booking messages, and our hosting provider. Google Fonts serves the fonts on this website and sees your IP address when it does. Your data is not sold.") + sec("How long it is kept", "ID photos are deleted 30 days after checkout, or when a booking is cancelled. Your booking record is kept for as long as the host needs it for their records, which for tax can be up to six years. You can ask for anything else to be deleted sooner.") + sec("Your rights", "You can ask for a copy of your data, ask for it to be corrected or deleted, or object to how it is used. Contact " + who + " using the details at the top of this page. If you are unhappy with the answer, you can complain to the Information Commissioner\u2019s Office at ico.org.uk."), s, p, base);
+    }
+    module.exports = { trader, block, terms, privacy };
+  }
+});
+
 // server/studio/render.js
 var require_render = __commonJS({
   "server/studio/render.js"(exports, module) {
     var D = require_design();
     var { esc } = require_pages();
     var seo = require_seo();
+    var legal = require_guest_legal();
     var money = (n) => "\xA3" + Number(n || 0).toLocaleString("en-GB");
     var plural = (n, w, pl) => n + " " + (n === 1 ? w : pl || w + "s");
     var town = (p) => String(p.area || "").split(",")[0].trim();
@@ -27772,6 +27819,7 @@ dialog.lb p{color:#ddd;font-size:14px;text-align:center;margin:12px 0 0}
 .cl{position:relative;min-height:70vh;display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;overflow:hidden;isolation:isolate}.cl img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
 .cl::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,.62),rgba(0,0,0,.42) 70%);z-index:-1}.cl .disp{text-shadow:0 2px 24px rgba(0,0,0,.35)}.cl.np{background:var(--ac);color:var(--acInk)}.cl.np::before{display:none}.cl .disp{max-width:14em;margin:0 auto 34px}.cl .btn{background:#fff;color:#111;border-color:#fff}
 .ft{background:var(--deep);color:var(--deepInk);padding:clamp(70px,9vw,120px) 0 40px}.ft .big{font-size:calc(clamp(3rem,10vw,10rem) * var(--ds));margin-bottom:60px}
+.ft .lg-block{font-size:14px;color:var(--deepMut);margin:0 0 26px;max-width:62ch}.ft .lg-block p{margin:0 0 6px}.ft .lg-block b{color:var(--deepInk)}.ft .lg-block a{text-decoration:underline}
 .ft .cols{display:flex;flex-wrap:wrap;justify-content:space-between;gap:24px;border-top:1px solid var(--deepLine);padding-top:26px;font-size:14px;color:var(--deepMut)}.ft a{text-decoration:none}.ft a:hover{text-decoration:underline}
 .mbar{display:none}
 @media(max-width:820px){.mbar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:60;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px 10px 20px;border-radius:max(var(--rb),12px);background:var(--ink);color:var(--bg);box-shadow:0 18px 40px -16px rgba(0,0,0,.5);transform:translateY(140%);transition:transform .5s cubic-bezier(.2,.7,.1,1)}.mbar.on{transform:none}.mbar b{font:var(--dw) 1.3rem/1 var(--fd)}.mbar small{display:block;font-size:12px;opacity:.75}.mbar .btn{min-height:44px}body{padding-bottom:0}}
@@ -27971,8 +28019,8 @@ dialog.lb p{color:#ddd;font-size:14px;text-align:center;margin:12px 0 0}
       const cls = (kind === "centered" ? " n-cen" : kind === "minimal" ? " n-min" : "") + (onDeep ? " ovt" : "");
       return '<nav class="nav' + (overlay ? " ov" : " solid") + cls + '" id="nav" aria-label="Main"><div class="w">' + (kind === "centered" ? ul + wm + bt : kind === "minimal" ? wm + bt : wm + ul + bt) + "</div></nav>";
     }
-    function footer(f, c, url) {
-      return '<footer class="ft"><div class="w"><p class="disp big">' + esc(f.name) + '</p><div class="cols"><span>' + esc(f.area) + "</span><span>" + esc(c.footerLine || "Book direct with your host. No platform fees.") + "</span><span>" + esc(f.business) + ' \xB7 <a href="' + esc(url.replace(/\/$/, "") + "/llms.txt") + '">llms.txt</a></span></div></div></footer><div class="mbar" id="mbar"><div><small>From</small><b class="num">' + money(f.nightly) + '</b> <small style="display:inline">night</small></div><a class="btn" href="#book">Check dates</a></div>';
+    function footer(f, c, url, s) {
+      return '<footer class="ft"><div class="w"><p class="disp big">' + esc(f.name) + "</p>" + (s ? legal.block(s, url) : "") + '<div class="cols"><span>' + esc(f.area) + "</span><span>" + esc(c.footerLine || "Book direct with your host. No platform fees.") + "</span><span>" + esc(f.business) + ' \xB7 <a href="' + esc(url.replace(/\/$/, "") + "/llms.txt") + '">llms.txt</a></span></div></div></footer><div class="mbar" id="mbar"><div><small>From</small><b class="num">' + money(f.nightly) + '</b> <small style="display:inline">night</small></div><a class="btn" href="#book">Check dates</a></div>';
     }
     var CLIENT = `(function(){var d=document,R=d.documentElement;R.classList.add('js');var B=window.__ST__||{};
 var io='IntersectionObserver'in window?new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{rootMargin:'0px 0px -8% 0px'}):null;
@@ -27984,12 +28032,14 @@ var blocked=new Set(K.blocked||[]),st={a:null,b:null,m:null,promo:(qs.get('promo
 function iso(x){return x.toISOString().slice(0,10)}function P(s){var p=s.split('-');return new Date(Date.UTC(+p[0],+p[1]-1,+p[2]))}function add(s,n){var x=P(s);x.setUTCDate(x.getUTCDate()+n);return iso(x)}
 function nights(a,b){var o=[];for(var x=a;x<b;x=add(x,1))o.push(x);return o}function free(a,b){return nights(a,b).every(function(x){return!blocked.has(x)})}
 function fnv(s){var h=0x811c9dc5;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}return h.toString(36)}
-function gbp(n){return '\xA3'+Math.round(n).toLocaleString('en-GB')}var MO=['January','February','March','April','May','June','July','August','September','October','November','December'];
+function he(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}function gbp(n){return '\xA3'+Math.round(n).toLocaleString('en-GB')}var MO=['January','February','March','April','May','June','July','August','September','October','November','December'];
 if(!st.m){st.m=K.today.slice(0,7)}
 // dates passed in the link (from an event ad or funnel) are picked for the guest when they are still free
 (function(){var ci=qs.get('checkin')||'',co=qs.get('checkout')||'';if(ci.length===10&&co.length===10&&!isNaN(P(ci))&&!isNaN(P(co))&&ci>K.today&&co>ci&&free(ci,co)){st.a=ci;st.b=co;st.m=ci.slice(0,7)}})();
-function quote(){if(!st.a||!st.b)return null;var ns=nights(st.a,st.b),n=ns.reduce(function(s,x){var w=P(x).getUTCDay();return s+K.nightly+((w===5||w===6)?K.weekend:0)},0);var g=val('ad')+val('ch'),pet=K.pets&&chk('pt')?K.petFee:0;var pc=st.promo&&K.promos[fnv(st.promo)]||0,disc=Math.round(n*pc/100);
-var pr=[];if(ns.length<K.minNights)pr.push('The minimum stay is '+K.minNights+' nights.');if(g>K.maxGuests)pr.push('This home sleeps '+K.maxGuests+'.');if(!free(st.a,st.b))pr.push('Some of those nights are taken.');
+// a night's price and minimum stay: the host's own setting for that date, as the booking server charges, else the usual
+function price(x){var r=(K.rates||{})[x];if(r&&r[0]>0)return r[0];var w=P(x).getUTCDay();return K.nightly+((w===5||w===6)?K.weekend:0)}function minOf(a){var r=(K.rates||{})[a];return r&&r[1]>0?r[1]:Math.max(1,K.minNights)}
+function quote(){if(!st.a||!st.b)return null;var ns=nights(st.a,st.b),n=ns.reduce(function(s,x){return s+price(x)},0),mn=minOf(st.a);var g=val('ad')+val('ch'),pet=K.pets&&chk('pt')?K.petFee:0;var pc=st.promo&&K.promos[fnv(st.promo)]||0,disc=Math.round(n*pc/100);
+var pr=[];if(ns.length<mn)pr.push('The minimum stay is '+mn+' nights'+(mn!==K.minNights?' when you arrive on that day':'')+'.');if(g>K.maxGuests)pr.push('This home sleeps '+K.maxGuests+'.');if(!free(st.a,st.b))pr.push('Some of those nights are taken.');
 return{n:ns.length,nightly:n,clean:K.cleaning,pet:pet,pc:pc,disc:disc,total:n+K.cleaning+pet-disc,pr:pr}}
 function val(id){var e=d.getElementById('bw-'+id);return e?(+e.value||0):(id==='ad'?2:0)}function chk(id){var e=d.getElementById('bw-'+id);return!!(e&&e.checked)}function txt(id){var e=d.getElementById('bw-'+id);return e?e.value.trim():''}
 function month(ym){var y=+ym.slice(0,4),m=+ym.slice(5,7)-1,first=new Date(Date.UTC(y,m,1)),pad=(first.getUTCDay()+6)%7,days=new Date(Date.UTC(y,m+1,0)).getUTCDate(),h='<div class="mo"><b>'+MO[m]+' '+y+'</b><div class="dw">'+['M','T','W','T','F','S','S'].map(function(x){return'<span>'+x+'</span>'}).join('')+'</div><div class="dd">';
@@ -28001,7 +28051,7 @@ var opt=function(n,a){var h='';for(var i=a;i<=n;i++)h+='<option>'+i+'</option>';
 W.innerHTML='<h3><span>'+(st.a?(st.b?fmt(st.a)+' \u2013 '+fmt(st.b):'Now pick your checkout'):'Pick your arrival date')+'</span><span class="cal nv"><button type="button" class="cal-btn" data-m="-1" aria-label="Earlier months">\u2039</button><button type="button" class="cal-btn" data-m="1" aria-label="Later months">\u203A</button></span></h3><div class="cal">'+month(st.m)+month(nextM(st.m,1))+'</div>'+
 '<div class="fr"><label>Adults<select id="bw-ad">'+opt(K.maxGuests,1)+'</select></label><label>Children<select id="bw-ch">'+opt(Math.max(0,K.maxGuests-1),0)+'</select></label>'+(K.pets?'<label class="chk full"><input type="checkbox" id="bw-pt"> Bringing a dog ('+gbp(K.petFee)+' per stay)</label>':'')+'</div>'+
 (q?'<div class="qt">'+(q.pr.length?'<div class="err">'+q.pr[0]+'</div>':'<div><span>'+q.n+' nights</span><span class="num">'+gbp(q.nightly)+'</span></div><div><span>Cleaning</span><span class="num">'+gbp(q.clean)+'</span></div>'+(q.pet?'<div><span>Dog</span><span class="num">'+gbp(q.pet)+'</span></div>':'')+(q.disc?'<div><span>Code '+st.promo+' ('+q.pc+'% off)</span><span class="num">\u2212'+gbp(q.disc)+'</span></div>':'')+'<div class="tot"><span>Total</span><span class="num">'+gbp(q.total)+'</span></div>')+'</div>':'')+
-(q&&!q.pr.length?'<div class="fr"><label class="full">Your name<input id="bw-nm" autocomplete="name" required></label><label>Email<input id="bw-em" type="email" autocomplete="email" required></label><label>Phone<input id="bw-ph" type="tel" autocomplete="tel"></label><label class="full">Promo code<input id="bw-pr" autocapitalize="characters"></label><label class="chk full"><input type="checkbox" id="bw-sb" checked> Send me the odd offer from '+esc(K.business)+'. Unsubscribe any time.</label></div>'+(st.err?'<p class="qt err" role="alert">'+esc(st.err)+'</p>':'')+'<button type="button" class="btn" id="bw-go"'+(st.busy?' disabled':'')+'>'+(st.busy?'One moment\u2026':K.stripe?'Book and pay securely':'Send booking request')+'</button>'+(K.bank?'<button type="button" class="btn gh" id="bw-tr"'+(st.busy?' disabled':'')+'>Book and pay by bank transfer</button>':'')+'<p class="fine">'+(K.stripe?'Secure card payment by Stripe. ':'Your host confirms, then sends a secure payment link. ')+(K.bank?'Bank transfer: pay within '+K.bank.days+' days. ':'')+'No platform booking fee.</p>':'<p class="fine">From '+gbp(K.nightly)+' a night \xB7 minimum '+K.minNights+' nights</p>');
+(q&&!q.pr.length?'<div class="fr"><label class="full">Your name<input id="bw-nm" autocomplete="name" required></label><label>Email<input id="bw-em" type="email" autocomplete="email" required></label><label>Phone<input id="bw-ph" type="tel" autocomplete="tel"></label><label class="full">Promo code<input id="bw-pr" autocapitalize="characters"></label><label class="chk full"><input type="checkbox" id="bw-sb" checked> Send me the odd offer from '+esc(K.business)+'. Unsubscribe any time.</label></div>'+(st.err?'<p class="qt err" role="alert">'+esc(st.err)+'</p>':'')+'<button type="button" class="btn" id="bw-go"'+(st.busy?' disabled':'')+'>'+(st.busy?'One moment\u2026':K.stripe?'Book and pay securely':'Send booking request')+'</button>'+(K.bank?'<button type="button" class="btn gh" id="bw-tr"'+(st.busy?' disabled':'')+'>Book and pay by bank transfer</button>':'')+'<p class="fine">'+(K.stripe?'Secure card payment by Stripe. ':'Your host confirms, then sends a secure payment link. ')+(K.bank?'Bank transfer: pay within '+K.bank.days+' days. ':'')+'No platform booking fee.'+(K.terms?' You are booking with '+he(K.business)+'. By booking you agree to the <a href="'+he(K.terms)+'">booking terms</a>.':'')+'</p>':'<p class="fine">From '+gbp(K.nightly)+' a night \xB7 minimum '+K.minNights+' nights</p>');
 if(!('ad' in keep)&&K.maxGuests>=2)d.getElementById('bw-ad').value='2';Object.keys(keep).forEach(function(k){var e=d.getElementById('bw-'+k);if(e&&keep[k]!=null)e.value=keep[k]});var pt=d.getElementById('bw-pt');if(pt)pt.checked=kp;var sb=d.getElementById('bw-sb');if(sb)sb.checked=ks;var pr=d.getElementById('bw-pr');if(pr&&!pr.value)pr.value=st.promo;if(fd&&d.getElementById(fd))d.getElementById(fd).focus()}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function fmt(s){var x=P(s);return x.getUTCDate()+' '+MO[x.getUTCMonth()].slice(0,3)}
@@ -28054,10 +28104,19 @@ if(d.querySelector('[data-ek]')&&!sessionStorage.getItem('ek-tip')){var tip=d.cr
       const overlay = heroSec && heroSec.variant === "cinematic";
       const typeHero = heroSec && heroSec.variant === "type";
       const title = c.seoTitle || seo.titleOf(p), description = c.seoDescription || seo.descOf(p);
-      const boot = { book: { url: ctx.bookUrl, pid: p.id, nightly: f.nightly, weekend: f.weekend, cleaning: f.cleaning, pets: f.pets, petFee: f.petFee, minNights: f.minNights, maxGuests: f.maxGuests, today: ctx.today, blocked: ctx.blocked || [], promos: ctx.promos || {}, stripe: !!ctx.stripe, bank: ctx.bank && ctx.bank.on ? { days: ctx.bank.days || 7 } : null, business: f.business } };
-      return head({ look: L, title, description, robots: ctx.preview ? "noindex" : null, preload: overlay || heroSec && heroSec.variant !== "type" ? (f.photos[0] || {}).url : null, extra: ctx.preview ? "" : seo.head(s, p, ctx.url) }) + '<body><a class="skip" href="#book">Skip to booking</a>' + nav(f, c, types, overlay || typeHero, L.nav, typeHero && !overlay) + "<main>" + body + "</main>" + footer(f, c, ctx.url) + (ctx.banner ? '<div style="position:fixed;left:50%;top:86px;transform:translateX(-50%);z-index:70;background:#111;color:#fff;font:600 13px/1 system-ui;padding:10px 16px;border-radius:999px;box-shadow:0 10px 30px -10px rgba(0,0,0,.4)">' + ctx.banner + "</div>" : "") + "<script>window.__ST__=" + JSON.stringify(boot).replace(/</g, "\\u003c") + "</script><script>" + CLIENT + "</script>" + (ctx.edit ? "<script>window.__COPY__=" + JSON.stringify(c).replace(/</g, "\\u003c") + "</script><script>" + EDIT + "</script>" : "") + "</body></html>";
+      const boot = { book: { url: ctx.bookUrl, pid: p.id, nightly: f.nightly, weekend: f.weekend, cleaning: f.cleaning, pets: f.pets, petFee: f.petFee, minNights: f.minNights, maxGuests: f.maxGuests, rates: rates(p, ctx.today), terms: String(ctx.url || "").replace(/\/$/, "") + "/terms", today: ctx.today, blocked: ctx.blocked || [], promos: ctx.promos || {}, stripe: !!ctx.stripe, bank: ctx.bank && ctx.bank.on ? { days: ctx.bank.days || 7 } : null, business: f.business } };
+      return head({ look: L, title, description, robots: ctx.preview ? "noindex" : null, preload: overlay || heroSec && heroSec.variant !== "type" ? (f.photos[0] || {}).url : null, extra: ctx.preview ? "" : seo.head(s, p, ctx.url) }) + '<body><a class="skip" href="#book">Skip to booking</a>' + nav(f, c, types, overlay || typeHero, L.nav, typeHero && !overlay) + "<main>" + body + "</main>" + footer(f, c, ctx.url, s) + (ctx.banner ? '<div style="position:fixed;left:50%;top:86px;transform:translateX(-50%);z-index:70;background:#111;color:#fff;font:600 13px/1 system-ui;padding:10px 16px;border-radius:999px;box-shadow:0 10px 30px -10px rgba(0,0,0,.4)">' + ctx.banner + "</div>" : "") + "<script>window.__ST__=" + JSON.stringify(boot).replace(/</g, "\\u003c") + "</script><script>" + CLIENT + "</script>" + (ctx.edit ? "<script>window.__COPY__=" + JSON.stringify(c).replace(/</g, "\\u003c") + "</script><script>" + EDIT + "</script>" : "") + "</body></html>";
     }
-    module.exports = { site, facts, head, css, R, CLIENT, ARROW, fmtInline, headline, img, money, footer };
+    function rates(p, today) {
+      const out = {};
+      for (const [d, o] of Object.entries(p.nights || {})) {
+        if (!o || today && d < today) continue;
+        const pr = +o.price > 0 ? +o.price : 0, mn = +o.min > 0 ? Math.round(+o.min) : 0;
+        if (pr || mn) out[d] = [pr, mn];
+      }
+      return out;
+    }
+    module.exports = { site, rates, facts, head, css, R, CLIENT, ARROW, fmtInline, headline, img, money, footer };
   }
 });
 
@@ -33033,10 +33092,11 @@ Disallow: /
         if (p === "/sitemap.xml") return send(res, 200, seo.sitemapFor(w.state, [[prop, canonical]], [canonical + "llms.txt"]), "application/xml");
         if (p === "/llms.txt") return send(res, 200, seo.llms(w.state, prop, canonical), "text/plain; charset=utf-8");
         if (p === "/" + seo.indexNowKey(cfg.secret, w.id) + ".txt") return send(res, 200, seo.indexNowKey(cfg.secret, w.id), "text/plain; charset=utf-8");
+        if (p === "/terms" || p === "/privacy") return send(res, 200, GUEST_LEGAL[p.slice(1)](w.state, prop, canonical), "text/html; charset=utf-8");
         if (p === "/" || p === "/book") return await sitePage(res, w, prop, canonical, host.replace(/:\d+$/, ""), req);
         return notFound(res);
       }
-      if (mm = p.match(/^\/s\/([a-z0-9-]+)(?:\/([^/]+))?(\/llms\.txt|\/sitemap\.xml)?\/?$/)) {
+      if (mm = p.match(/^\/s\/([a-z0-9-]+)(?:\/([^/]+))?(\/llms\.txt|\/sitemap\.xml|\/terms|\/privacy)?\/?$/)) {
         const r = await ws.bySlug(mm[1]);
         if (!r) return notFound(res);
         const w = await ws.open(r.id);
@@ -33050,6 +33110,7 @@ Disallow: /
         if (building(prop) && !await previewer(req, w)) return comingSoon(res, w);
         if (mm[3] === "/llms.txt" || mm[2] === "llms.txt") return send(res, 200, seo.llms(w.state, prop, canonical), "text/plain; charset=utf-8");
         if (!mm[2]) return redirect(res, canonical);
+        if (mm[3] === "/terms" || mm[3] === "/privacy") return send(res, 200, GUEST_LEGAL[mm[3].slice(1)](w.state, prop, canonical), "text/html; charset=utf-8");
         return await sitePage(res, w, prop, canonical, null, req);
       }
       if (await aff.route(req, res, u, p, m)) return;
@@ -33966,7 +34027,10 @@ Disallow: /
       for (const c of changes) await auth.setEmail(c.u.id, c.email, c.name);
       const first = changes.find((c) => c.u.id === (people[0] || {}).id), email = first ? first.email : w.state.account.email;
       const before = w.state.account.email, beforeBiz = w.state.account.business;
-      await ws.act(wid, "updateAccount", [{ owner, business, phone, email }]);
+      const keep = (k, n) => String(d[k] == null ? w.state.account[k] || "" : d[k]).replace(/[<>]/g, "").trim().slice(0, n);
+      const address = keep("address", 200), contactEmail = keep("contactEmail", 160), contactPhone = keep("contactPhone", 30);
+      if (contactEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contactEmail)) return "Enter a valid email for guests, or leave it empty to use your sign-in email.";
+      await ws.act(wid, "updateAccount", [{ owner, business, phone, email, address, contactEmail, contactPhone }]);
       if (slug !== w.slug) {
         await ws.renameSlug(wid, slug);
         log("account", wid, "web address", w.slug, "->", slug);
@@ -33986,14 +34050,14 @@ Disallow: /
       const inp = (label, name, val, type, extra) => "<label>" + label + '<input name="' + name + '" value="' + E(val || "") + '" type="' + (type || "text") + '"' + (extra || "") + "></label>";
       const msgs = { saved: "Saved.", password: "Password changed. Other devices have been signed out.", emails: "Email choices saved." };
       const pr = await hostMail.prefs(w.id), box = (name, on, label) => '<label style="display:flex;gap:10px;align-items:flex-start;font-weight:500"><input type="checkbox" name="' + name + '"' + (on ? " checked" : "") + ' style="margin-top:4px">' + label + "</label>";
-      return authPage("Account", "<h1>Your account</h1><p>" + E(a.business) + "</p>" + (err2 ? '<p class="err" role="alert">' + E(err2) + "</p>" : "") + (msgs[note] ? '<p class="ok">' + E(msgs[note]) + "</p>" : "") + '<form class="card" method="post" action="/app/account/profile"><b>Details</b>' + inp("Your name", "owner", a.owner, "text", ' required autocomplete="name"') + inp("Business name", "business", a.business, "text", " required") + inp("Email you sign in with", "email", sess.email, "email", ' required autocomplete="email"') + inp("Phone (optional, so we can help you quickly)", "phone", a.phone, "tel", ' autocomplete="tel"') + inp("Web address of your booking sites", "slug", w.slug, "text", ' required pattern="[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" autocapitalize="off" spellcheck="false"') + '<p style="margin:-6px 0 12px"><small>' + E(cfg.baseUrl.replace(/^https?:\/\//, "")) + "/s/<b>" + E(w.slug) + '</b>/\u2026 Lowercase letters, numbers and hyphens. Old links keep working if you change it.</small></p><button>Save details</button></form><form class="card" method="post" action="/app/account/password"><b>Password</b>' + inp("Current password", "current", "", "password", ' required autocomplete="current-password"') + inp("New password (at least 10 characters)", "next", "", "password", ' required minlength="10" autocomplete="new-password"') + '<button>Change password</button></form><form class="card" id="emails" method="post" action="/app/account/emails"><b>Emails from us</b>' + box("report", pr.report, "The Monday report: last week\u2019s bookings, direct revenue and site visits") + box("setup", pr.setup, "Setup tips in your first month") + box("news", pr.news, "News and offers from Bookingbooster, now and then") + '<p style="margin:0"><small>Booking, billing and security emails always arrive.</small></p><button>Save email choices</button></form><div class="card"><b>Your data</b><p style="margin:6px 0 10px">Download everything in your account: homes, bookings, guests, messages and campaigns. Your guest list is yours to take with you.</p><div class="links" style="margin:0"><a href="/app/account/export">Download all data (JSON)</a><a href="/app/account/guests.csv">Download guest list (CSV)</a></div></div><form class="card" method="post" action="/app/account/delete"><b>Delete account</b><p style="margin:6px 0 10px">This deletes your booking sites, bookings, guest list, messages, photos and ID uploads straight away, and ends your Bookingbooster subscription. It cannot be undone. Download your data first.</p>' + inp("Type DELETE to confirm", "confirm", "", "text", ' required autocomplete="off"') + inp("Your password", "password", "", "password", ' required autocomplete="current-password"') + '<button style="background:#C62828">Delete my account</button></form><div class="card"><b>Refer other hosts</b><p style="margin:6px 0 0">Earn \xA3' + cfg.affiliate.bonus / 100 + ' for every host you refer, once they make their first payment. <a href="/partners">Get your partner link</a></p></div><div class="links"><a href="/app">Back to your console</a>' + (await isAdminEmail(sess.email) ? '<a href="/admin">Team admin</a>' : "") + '<a href="/app/billing">Plan and billing</a></div>');
+      return authPage("Account", "<h1>Your account</h1><p>" + E(a.business) + "</p>" + (err2 ? '<p class="err" role="alert">' + E(err2) + "</p>" : "") + (msgs[note] ? '<p class="ok">' + E(msgs[note]) + "</p>" : "") + '<form class="card" method="post" action="/app/account/profile"><b>Details</b>' + inp("Your name", "owner", a.owner, "text", ' required autocomplete="name"') + inp("Business name", "business", a.business, "text", " required") + inp("Email you sign in with", "email", sess.email, "email", ' required autocomplete="email"') + inp("Phone (optional, so we can help you quickly)", "phone", a.phone, "tel", ' autocomplete="tel"') + '<p style="margin:14px 0 4px"><b>Shown to guests</b></p><p style="margin:0 0 10px"><small>The law asks booking sites to show who guests are booking with and how to reach them, before they pay. These appear at the bottom of your booking sites and on their booking terms and privacy pages.</small></p>' + inp("Business address (a postal address, not the home\u2019s door code)", "address", a.address, "text", ' autocomplete="street-address" maxlength="200"') + inp("Email for guests (leave empty to use your sign-in email)", "contactEmail", a.contactEmail, "email", "") + inp("Phone for guests (optional)", "contactPhone", a.contactPhone, "tel", "") + inp("Web address of your booking sites", "slug", w.slug, "text", ' required pattern="[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" autocapitalize="off" spellcheck="false"') + '<p style="margin:-6px 0 12px"><small>' + E(cfg.baseUrl.replace(/^https?:\/\//, "")) + "/s/<b>" + E(w.slug) + '</b>/\u2026 Lowercase letters, numbers and hyphens. Old links keep working if you change it.</small></p><button>Save details</button></form><form class="card" method="post" action="/app/account/password"><b>Password</b>' + inp("Current password", "current", "", "password", ' required autocomplete="current-password"') + inp("New password (at least 10 characters)", "next", "", "password", ' required minlength="10" autocomplete="new-password"') + '<button>Change password</button></form><form class="card" id="emails" method="post" action="/app/account/emails"><b>Emails from us</b>' + box("report", pr.report, "The Monday report: last week\u2019s bookings, direct revenue and site visits") + box("setup", pr.setup, "Setup tips in your first month") + box("news", pr.news, "News and offers from Bookingbooster, now and then") + '<p style="margin:0"><small>Booking, billing and security emails always arrive.</small></p><button>Save email choices</button></form><div class="card"><b>Your data</b><p style="margin:6px 0 10px">Download everything in your account: homes, bookings, guests, messages and campaigns. Your guest list is yours to take with you.</p><div class="links" style="margin:0"><a href="/app/account/export">Download all data (JSON)</a><a href="/app/account/guests.csv">Download guest list (CSV)</a></div></div><form class="card" method="post" action="/app/account/delete"><b>Delete account</b><p style="margin:6px 0 10px">This deletes your booking sites, bookings, guest list, messages, photos and ID uploads straight away, and ends your Bookingbooster subscription. It cannot be undone. Download your data first.</p>' + inp("Type DELETE to confirm", "confirm", "", "text", ' required autocomplete="off"') + inp("Your password", "password", "", "password", ' required autocomplete="current-password"') + '<button style="background:#C62828">Delete my account</button></form><div class="card"><b>Refer other hosts</b><p style="margin:6px 0 0">Earn \xA3' + cfg.affiliate.bonus / 100 + ' for every host you refer, once they make their first payment. <a href="/partners">Get your partner link</a></p></div><div class="links"><a href="/app">Back to your console</a>' + (await isAdminEmail(sess.email) ? '<a href="/admin">Team admin</a>' : "") + '<a href="/app/billing">Plan and billing</a></div>');
     }
     async function accountPost(req, res, p, w, sess) {
       const f = await formBody(req);
       const page = async (err2, status) => send(res, status || 400, await accountPage(w, sess, null, err2));
       if (p === "/app/account/profile") {
         const owner = String(f.owner || "").trim().slice(0, 80);
-        const e = await saveAccountDetails(w.id, { owner, business: f.business, phone: f.phone, slug: f.slug, users: [{ id: sess.user_id, email: f.email, name: owner }] });
+        const e = await saveAccountDetails(w.id, { owner, business: f.business, phone: f.phone, address: f.address, contactEmail: f.contactEmail, contactPhone: f.contactPhone, slug: f.slug, users: [{ id: sess.user_id, email: f.email, name: owner }] });
         if (e) return await page(e);
         return redirect(res, "/app/account?msg=saved");
       }
@@ -34052,6 +34116,7 @@ Disallow: /
       return '<div class="card" id="ai-credit"><b>AI credit \xB7 ' + M(c.balance) + " left</b>" + msg2 + (!c.included ? '<p style="margin:6px 0 0">Your plan includes ' + M(cfg.credits.monthly) + " of AI use a month for the site builder, funnels and reply drafts while it is active." + (c.topup > 0 ? " You have " + M(c.topup) + " of top-ups." : "") + "</p>" : '<p style="margin:6px 0 0">Your plan includes ' + M(c.included) + " of AI use a month for the site builder, funnels and reply drafts. " + M(c.includedLeft) + " of it is left this month, and it resets on " + day(c.resetsAt) + "." + (c.topup > 0 ? " Plus " + M(c.topup) + " of top-ups." : "") + "</p>") + '<div style="height:8px;background:#E4E7F0;border-radius:4px;margin-top:8px;overflow:hidden"><div style="height:100%;width:' + pct + '%;background:#3355FF"></div></div>' + status + used + '<p style="margin:6px 0 0"><small>Each AI action is charged by how much AI work it takes' + (c.markup === 1 ? ", at the price the AI provider charges us" : "") + ". A reply draft is usually under 1p; a full site design is usually under \xA31.</small></p>" + hist + form + "</div>";
     }
     var LEGAL = require_legal()(cfg, E);
+    var GUEST_LEGAL = require_guest_legal();
     function staticPage(p) {
       if (p === "/help") return '<h1>Help</h1><p>Answers to the questions hosts ask most.</p><div class="card"><b>Use your own domain</b><p style="margin:6px 0 0">In your console, open Website &amp; SEO and type your domain under Your web address. We show you the DNS records to add where you bought it. Your site switches over by itself once we can see them, often within an hour.</p></div><div class="card"><b>Stop double bookings</b><p style="margin:6px 0 0">In Connections, paste the calendar link (iCal) from your channel manager, Airbnb, Vrbo or Booking.com. Then copy your home\u2019s Bookingbooster calendar link and paste it into the same site, so dates booked direct close there too.</p></div><div class="card"><b>Put it on your phone</b><p style="margin:6px 0 0">Open ' + E(cfg.baseUrl.replace(/^https?:\/\//, "")) + '/app/phone on your phone and sign in. On an iPhone, tap Share then Add to Home Screen. On Android, tap the menu then Install app. It opens like any other app.</p></div><div class="card"><b>Get paid</b><p style="margin:6px 0 0">Switch on Stripe in Connections. Guests pay you directly and payouts reach your bank in about two working days.</p></div><p><a href="mailto:' + E(cfg.company.support) + '">Email us</a></p>';
       if (p === "/privacy") return LEGAL.privacy;
