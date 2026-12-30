@@ -16,6 +16,7 @@ module.exports = function (cfg, E) {
         '<b>Hosts:</b> name, business name, email, password (stored only as a salted hash), plan and billing status, the homes and details you add, photos you upload, and the tokens you paste in to connect smart locks (stored encrypted).',
         '<b>Guests:</b> name, email, phone, dates, party size, payments and refunds, messages with the host, check-in answers and signature, an ID photo if the host asks for one, ratings and reviews.',
         '<b>People who fill in our forms:</b> email, name and the answers you give, the page you came from and campaign tags in the link.',
+        '<b>People who start signing up:</b> the name, email and business name you type into the sign-up form, the plan you pick and campaign tags in the link. We save them once your name and email are filled in, even if you do not finish.',
         '<b>Visitors to booking sites:</b> a daily count of visits per site and whether the visit came from a search engine or AI assistant. We do not store IP addresses or set tracking cookies.',
       ]) +
     sec('Why we use it, and the legal basis',
@@ -25,6 +26,7 @@ module.exports = function (cfg, E) {
         'To send a host\'s marketing emails to their guest list: only guests who agreed, and anyone can unsubscribe in one click. The host is responsible for that consent.',
         'To send the emails our forms promise, such as a guide, audit or live demo details: our legitimate interest in answering your request. Every email has an unsubscribe link, and we stop when you use it or open an account.',
         'To contact a holiday let business about Booking Booster: we use the business name, website, town and the email address or phone number the business publishes on its own website for enquiries. Our legitimate interest is telling businesses about a service that fits what they do. We only email limited companies and LLPs this way, never sole traders. Each email says where we found the address and has an unsubscribe link. If you opt out, we keep your address on a do-not-contact list so we never contact you again. You can ask us at any time to delete the other details.',
+        'To help with a sign-up you started but did not finish, for example if a payment did not go through: our legitimate interest in helping you finish what you started. We do not add you to marketing emails because of it, and we stop if you ask us to.',
         'To keep the service secure and to keep records the law requires: legitimate interests and legal obligations.',
       ]) +
     sec('Who we share it with',
@@ -45,6 +47,7 @@ module.exports = function (cfg, E) {
         'Host accounts: until the host deletes the account, which removes it straight away. Daily backups are kept for 14 days and then overwritten.',
         'Guest records: for as long as the host keeps their account, unless the host deletes them sooner.',
         'Form answers: until you unsubscribe or ask us to delete them, and we review them at least once a year.',
+        'Unfinished sign-ups: up to 12 months, unless you ask us to delete them sooner. If you finish signing up, they become part of your account.',
       ]) +
     sec('Your rights',
       'You can ask for a copy of your data, ask us to correct or delete it, object to how we use it or ask us to limit it, and ask for it in a portable format. Hosts can download all their data and delete their account from the account page. To do any of this, email ' + mail + '. We reply within one month.',
