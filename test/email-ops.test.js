@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const start = require('./harness');
 
 const SECRET = 'whsec_' + Buffer.from('a-test-signing-secret-32-bytes!!').toString('base64');
-const mails = [], domains = [], hooks = [];
+const mails = [], domains = [], hooks = [], patched = [];
 let failNext = 0, nextId = 1, mock, t;
 
 test.before(async () => {
@@ -25,6 +25,7 @@ test.before(async () => {
       if ((m = q.url.match(/^\/domains\/([^/]+)\/verify$/))) return out(200, { object: 'domain', id: m[1] });
       if (q.url === '/webhooks' && q.method === 'GET') return out(200, { data: hooks.map(h => ({ id: h.id, endpoint: h.endpoint })) });
       if (q.url === '/webhooks' && q.method === 'POST') { const h = { id: 'wh_1', endpoint: j.endpoint, events: j.events, signing_secret: SECRET }; hooks.push(h); return out(200, { object: 'webhook', id: h.id, signing_secret: SECRET }); }
+      if ((m = q.url.match(/^\/webhooks\/([^/]+)$/)) && q.method === 'PATCH') { const h = hooks.find(h => h.id === m[1]); h.endpoint = j.endpoint; patched.push(j); return out(200, { object: 'webhook', id: h.id }); }
       if ((m = q.url.match(/^\/webhooks\/([^/]+)$/))) return out(200, hooks.find(h => h.id === m[1]));
       out(404, { message: 'not found' });
     });
@@ -59,6 +60,20 @@ test('a wrong key is refused, a good one sets up both domains and the signed web
   assert.match(r.body, /resend\._domainkey/, 'the DNS records to add are shown');
   const kv = (await t.sql("SELECT v FROM kv WHERE k = 'config:resend_key'"))[0];
   assert.ok(kv && !kv.v.includes('re_full_access_key_123'), 'the key is stored encrypted');
+});
+
+test('a webhook made for an old address is moved once and keeps its signing secret', async () => {
+  const st = JSON.parse((await t.sql("SELECT v FROM kv WHERE k = 'config:resend'"))[0].v);
+  assert.equal(st.hookUrl, t.base + '/webhooks/resend', 'the address it was made for is kept');
+  st.hookUrl = 'https://old.example/webhooks/resend';
+  await t.sql("UPDATE kv SET v = '" + JSON.stringify(st).replace(/'/g, "''") + "' WHERE k = 'config:resend'");
+  await form('/admin/sending/verify', {});
+  assert.deepEqual(patched, [{ endpoint: t.base + '/webhooks/resend' }]);
+  await form('/admin/sending/verify', {});
+  assert.equal(patched.length, 1, 'only once');
+  const now = JSON.parse((await t.sql("SELECT v FROM kv WHERE k = 'config:resend'"))[0].v);
+  assert.equal(now.webhookSecret, st.webhookSecret);
+  assert.equal((await signed({ type: 'email.opened', data: {} })).status, 200, 'the same secret still signs');
 });
 
 test('the team sends themselves a test and releases the held welcome email', async () => {

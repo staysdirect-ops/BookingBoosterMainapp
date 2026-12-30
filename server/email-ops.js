@@ -73,7 +73,7 @@ module.exports = function ({ db, cfg, msg, log, env }) {
   /* ---------- sending domains and the webhook ---------- */
   const domainOf = a => (String(a || '').match(/@([^>\s]+)>?\s*$/) || [])[1] || '';
   const sendingDomains = () => [...new Set([domainOf(cfg.email.from), domainOf(cfg.leads && cfg.leads.from), cfg.email.guestFromDomain].filter(Boolean).map(x => x.toLowerCase()))];
-  const hookUrl = () => cfg.baseUrl + '/webhooks/resend';
+  const hookUrl = () => require('./hook-base')(cfg) + '/webhooks/resend'; // straight to the function on Supabase (see hook-base.js)
 
   // Adds missing domains and the webhook, and refreshes each domain's status. From the tick at most every 30 minutes
   // (every 6 hours once everything is verified), or straight away from the team page.
@@ -83,6 +83,11 @@ module.exports = function ({ db, cfg, msg, log, env }) {
     const s = await readState();
     if (s.fp !== fp()) { for (const k of Object.keys(s)) delete s[k]; s.fp = fp(); }
     if (s.sendOnly) return s;
+    // A webhook made for the old address (through the website) moves to the new one; its signing secret stays the same.
+    if (s.webhookId && s.webhookSecret && s.hookUrl !== hookUrl()) {
+      try { await resend('PATCH', '/webhooks/' + s.webhookId, { endpoint: hookUrl() }); s.hookUrl = hookUrl(); await saveState(s); log('email', 'Resend webhook now goes to ' + hookUrl()); }
+      catch (e) { log('email webhook url', e.message); }
+    }
     const allGood = s.domains && sendingDomains().every(d => s.domains[d] && s.domains[d].status === 'verified') && s.webhookId;
     if (!force && s.at && t - s.at < (allGood ? 6 * 3600e3 : 30 * 60e3)) return s;
     s.at = t; s.error = '';
@@ -98,10 +103,10 @@ module.exports = function ({ db, cfg, msg, log, env }) {
       }
       if (!s.webhookId || !s.webhookSecret) {
         const hooks = (await resend('GET', '/webhooks').catch(() => ({ data: [] }))).data || [];
-        let h = hooks.find(x => x.endpoint === hookUrl());
+        let h = hooks.find(x => x.endpoint === hookUrl() || x.endpoint === cfg.baseUrl + '/webhooks/resend');
         if (h) h = await resend('GET', '/webhooks/' + h.id);
         else { h = await resend('POST', '/webhooks', { endpoint: hookUrl(), events: EVENTS }); log('email', 'Resend webhook created'); }
-        if (h && h.signing_secret) { s.webhookId = h.id; s.webhookSecret = seal(h.signing_secret); }
+        if (h && h.signing_secret) { s.webhookId = h.id; s.webhookSecret = seal(h.signing_secret); s.hookUrl = h.endpoint || hookUrl(); }
       }
     } catch (e) {
       if (restricted(e)) s.sendOnly = true; else { s.error = e.message; log('email setup', e.message); }

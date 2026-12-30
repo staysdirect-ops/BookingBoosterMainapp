@@ -23071,10 +23071,18 @@ var ux=$('[data-unto]');if(ux)ux.addEventListener('click',function(e){e.preventD
   }
 });
 
+// server/hook-base.js
+var require_hook_base = __commonJS({
+  "server/hook-base.js"(exports, module) {
+    module.exports = (cfg) => cfg.serverless && cfg.supabaseUrl ? cfg.supabaseUrl.replace(/\/$/, "") + "/functions/v1/bb" : cfg.baseUrl;
+  }
+});
+
 // server/stripe-auto.js
 var require_stripe_auto = __commonJS({
   "server/stripe-auto.js"(exports, module) {
     var crypto = __require("crypto");
+    var hookBase = require_hook_base();
     var PLANS = [
       ["GROWTH", "Bookingbooster Growth", 197],
       ["CALENDAR_SYNC", "Bookingbooster calendar sync add-on", 15],
@@ -23083,11 +23091,11 @@ var require_stripe_auto = __commonJS({
     ];
     var PLATFORM_EVENTS = ["checkout.session.completed", "checkout.session.expired", "customer.subscription.updated", "customer.subscription.deleted", "invoice.payment_failed", "invoice.paid", "charge.refunded", "charge.dispute.closed"];
     var CONNECT_EVENTS = ["account.updated", "checkout.session.completed", "checkout.session.expired", "payout.created", "payout.updated", "payout.paid", "payout.failed", "payout.canceled"];
-    async function setup(stripe, baseUrl, { recreate } = {}) {
+    async function setup(stripe, baseUrl, { recreate, hookBase: hookBase2 } = {}) {
       async function endpoint(url2, events, connect) {
         const description = connect ? "Bookingbooster Connect events" : "Bookingbooster platform events";
         const all = await stripe.api("GET", "/webhook_endpoints", { limit: 100 });
-        const ex = (all.data || []).find((e2) => e2.url === url2 && e2.description === description);
+        const ex = (all.data || []).find((e2) => (e2.url === url2 || e2.url === legacy) && e2.description === description);
         if (ex && !recreate) {
           await stripe.api("POST", "/webhook_endpoints/" + ex.id, { enabled_events: events });
           return { id: ex.id, secret: null };
@@ -23097,7 +23105,7 @@ var require_stripe_auto = __commonJS({
         return { id: e.id, secret: e.secret };
       }
       const prices = await makePrices(stripe);
-      const url = baseUrl + "/webhooks/stripe";
+      const url = (hookBase2 || baseUrl) + "/webhooks/stripe", legacy = baseUrl + "/webhooks/stripe";
       const a = await endpoint(url, PLATFORM_EVENTS, false), b = await endpoint(url, CONNECT_EVENTS, true);
       return { prices, webhookSecret: a.secret, connectWebhookSecret: b.secret, endpoints: [a.id, b.id] };
     }
@@ -23136,6 +23144,7 @@ var require_stripe_auto = __commonJS({
           return null;
         }
       };
+      const hookUrl = () => hookBase(cfg) + "/webhooks/stripe";
       const complete = (s) => !!(s && s.fp === fp() && s.prices && s.webhookSecret && s.connectWebhookSecret);
       function apply(s) {
         if (!s || s.fp !== fp()) return;
@@ -23242,6 +23251,32 @@ var require_stripe_auto = __commonJS({
               log("stripe connect events", e.message);
             }
           }
+          const want = hookUrl();
+          if (s.url !== want && s.endpoints && s.endpoints.length) {
+            try {
+              for (const id of s.endpoints) await stripe.api("POST", "/webhook_endpoints/" + id, { url: want });
+              s.url = want;
+              await set.run(KEY, JSON.stringify(s));
+              log("stripe", "Webhooks now go to " + want);
+            } catch (e) {
+              log("stripe webhook url", e.message);
+            }
+          }
+          if (s.endpoints && s.endpoints.length && t - (s.health && s.health.at || 0) > 24 * 36e5) {
+            try {
+              const eps = [];
+              for (const id of s.endpoints) {
+                const e = await stripe.api("GET", "/webhook_endpoints/" + id);
+                eps.push({ id, url: e.url, status: e.status });
+              }
+              const evs = (await stripe.api("GET", "/events", { limit: 100 })).data || [], stuck = evs.filter((e) => e.pending_webhooks > 0);
+              s.health = { at: t, endpoints: eps, events: evs.length, pending: stuck.length, oldestPending: stuck.length ? Math.min(...stuck.map((e) => e.created)) * 1e3 : null, pendingTypes: [...new Set(stuck.map((e) => e.type))].slice(0, 10) };
+              await set.run(KEY, JSON.stringify(s));
+              if (stuck.length) log("stripe webhooks", stuck.length + " recent events not yet delivered");
+            } catch (e) {
+              log("stripe webhook check", e.message);
+            }
+          }
           apply(s);
           return s;
         }
@@ -23249,8 +23284,8 @@ var require_stripe_auto = __commonJS({
         const envDone = cfg.stripe.webhookSecret && cfg.stripe.connectWebhookSecret && Object.values(P).every((n) => cfg.stripe.prices[n]);
         if (envDone) return null;
         try {
-          const r = await setup(stripe, cfg.baseUrl, { recreate: true });
-          const saved = { fp: fp(), mode: mode(), at: t, amounts: AMOUNTS, events: PLATFORM_EVENTS.join(","), cevents: CONNECT_EVENTS.join(","), prices: r.prices, webhookSecret: r.webhookSecret, connectWebhookSecret: r.connectWebhookSecret, endpoints: r.endpoints };
+          const r = await setup(stripe, cfg.baseUrl, { recreate: true, hookBase: hookBase(cfg) });
+          const saved = { fp: fp(), mode: mode(), at: t, amounts: AMOUNTS, events: PLATFORM_EVENTS.join(","), cevents: CONNECT_EVENTS.join(","), prices: r.prices, webhookSecret: r.webhookSecret, connectWebhookSecret: r.connectWebhookSecret, endpoints: r.endpoints, url: hookUrl() };
           await set.run(KEY, JSON.stringify(saved));
           apply(saved);
           log("stripe", "Prices and webhooks set up in " + mode() + " mode" + (cfg.stripe.keyName ? ", key from " + cfg.stripe.keyName : ""));
@@ -24069,7 +24104,7 @@ var require_email_ops = __commonJS({
       }
       const domainOf = (a) => (String(a || "").match(/@([^>\s]+)>?\s*$/) || [])[1] || "";
       const sendingDomains = () => [...new Set([domainOf(cfg.email.from), domainOf(cfg.leads && cfg.leads.from), cfg.email.guestFromDomain].filter(Boolean).map((x) => x.toLowerCase()))];
-      const hookUrl = () => cfg.baseUrl + "/webhooks/resend";
+      const hookUrl = () => require_hook_base()(cfg) + "/webhooks/resend";
       async function ensure(t = Date.now(), force) {
         await load();
         if (cfg.email.provider !== "resend") return null;
@@ -24079,6 +24114,16 @@ var require_email_ops = __commonJS({
           s.fp = fp();
         }
         if (s.sendOnly) return s;
+        if (s.webhookId && s.webhookSecret && s.hookUrl !== hookUrl()) {
+          try {
+            await resend("PATCH", "/webhooks/" + s.webhookId, { endpoint: hookUrl() });
+            s.hookUrl = hookUrl();
+            await saveState(s);
+            log("email", "Resend webhook now goes to " + hookUrl());
+          } catch (e) {
+            log("email webhook url", e.message);
+          }
+        }
         const allGood = s.domains && sendingDomains().every((d) => s.domains[d] && s.domains[d].status === "verified") && s.webhookId;
         if (!force && s.at && t - s.at < (allGood ? 6 * 36e5 : 30 * 6e4)) return s;
         s.at = t;
@@ -24099,7 +24144,7 @@ var require_email_ops = __commonJS({
           }
           if (!s.webhookId || !s.webhookSecret) {
             const hooks = (await resend("GET", "/webhooks").catch(() => ({ data: [] }))).data || [];
-            let h = hooks.find((x) => x.endpoint === hookUrl());
+            let h = hooks.find((x) => x.endpoint === hookUrl() || x.endpoint === cfg.baseUrl + "/webhooks/resend");
             if (h) h = await resend("GET", "/webhooks/" + h.id);
             else {
               h = await resend("POST", "/webhooks", { endpoint: hookUrl(), events: EVENTS });
@@ -24108,6 +24153,7 @@ var require_email_ops = __commonJS({
             if (h && h.signing_secret) {
               s.webhookId = h.id;
               s.webhookSecret = seal(h.signing_secret);
+              s.hookUrl = h.endpoint || hookUrl();
             }
           }
         } catch (e) {
@@ -25076,7 +25122,7 @@ var require_channex = __commonJS({
         }
         return { read };
       }
-      const hookUrl = () => C.hookUrl || (cfg.serverless && cfg.supabaseUrl ? cfg.supabaseUrl.replace(/\/$/, "") + "/functions/v1/bb" : cfg.baseUrl) + "/webhooks/channex";
+      const hookUrl = () => C.hookUrl || require_hook_base()(cfg) + "/webhooks/channex";
       async function ensureHook() {
         if (!ready() || !cfg.baseUrl || /localhost|127\.0\.0\.1/.test(cfg.baseUrl)) return;
         const url = hookUrl(), fp = crypto.createHash("sha256").update("x-cx-hook:" + hookSecret()).digest("hex").slice(0, 12);
@@ -33331,7 +33377,7 @@ var require_adapter = __commonJS({
   "supabase/adapter.js"(exports, module) {
     var { Readable } = __require("node:stream");
     var crypto = __require("node:crypto");
-    var OPEN = ["/webhooks/channex"];
+    var OPEN = ["/webhooks/channex", "/webhooks/stripe", "/webhooks/resend", "/webhooks/manychat", "/webhooks/manychat/explainer", "/webhooks/manychat/guide"];
     module.exports = function(app, { proxyKey, prefix }) {
       let key = null;
       const getKey = async () => key != null ? key : key = String((typeof proxyKey === "function" ? await proxyKey() : proxyKey) || "");
