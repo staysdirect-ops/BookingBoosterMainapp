@@ -15832,6 +15832,9 @@ create table if not exists sales_events (id bigserial primary key, at bigint not
   stage text, amount integer not null default 0, ref text unique, note text);
 create index if not exists sales_events_day on sales_events(day, kind);
 create index if not exists sales_events_lead on sales_events(lead_id, at);
+-- ManyChat conversations (server/manychat.js): every DM message ManyChat sends us, and every reply we send back through ManyChat
+create table if not exists dm_messages (id bigserial primary key, sub text not null, channel text not null, dir text not null, text text, meta text, created_at bigint not null);
+create index if not exists dm_messages_sub on dm_messages(sub, created_at);
 `;
   }
 });
@@ -15841,7 +15844,7 @@ var require_db = __commonJS({
   "server/db.js"(exports, module) {
     var SCHEMA = require_schema();
     var PK = { payments: ["id"], kv: ["k"], secrets: ["workspace_id", "name"], lead_seq: ["lead_id"], lead_optout: ["email"], email_suppress: ["email"], domains: ["host"], dial_locks: ["lead_id"] };
-    var SERIAL = /* @__PURE__ */ new Set(["outbox", "leads", "ai_ledger", "dial_calls", "sales_events"]);
+    var SERIAL = /* @__PURE__ */ new Set(["outbox", "leads", "dm_messages", "ai_ledger", "dial_calls", "sales_events"]);
     function translate(sql) {
       let s = sql.trim();
       s = s.replace(/([a-z_]+(?:\.[a-z_]+)?)\s*=\s*\?\s+COLLATE NOCASE/gi, "lower($1) = lower(?)");
@@ -18880,6 +18883,26 @@ var require_manychat = __commonJS({
         if (r.skipped) return r;
         return mcApi("/fb/subscriber/addTagByName", { subscriber_id: Number(subscriber), tag_name: "customer" });
       }
+      function message(d) {
+        d = d || {};
+        const cf = d.custom_fields && typeof d.custom_fields === "object" ? d.custom_fields : {};
+        const sub = String(d.subscriber_id || d.id || "").trim();
+        if (!/^\d{3,24}$/.test(sub)) return { error: "No ManyChat contact id" };
+        let channel = String(d.channel || cf.bb_channel || "").toLowerCase();
+        if (!["instagram", "messenger", "whatsapp", "facebook"].includes(channel)) channel = d.ig_id || d.ig_username ? "instagram" : d.whatsapp_phone ? "whatsapp" : "messenger";
+        if (channel === "facebook") channel = "messenger";
+        const text = String(d.text != null ? d.text : d.last_input_text || "").trim().slice(0, 4e3);
+        const dir = d.direction === "out" ? "out" : d.direction === "bot" ? "bot" : "in";
+        const name = String(d.name || [d.first_name, d.last_name].filter(Boolean).join(" ") || "").trim().slice(0, 120);
+        return { sub, channel, name, handle: String(d.ig_username || "").trim().slice(0, 60), email: String(d.email || "").trim().slice(0, 160), phone: String(d.phone || d.whatsapp_phone || "").trim().slice(0, 30), text, dir };
+      }
+      async function sendText(sub, channel, text) {
+        if (!/^\d{3,24}$/.test(String(sub || ""))) throw new Error("This contact has no ManyChat id");
+        const type = channel === "instagram" ? "instagram" : channel === "whatsapp" ? "whatsapp" : "messenger";
+        const r = await mcApi("/fb/sending/sendContent", { subscriber_id: Number(sub), data: { version: "v2", content: { type, messages: [{ type: "text", text: String(text).slice(0, 2e3) }] } }, message_tag: "HUMAN_AGENT" });
+        if (r.skipped) throw new Error("Add the ManyChat API key first (ManyChat page in admin)");
+        return r;
+      }
       function flatten(d) {
         const cf = d && d.custom_fields && typeof d.custom_fields === "object" ? d.custom_fields : null;
         if (!cf) return d || {};
@@ -18938,7 +18961,7 @@ var require_manychat = __commonJS({
           { action: "set_field_value", field_name: "bb_guide_url", value: g.guide_url }
         ], quick_replies: [] } };
       }
-      return { GUIDES, allowed, markPaid, hasApiKey: async () => !!await apiKey(), parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
+      return { GUIDES, allowed, markPaid, message, sendText, hasApiKey: async () => !!await apiKey(), parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
     };
     module.exports.GUIDES = GUIDES;
   }
@@ -22555,7 +22578,7 @@ var require_admin_inbox = __commonJS({
       ["partnerships", "Partnerships", /partner|affiliate|agency/],
       ["marketing", "Marketing", /guide|newsletter|webinar|checklist|playbook/]
     ];
-    module.exports = function({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, channex }) {
+    module.exports = function({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, channex, manychat }) {
       const q = {
         leads: db.prepare("SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE coalesce(kind, '') <> 'import' AND coalesce(source, '') <> 'import' ORDER BY id DESC LIMIT 1000"),
         lead: db.prepare("SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE id = ?"),
@@ -22570,7 +22593,12 @@ var require_admin_inbox = __commonJS({
         kvLike: db.prepare("SELECT k, v FROM kv WHERE k LIKE ?"),
         seq: db.prepare("SELECT seq, idx, status, next_at FROM lead_seq WHERE lead_id = ?"),
         user: db.prepare("SELECT u.name, u.workspace_id, w.billing_status FROM users u LEFT JOIN workspaces w ON w.id = u.workspace_id WHERE lower(u.email) = lower(?) LIMIT 1"),
-        spam: db.prepare("SELECT email, reason, detail, at FROM email_suppress ORDER BY at DESC LIMIT 100")
+        spam: db.prepare("SELECT email, reason, detail, at FROM email_suppress ORDER BY at DESC LIMIT 100"),
+        dms: db.prepare("SELECT id, channel, dir, text, meta, created_at FROM dm_messages WHERE sub = ? ORDER BY id ASC LIMIT 300"),
+        dmLast: db.prepare("SELECT sub, max(created_at) AS at FROM dm_messages GROUP BY sub"),
+        dmLastIn: db.prepare("SELECT max(created_at) AS at FROM dm_messages WHERE sub = ? AND dir = 'in'"),
+        dmChannels: db.prepare("SELECT channel, max(created_at) AS at FROM dm_messages WHERE dir = 'in' GROUP BY channel"),
+        dmIns: db.prepare("INSERT INTO dm_messages (sub, channel, dir, text, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       };
       const P0 = (x) => {
         try {
@@ -22605,11 +22633,15 @@ var require_admin_inbox = __commonJS({
       async function status() {
         const mcKey = !!(cfg.manychat && cfg.manychat.secret) || String((await q.kvGet.get("config:manychat_secret") || {}).v || "").length >= 16;
         const mcOk = +((await q.kvGet.get("manychat:last_ok") || {}).v || 0);
+        const api = manychat && manychat.hasApiKey ? await manychat.hasApiKey().catch(() => false) : false;
+        const seen = {};
+        for (const r of await q.dmChannels.all().catch(() => [])) seen[r.channel] = +r.at;
         const cxKey = !!(cfg.channex && cfg.channex.key), cxLive = cxKey && /app\.channex\.io/.test(String(cfg.channex.base || ""));
-        const mc = mcKey && mcOk ? ["on", "Connected through ManyChat. Replies are sent in ManyChat for now."] : mcKey ? ["wait", "ManyChat key saved, waiting for the first DM"] : ["off", "Waiting on ManyChat Pro and its key"];
+        const dm = (k) => seen[k] ? ["on", "Synced through ManyChat. " + (api ? "Replies typed here go out through ManyChat." : "Add the ManyChat API key to reply from here; until then reply in ManyChat.")] : !mcKey ? ["off", "Waiting on ManyChat and its key"] : mcOk ? ["wait", "ManyChat is connected, waiting for the first " + CH[k].label + " message"] : ["wait", "ManyChat key saved, waiting for the first message"];
+        const mc = { instagram: dm("instagram"), messenger: dm("messenger"), whatsapp: seen.whatsapp ? dm("whatsapp") : ["off", "WhatsApp is not connected in ManyChat"] };
         const em = cfg.email.provider ? ["on", "Sending through " + (cfg.email.provider === "resend" ? "Resend" : "Postmark") + ". Replies land in the team mailbox."] : ["off", "Email sending is not switched on"];
         const cx = cxLive ? ["on", "Connected through Channex"] : cxKey ? ["wait", "Channex test account, waiting for certification"] : ["off", "Not connected"];
-        return { email: em, airbnb: cx, booking: cx, chat: ["on", "Website forms come in here"], instagram: mc, messenger: mc, whatsapp: mcKey && mcOk ? ["wait", "Not set up in ManyChat yet"] : mc, linkedin: ["off", "Not connected"] };
+        return { email: em, airbnb: cx, booking: cx, chat: ["on", "Website forms come in here"], instagram: mc.instagram, messenger: mc.messenger, whatsapp: mc.whatsapp, linkedin: ["off", "Not connected"], dmApi: api };
       }
       function channelOf(l, d) {
         if (l.source === "manychat") {
@@ -22623,7 +22655,7 @@ var require_admin_inbox = __commonJS({
       function convo(l, st) {
         const d = P0(l.data), ch = channelOf(l, d), kind = String(l.kind || "");
         const guide = d.guide && GUIDES[d.guide] ? GUIDES[d.guide].title : "";
-        const title = kind === "manychat-guide" ? "Asked for " + (guide || "a free guide") : kind === "manychat-sales" ? "Wants to talk" + (d.topic ? " about " + d.topic : "") : kind === "manychat-contact" ? "Started a chat" : kind === "signup" ? d.finished === "yes" ? "Signed up" : "Started signing up, not finished" : d.subject ? String(d.subject) : d.message ? String(d.message).split("\n")[0].slice(0, 70) : human(kind);
+        const title = kind === "manychat-chat" ? d.message ? String(d.message).split("\n")[0].slice(0, 70) : "Sent a DM" : kind === "manychat-guide" ? "Asked for " + (guide || "a free guide") : kind === "manychat-sales" ? "Wants to talk" + (d.topic ? " about " + d.topic : "") : kind === "manychat-contact" ? "Started a chat" : kind === "signup" ? d.finished === "yes" ? "Signed up" : "Started signing up, not finished" : d.subject ? String(d.subject) : d.message ? String(d.message).split("\n")[0].slice(0, 70) : human(kind);
         const cat = kind === "signup" ? "Sign-up" : /guide|playbook|checklist/.test(kind) || guide ? "Guide request" : /sales|demo|call|quote|pricing|start/.test(kind) ? "Sales enquiry" : /partner|affiliate/.test(kind) ? "Partnership" : /audit|fee|calc/.test(kind) ? "Free check" : "Enquiry";
         const fields = Object.entries(d).filter(([k, v]) => !SKIP.has(k) && k !== "message" && v != null && String(v).trim() && String(v).length < 400);
         const text = d.message ? String(d.message) : kind === "manychat-guide" ? "Hi, I would like " + (guide || "the free guide") + ", please." : fields.length ? fields.map(([k, v]) => human(k) + ": " + v).join("\n") : "Sent the " + human(kind).toLowerCase() + " form.";
@@ -22631,6 +22663,7 @@ var require_admin_inbox = __commonJS({
         const teams = TEAMS.filter((t) => t[2].test(kind + " " + (d.page || "") + " " + (d.topic || ""))).map((t) => t[0]);
         return {
           id: String(l.id),
+          sub: l.source === "manychat" && /^\d{3,24}$/.test(String(d.subscriber_id || "")) ? String(d.subscriber_id) : "",
           lead: l,
           d,
           ch,
@@ -22655,11 +22688,16 @@ var require_admin_inbox = __commonJS({
         };
       }
       async function conversations() {
-        const st = await states(), lm = {};
+        const st = await states(), lm = {}, dl = {};
         for (const r of await q.lastMail.all()) lm[r.r] = +r.at;
+        for (const r of await q.dmLast.all().catch(() => [])) dl[r.sub] = +r.at;
         return (await q.leads.all()).map((l) => {
           const c = convo(l, st[String(l.id)]);
           if (c.email && lm[c.email.toLowerCase()] > c.last) c.last = lm[c.email.toLowerCase()];
+          if (c.sub && dl[c.sub] > c.last) {
+            c.last = dl[c.sub];
+            if (!(+c.st.seen >= dl[c.sub])) c.unread = true;
+          }
           return c;
         }).sort((a, b) => b.last - a.last);
       }
@@ -22788,20 +22826,23 @@ var require_admin_inbox = __commonJS({
         if (sel) {
           const mails = sel.email ? await q.mails.all(sel.email, "email") : [];
           const seq = await q.seq.get(+sel.id).catch(() => null);
-          const msgs = [{ inbound: true, at: sel.at, text: sel.text }].concat(mails.map((m) => {
+          const dms = sel.sub ? await q.dms.all(sel.sub).catch(() => []) : [];
+          const first = dms.length ? dms.map((x) => ({ inbound: x.dir === "in", dm: true, dch: x.channel, at: +x.created_at, text: x.text || "", bot: x.dir === "bot", status: P0(x.meta).status, by: P0(x.meta).by })) : [{ inbound: true, at: sel.at, text: sel.text }];
+          const msgs = first.concat(mails.map((m) => {
             const mt = P0(m.meta);
             return { at: +m.created_at, subject: m.subject, text: m.body || "", status: m.status, team: mt.team, auto: !mt.team };
-          }));
-          const bubble = (m) => m.inbound ? '<div class="msg"><span class="mav" style="--h:' + hue(sel.name) + '">' + E(initials(sel.lead.name, sel.email)) + '</span><div class="mb"><div class="mh"><b>' + E(sel.name) + "</b><span>\xB7 " + E(when(m.at)) + " \xB7 via " + E(CH[sel.ch].label) + '</span><span class="mch">' + mark(sel.ch, 20) + '</span></div><div class="mt">' + E(m.text).replace(/\n/g, "<br>") + "</div></div></div>" : '<div class="msg out"><span class="mav bb">BB</span><div class="mb"><div class="mh"><b>' + (m.auto ? "BookingBooster (automatic email)" : "You (BookingBooster)") + "</b><span>\xB7 " + E(when(m.at)) + " \xB7 Email</span>" + (m.status && !["sent", "delivered", "opened", "clicked"].includes(m.status) ? '<em class="pill ' + (m.status === "failed" || m.status === "bounced" ? "bad" : "warn") + '">' + E(m.status === "test" ? "Held, email is off" : m.status) + "</em>" : "") + "</div>" + (m.subject ? '<div class="msub">' + E(m.subject) + "</div>" : "") + '<div class="mt">' + E(String(m.text).slice(0, 1800)).replace(/\n/g, "<br>") + "</div></div></div>";
+          })).sort((a, b) => a.at - b.at);
+          const bubble = (m) => m.inbound ? '<div class="msg"><span class="mav" style="--h:' + hue(sel.name) + '">' + E(initials(sel.lead.name, sel.email)) + '</span><div class="mb"><div class="mh"><b>' + E(sel.name) + "</b><span>\xB7 " + E(when(m.at)) + " \xB7 via " + E(CH[sel.ch].label) + '</span><span class="mch">' + mark(sel.ch, 20) + '</span></div><div class="mt">' + E(m.text).replace(/\n/g, "<br>") + "</div></div></div>" : m.dm ? '<div class="msg out"><span class="mav bb">BB</span><div class="mb"><div class="mh"><b>' + (m.bot ? "BookingBooster (automatic)" : "You (BookingBooster)") + "</b><span>\xB7 " + E(when(m.at)) + " \xB7 " + E(CH[m.dch] ? CH[m.dch].label : "DM") + "</span>" + (m.status === "failed" ? '<em class="pill bad">Not delivered</em>' : "") + '</div><div class="mt">' + E(m.text).replace(/\n/g, "<br>") + "</div></div></div>" : '<div class="msg out"><span class="mav bb">BB</span><div class="mb"><div class="mh"><b>' + (m.auto ? "BookingBooster (automatic email)" : "You (BookingBooster)") + "</b><span>\xB7 " + E(when(m.at)) + " \xB7 Email</span>" + (m.status && !["sent", "delivered", "opened", "clicked"].includes(m.status) ? '<em class="pill ' + (m.status === "failed" || m.status === "bounced" ? "bad" : "warn") + '">' + E(m.status === "test" ? "Held, email is off" : m.status) + "</em>" : "") + "</div>" + (m.subject ? '<div class="msub">' + E(m.subject) + "</div>" : "") + '<div class="mt">' + E(String(m.text).slice(0, 1800)).replace(/\n/g, "<br>") + "</div></div></div>";
           const draft = sel.st.draft ? '<div class="msg out draft"><span class="mav bb">BB</span><div class="mb"><div class="mh"><b>You (BookingBooster)</b><em class="pill info">Draft</em></div><div class="mt">' + E(sel.st.draft).replace(/\n/g, "<br>") + "</div></div></div>" : "";
           const canEmail = !!sel.email && st.email[0] === "on";
-          const replyCh = sp.get("via") && CH[sp.get("via")] ? sp.get("via") : "email";
+          const canDm = !!sel.sub && st.dmApi && ["instagram", "messenger", "whatsapp"].includes(sel.ch);
+          const replyCh = sp.get("via") && CH[sp.get("via")] ? sp.get("via") : canDm && !canEmail ? sel.ch : "email";
           const chMenu = '<details class="dd chsel"><summary>Reply on ' + mark(replyCh, 18) + "<b>" + E(CH[replyCh].label) + "</b>" + ic("down") + '</summary><div class="menu up">' + KEYS.map((k) => {
-            const ok = k === "email" ? !!sel.email && st.email[0] === "on" : false;
+            const ok = k === "email" ? !!sel.email && st.email[0] === "on" : canDm && k === sel.ch;
             return ok ? '<a href="' + qs({ via: k === "email" ? "" : k }) + '"' + (k === replyCh ? ' class="on"' : "") + ">" + mark(k, 18) + "<span>" + E(CH[k].long) + "</span>" + (k === replyCh ? ic("check") : "") + "</a>" : '<span class="dis" title="' + E(k === "email" && !sel.email ? "No email address for this contact" : st[k][1]) + '">' + mark(k, 18) + "<span>" + E(CH[k].long) + "</span><small>" + E(k === "email" && !sel.email ? "No address" : st[k][0] === "on" ? k === "chat" ? "Reply by email" : "Reply in ManyChat" : "Not connected") + "</small></span>";
           }).join("") + "</div></details>";
           const tplOpts = TEMPLATES.map((t) => '<a href="#" data-tpl="' + E(t.key) + '">' + E(t.name) + "</a>").join("");
-          const composer = '<form class="composer" method="post" action="/admin/inbox/c/' + sel.id + '/reply" id="rf"><input type="hidden" name="back" value="' + E(back) + '"><div class="ctools">' + chMenu + '<details class="dd"><summary>' + ic("tpl") + "<span>Use template</span>" + ic("down") + '</summary><div class="menu up">' + tplOpts + '</div></details><details class="dd"><summary>' + ic("user") + "<span>Personalise</span>" + ic("down") + '</summary><div class="menu up">' + [["first_name", "First name"], ["name", "Full name"], ["email", "Email"], ["business", "Business"]].map(([k, l]) => '<a href="#" data-ins="{{' + k + '}}">' + l + "</a>").join("") + '</div></details><span class="sp"></span><button type="button" class="ib" data-date title="Add a follow-up date">' + ic("cal") + '</button><a class="ib" href="/admin/inbox/c/' + sel.id + "/snooze?back=" + encodeURIComponent(back) + '" data-post title="Snooze until tomorrow 8am">' + ic("clock") + '</a></div><div class="fmt">' + ["bold", "italic", "underline", "ul", "ol", "link"].map((k) => '<button type="button" class="ib" data-md="' + k + '" title="' + k + '">' + ic(k) + "</button>").join("") + '<button type="button" class="ib" data-attach title="Link a free guide">' + ic("image") + '</button><span class="sp"></span></div><textarea name="text" id="rt" placeholder="' + (canEmail ? "Write your reply to " + E(firstName(sel.lead.name) || sel.email) + "\u2026" : sel.email ? "Email sending is not switched on yet. You can still save a draft." : "This contact has no email address. Reply in ManyChat.") + '">' + E(sel.st.draft || "") + '</textarea><div class="cfoot"><span class="sp"></span><button class="btn ghost ai" name="act" value="ai"' + (cfg.ai.anthropic ? "" : ' title="Add ANTHROPIC_API_KEY to switch on AI drafts"') + ">" + ic("spark") + "<span>AI improve</span>" + ic("down") + '</button><button class="btn ghost" name="act" value="draft">Save draft</button><span class="split"><button class="btn primary" name="act" value="send"' + (canEmail && replyCh === "email" ? "" : " disabled") + ">" + ic("send") + "<span>Send via " + E(CH[replyCh].label) + '</span></button><button type="button" class="btn primary caret" data-open-menu="sendm">' + ic("down") + '</button><div class="menu up" id="sendm"><button name="act" value="send_resolve">Send and resolve</button><button name="act" value="draft">Save as draft</button></div></span></div></form>';
+          const composer = '<form class="composer" method="post" action="/admin/inbox/c/' + sel.id + '/reply" id="rf"><input type="hidden" name="back" value="' + E(back) + '"><input type="hidden" name="via" value="' + E(replyCh) + '"><div class="ctools">' + chMenu + '<details class="dd"><summary>' + ic("tpl") + "<span>Use template</span>" + ic("down") + '</summary><div class="menu up">' + tplOpts + '</div></details><details class="dd"><summary>' + ic("user") + "<span>Personalise</span>" + ic("down") + '</summary><div class="menu up">' + [["first_name", "First name"], ["name", "Full name"], ["email", "Email"], ["business", "Business"]].map(([k, l]) => '<a href="#" data-ins="{{' + k + '}}">' + l + "</a>").join("") + '</div></details><span class="sp"></span><button type="button" class="ib" data-date title="Add a follow-up date">' + ic("cal") + '</button><a class="ib" href="/admin/inbox/c/' + sel.id + "/snooze?back=" + encodeURIComponent(back) + '" data-post title="Snooze until tomorrow 8am">' + ic("clock") + '</a></div><div class="fmt">' + ["bold", "italic", "underline", "ul", "ol", "link"].map((k) => '<button type="button" class="ib" data-md="' + k + '" title="' + k + '">' + ic(k) + "</button>").join("") + '<button type="button" class="ib" data-attach title="Link a free guide">' + ic("image") + '</button><span class="sp"></span></div><textarea name="text" id="rt" placeholder="' + (replyCh !== "email" && canDm ? "Write your " + E(CH[replyCh].label) + " reply to " + E(firstName(sel.lead.name) || sel.name) + "\u2026" : canEmail ? "Write your reply to " + E(firstName(sel.lead.name) || sel.email) + "\u2026" : sel.email ? "Email sending is not switched on yet. You can still save a draft." : "This contact has no email address. Reply in ManyChat.") + '">' + E(sel.st.draft || "") + '</textarea><div class="cfoot"><span class="sp"></span><button class="btn ghost ai" name="act" value="ai"' + (cfg.ai.anthropic ? "" : ' title="Add ANTHROPIC_API_KEY to switch on AI drafts"') + ">" + ic("spark") + "<span>AI improve</span>" + ic("down") + '</button><button class="btn ghost" name="act" value="draft">Save draft</button><span class="split"><button class="btn primary" name="act" value="send"' + (canEmail && replyCh === "email" || canDm && replyCh === sel.ch ? "" : " disabled") + ">" + ic("send") + "<span>Send via " + E(CH[replyCh].label) + '</span></button><button type="button" class="btn primary caret" data-open-menu="sendm">' + ic("down") + '</button><div class="menu up" id="sendm"><button name="act" value="send_resolve">Send and resolve</button><button name="act" value="draft">Save as draft</button></div></span></div></form>';
           thread = '<section class="panel thread"><div class="th"><span class="thm">' + mark(sel.ch, 30) + "</span><div><h2>" + E(sel.name) + "</h2><p>" + E(CH[sel.ch].label) + " message \xB7 " + E(sel.cat) + '</p></div><span class="sp"></span><details class="dd"><summary class="ib" title="Tag">' + ic("tag") + '</summary><div class="menu">' + ["Prospect", "Customer", "Partnership", "Hot lead", "Not a fit"].map((t) => '<form method="post" action="/admin/inbox/c/' + sel.id + '/tag"><input type="hidden" name="back" value="' + E(back) + '"><button name="tag" value="' + t + '">' + ((sel.st.tags || []).includes(t) ? "\u2713 " : "") + t + "</button></form>").join("") + '</div></details><form method="post" action="/admin/inbox/c/' + sel.id + '/assign"><input type="hidden" name="back" value="' + E(back) + '"><button class="ib" title="' + (sel.assignee === myEmail ? "Unassign me" : sel.assignee ? "Assigned to " + E(sel.assignee) + ". Take it" : "Assign to me") + '">' + ic("assign") + '</button></form><form method="post" action="/admin/inbox/c/' + sel.id + "/" + (sel.resolved ? "reopen" : "resolve") + '"><input type="hidden" name="back" value="' + E(back) + '"><button class="btn sm">' + ic("check") + "<span>" + (sel.resolved ? "Reopen" : "Resolve") + '</span></button></form><details class="dd"><summary class="ib" title="More">' + ic("dots") + '</summary><div class="menu right">' + (sel.email ? '<a href="/admin/mail?to=' + encodeURIComponent(sel.email) + '">Write a designed email</a>' : "") + '<a href="/admin/leads">Open in Leads</a><form method="post" action="/admin/inbox/c/' + sel.id + '/unread"><input type="hidden" name="back" value="' + E(qs({ c: "" })) + '"><button>Mark as unread</button></form><form method="post" action="/admin/inbox/c/' + sel.id + '/snooze"><input type="hidden" name="back" value="' + E(back) + '"><button>Snooze until tomorrow 8am</button></form></div></details></div><div class="msgs">' + msgs.map(bubble).join("") + draft + "</div>" + composer + "</section>";
           const user = sel.email ? await q.user.get(sel.email).catch(() => null) : null;
           const tags = [user ? user.billing_status === "active" ? "Customer" : "Signed up" : "Prospect", sel.cat.replace(" enquiry", "")].concat(sel.st.tags || []).filter((x, i, a) => a.indexOf(x) === i);
@@ -22941,6 +22982,18 @@ var require_admin_inbox = __commonJS({
             return go("Draft saved.");
           }
           if (!text) return go("Write a reply first.", true);
+          if (f.via && f.via !== "email" && c.sub) {
+            let ok = true, err = "";
+            try {
+              await manychat.sendText(c.sub, c.ch, fillT(text, vars(c)));
+            } catch (e) {
+              ok = false;
+              err = e.message;
+            }
+            await q.dmIns.run(c.sub, c.ch, "out", fillT(text, vars(c)), JSON.stringify({ by, status: ok ? "sent" : "failed", error: err }), now());
+            await setState(c.id, Object.assign({ draft: "" }, f.act === "send_resolve" && ok ? { resolved: now() } : {}), { by, what: ok ? "Replied on " + CH[c.ch].label : "DM reply failed" });
+            return go(ok ? "Sent on " + CH[c.ch].label + "." : "Not sent: " + err + (/24|window|tag/i.test(err) ? " Instagram and Messenger only allow replies within 7 days of their last message." : ""), !ok);
+          }
           if (!c.email) return go("This contact has no email address. Reply in ManyChat.", true);
           const v = vars(c), body = "<p>" + E(fillT(text, v)).split(/\n{2,}/).map((x) => x.replace(/\n/g, "<br>")).join("</p><p>") + "</p>";
           const subj = "Re: " + (c.d.subject || (c.kind === "manychat-guide" ? "your free guide" : "your message to BookingBooster"));
@@ -32832,6 +32885,17 @@ var require_server = __commonJS({
     async function manychatAdmin(req, res, m, u) {
       const at = (t) => t ? (/* @__PURE__ */ new Date(+t)).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
       if (m === "POST") {
+        const f = await formBody(req).catch(() => ({}));
+        if (f.api_key != null || f.api_clear) {
+          const k = String(f.api_key || "").trim();
+          if (f.api_clear) {
+            await kvDelQ.run("config:manychat_api_key");
+            return redirect(res, "/admin/manychat?api=off");
+          }
+          if (!/^\d{5,20}:[A-Za-z0-9]{16,80}$/.test(k)) return redirect(res, "/admin/manychat?api=bad");
+          await kvSet.run("config:manychat_api_key", k);
+          return redirect(res, "/admin/manychat?api=1");
+        }
         const cur = (await kvGet.get("config:manychat_secret") || {}).v;
         if (!cur && !cfg.manychat.secret) await kvSet.run("config:manychat_secret", crypto.randomBytes(24).toString("hex"));
         return redirect(res, "/admin/manychat?made=1");
@@ -32853,8 +32917,13 @@ var require_server = __commonJS({
       }).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, 50);
       const apiOn = await manychat.hasApiKey();
       const dm = adminUi.card("Sales closed in DMs", sales2.length + " paid", '<p style="margin:0 0 12px">The HELP flow sends a Stripe checkout link (Growth plan, \xA3197 a month inc. VAT). When someone pays, it shows here and on the sales board, and the team gets an email.' + (apiOn ? " ManyChat is told too (field bb_paid, tag customer)." : " To have ManyChat confirm in the chat as well, add a ManyChat API key as MANYCHAT_API_KEY.") + "</p>" + adminUi.table(["Paid", "Email", "From", "Setup", "Account"], sales2.map((x) => "<tr><td>" + at(x.at) + "</td><td>" + E(x.email) + "</td><td>" + E(x.channel || "DM") + "</td><td>" + (x.path === "setup" ? "Done for them" : "Self-serve") + "</td><td>" + (x.workspace ? '<a href="/admin/hosts/' + E(x.workspace) + '">Open</a>' : "Not made yet") + "</td></tr>"), "No DM sales yet."));
-      const me0 = await me(req);
-      return send(res, 200, adminUi.shell({ title: "ManyChat", active: "manychat", email: me0 && me0.email, note: u.searchParams.get("made") ? "Key made. Copy it into ManyChat as below." : "", body: '<div style="display:grid;gap:16px">' + conn + dm + "</div>" }), "text/html; charset=utf-8", { "cache-control": "no-store" });
+      const apiCard = adminUi.card(
+        "Reply to DMs from the Unified Inbox",
+        apiOn ? adminUi.pill("good", "API key saved") : adminUi.pill("warn", "No API key yet"),
+        '<p style="margin:0">Every DM a flow sends us shows in the <a href="/admin/inbox">Unified Inbox</a>. To answer from there instead of from ManyChat, add a ManyChat API key.</p><ol style="margin:12px 0 0;padding-left:20px;line-height:1.7"><li>In ManyChat, open <b>Settings</b>, then <b>API</b>, and press <b>Generate your API Key</b> (or copy the one shown).</li><li>Paste it below and press <b>Save</b>.</li></ol><form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><input name="api_key" type="password" autocomplete="off" placeholder="' + (apiOn ? "Saved. Paste a new key to replace it" : "Paste the ManyChat API key") + '" style="flex:1;min-width:260px;padding:10px;border:1px solid var(--line);border-radius:10px"><button class="btn">Save</button></form>' + (apiOn ? '<form method="post" style="margin-top:8px"><button class="btn ghost" name="api_clear" value="1">Remove the key</button></form>' : "") + '<p class="adm-help" style="margin-top:8px">Instagram and Messenger let a business reply up to 7 days after the person last wrote. Messages you type inside ManyChat itself are not sent to us, so reply from the inbox to keep the whole chat in one place.</p>'
+      );
+      const me0 = await me(req), apiNote = { 1: "ManyChat API key saved. Replies from the inbox now go out through ManyChat.", bad: "That does not look like a ManyChat API key. It looks like 1234567:abc123\u2026", off: "ManyChat API key removed." }[u.searchParams.get("api")] || "";
+      return send(res, 200, adminUi.shell({ title: "ManyChat", active: "manychat", email: me0 && me0.email, note: u.searchParams.get("made") ? "Key made. Copy it into ManyChat as below." : apiNote, body: '<div style="display:grid;gap:16px">' + conn + apiCard + dm + "</div>" }), "text/html; charset=utf-8", { "cache-control": "no-store" });
     }
     var PAY_OPEN = ["/app/pay", "/app/pay/done", "/app/billing", "/app/billing/start", "/app/billing/portal", "/app/account"];
     async function mustPay(req, w) {
@@ -32981,6 +33050,7 @@ Disallow: /
         return json(res, { ok: true });
       }
       if (p === "/webhooks/manychat" && m === "POST") return await manychatLead(req, res);
+      if (p === "/webhooks/manychat/message" && m === "POST") return await manychatMessage(req, res);
       if (p === "/webhooks/manychat/explainer" && m === "POST") {
         if (!auth.limit("manychat-explainer", 2e3, 36e5)) return json(res, { error: "Too many requests" }, 429);
         const body2 = await jsonBody(req, 2e4).catch(() => ({}));
@@ -33839,7 +33909,7 @@ Disallow: /
     };
     var emailFinder = require_email_finder()({ db, log });
     var inboxMod = null;
-    var inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log }));
+    var inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, manychat }));
     var sales = (req) => require_sales()({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (req && await me(req) || {}).email });
     var dialler = (req) => require_dialler()({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, log, email: async () => (await me(req) || {}).email });
     var sitesAdmin = (req) => require_admin_sites()({ db, ws, urls, ui: adminUi, E, send, redirect, formBody, email: async () => (await me(req) || {}).email });
@@ -34039,6 +34109,35 @@ Disallow: /
     var mcUpd = db.prepare("UPDATE leads SET data = ?, consent_at = ? WHERE id = ?");
     var mcSeq = db.prepare("SELECT vars FROM lead_seq WHERE lead_id = ?");
     var mcSeqUpd = db.prepare("UPDATE lead_seq SET vars = ?, idx = CASE WHEN idx > 1 THEN 1 ELSE idx END, status = CASE WHEN status = 'done' THEN 'active' ELSE status END, next_at = NULL, updated_at = ? WHERE lead_id = ?");
+    var dmMsgIns = db.prepare("INSERT INTO dm_messages (sub, channel, dir, text, meta, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id");
+    var dmDup = db.prepare("SELECT id FROM dm_messages WHERE sub = ? AND dir = ? AND text = ? AND created_at > ? LIMIT 1");
+    var mcBySub = db.prepare("SELECT id, data FROM leads WHERE source = 'manychat' AND data LIKE ? ORDER BY id DESC LIMIT 1");
+    var mcChatIns = db.prepare("INSERT INTO leads (kind, email, name, phone, data, created_at, source, consent_at, has_email) VALUES ('manychat-chat', ?, ?, ?, ?, ?, 'manychat', NULL, ?) RETURNING id");
+    async function recordDm(mm, meta) {
+      const now = Date.now();
+      if (mm.text && await dmDup.get(mm.sub, mm.dir, mm.text, now - 12e4)) return { dup: true };
+      if (mm.dir === "in" && !await mcBySub.get('%"subscriber_id":"' + mm.sub + '"%')) {
+        const data = { page: "manychat-" + mm.channel, channel: mm.channel, subscriber_id: mm.sub };
+        if (mm.handle) data.instagram = mm.handle;
+        if (mm.text) data.message = mm.text;
+        await mcChatIns.run(/@/.test(mm.email) ? mm.email : null, mm.name || (mm.handle ? "@" + mm.handle : ""), mm.phone.replace(/[^\d+]/g, "").slice(0, 20) || null, JSON.stringify(data), now, /@/.test(mm.email) ? 1 : 0);
+      }
+      if (!mm.text) return { ok: true };
+      const id = Number((await dmMsgIns.get(mm.sub, mm.channel, mm.dir, mm.text, JSON.stringify(meta || {}), now) || {}).id);
+      await kvSet.run("manychat:dm:" + mm.channel, String(now));
+      return { ok: true, id };
+    }
+    async function manychatMessage(req, res) {
+      if (!await manychat.allowed(req)) {
+        await kvSet.run("manychat:last_refused", String(Date.now()));
+        return json(res, { error: "Not allowed" }, 401);
+      }
+      await kvSet.run("manychat:last_ok", String(Date.now()));
+      if (!auth.limit("manychat-message", 3e3, 36e5)) return json(res, { error: "Too many requests" }, 429);
+      const mm = manychat.message(await jsonBody(req, 2e4));
+      if (mm.error) return json(res, { ok: false, error: mm.error }, 400);
+      return json(res, await recordDm(mm, { from: "manychat" }));
+    }
     async function manychatLead(req, res) {
       if (!await manychat.allowed(req)) {
         await kvSet.run("manychat:last_refused", String(Date.now()));
@@ -34049,6 +34148,8 @@ Disallow: /
       const r = manychat.parse(await jsonBody(req, 2e4));
       if (r.error) return json(res, { ok: false, error: r.error }, 400);
       const { lead: l, guide } = r, now = Date.now();
+      if (l.data.subscriber_id) await recordDm({ sub: String(l.data.subscriber_id), channel: /insta/.test(l.data.channel) ? "instagram" : l.data.channel === "whatsapp" ? "whatsapp" : "messenger", name: l.name, handle: l.data.instagram || "", email: l.email, phone: String(l.data.phone || ""), text: guide ? "Asked for " + guide.title + " (email " + l.email + ")" : "Left their details: " + l.email + (l.data.phone ? ", " + l.data.phone : ""), dir: "bot" }, { lead: true }).catch(() => {
+      });
       const reply = (id) => json(res, { ok: true, lead_id: id, guide_title: guide ? guide.title : "", guide_url: guide ? guide.url : "", signup_url: cfg.baseUrl + "/start?plan=Growth&utm_source=" + l.data.channel + "&utm_medium=dm&utm_campaign=manychat" });
       const prev = await mcFind.get(l.email, l.kind, now - 2 * 864e5);
       if (prev) {
@@ -34487,7 +34588,7 @@ var require_adapter = __commonJS({
   "supabase/adapter.js"(exports, module) {
     var { Readable } = __require("node:stream");
     var crypto = __require("node:crypto");
-    var OPEN = ["/webhooks/channex", "/webhooks/stripe", "/webhooks/resend", "/webhooks/manychat", "/webhooks/manychat/explainer", "/webhooks/manychat/guide"];
+    var OPEN = ["/webhooks/channex", "/webhooks/stripe", "/webhooks/resend", "/webhooks/manychat", "/webhooks/manychat/explainer", "/webhooks/manychat/guide", "/webhooks/manychat/message"];
     module.exports = function(app, { proxyKey, prefix }) {
       let key = null;
       const getKey = async () => key != null ? key : key = String((typeof proxyKey === "function" ? await proxyKey() : proxyKey) || "");

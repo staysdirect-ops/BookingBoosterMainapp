@@ -80,4 +80,7 @@ create table if not exists sales_events (id bigserial primary key, at bigint not
   stage text, amount integer not null default 0, ref text unique, note text);
 create index if not exists sales_events_day on sales_events(day, kind);
 create index if not exists sales_events_lead on sales_events(lead_id, at);
+-- ManyChat conversations (server/manychat.js): every DM message ManyChat sends us, and every reply we send back through ManyChat
+create table if not exists dm_messages (id bigserial primary key, sub text not null, channel text not null, dir text not null, text text, meta text, created_at bigint not null);
+create index if not exists dm_messages_sub on dm_messages(sub, created_at);
 `;

@@ -557,6 +557,13 @@ async function claimDmSale(req, wid) {
 async function manychatAdmin(req, res, m, u) {
   const at = t => t ? new Date(+t).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never';
   if (m === 'POST') { // make a key when there is none yet; an existing key is never replaced from here
+    const f = await formBody(req).catch(() => ({}));
+    if (f.api_key != null || f.api_clear) { // the ManyChat API key (ManyChat: Settings, API), so replies typed in our inbox go back through ManyChat
+      const k = String(f.api_key || '').trim();
+      if (f.api_clear) { await kvDelQ.run('config:manychat_api_key'); return redirect(res, '/admin/manychat?api=off'); }
+      if (!/^\d{5,20}:[A-Za-z0-9]{16,80}$/.test(k)) return redirect(res, '/admin/manychat?api=bad');
+      await kvSet.run('config:manychat_api_key', k); return redirect(res, '/admin/manychat?api=1');
+    }
     const cur = (await kvGet.get('config:manychat_secret') || {}).v;
     if (!cur && !cfg.manychat.secret) await kvSet.run('config:manychat_secret', crypto.randomBytes(24).toString('hex'));
     return redirect(res, '/admin/manychat?made=1');
@@ -582,8 +589,14 @@ async function manychatAdmin(req, res, m, u) {
   const dm = adminUi.card('Sales closed in DMs', sales.length + ' paid', '<p style="margin:0 0 12px">The HELP flow sends a Stripe checkout link (Growth plan, £197 a month inc. VAT). When someone pays, it shows here and on the sales board, and the team gets an email.' +
     (apiOn ? ' ManyChat is told too (field bb_paid, tag customer).' : ' To have ManyChat confirm in the chat as well, add a ManyChat API key as MANYCHAT_API_KEY.') + '</p>' +
     adminUi.table(['Paid', 'Email', 'From', 'Setup', 'Account'], sales.map(x => '<tr><td>' + at(x.at) + '</td><td>' + E(x.email) + '</td><td>' + E(x.channel || 'DM') + '</td><td>' + (x.path === 'setup' ? 'Done for them' : 'Self-serve') + '</td><td>' + (x.workspace ? '<a href="/admin/hosts/' + E(x.workspace) + '">Open</a>' : 'Not made yet') + '</td></tr>'), 'No DM sales yet.'));
-  const me0 = await me(req);
-  return send(res, 200, adminUi.shell({ title: 'ManyChat', active: 'manychat', email: me0 && me0.email, note: u.searchParams.get('made') ? 'Key made. Copy it into ManyChat as below.' : '', body: '<div style="display:grid;gap:16px">' + conn + dm + '</div>' }), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
+  const apiCard = adminUi.card('Reply to DMs from the Unified Inbox', apiOn ? adminUi.pill('good', 'API key saved') : adminUi.pill('warn', 'No API key yet'),
+    '<p style="margin:0">Every DM a flow sends us shows in the <a href="/admin/inbox">Unified Inbox</a>. To answer from there instead of from ManyChat, add a ManyChat API key.</p>' +
+    '<ol style="margin:12px 0 0;padding-left:20px;line-height:1.7"><li>In ManyChat, open <b>Settings</b>, then <b>API</b>, and press <b>Generate your API Key</b> (or copy the one shown).</li><li>Paste it below and press <b>Save</b>.</li></ol>' +
+    '<form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><input name="api_key" type="password" autocomplete="off" placeholder="' + (apiOn ? 'Saved. Paste a new key to replace it' : 'Paste the ManyChat API key') + '" style="flex:1;min-width:260px;padding:10px;border:1px solid var(--line);border-radius:10px"><button class="btn">Save</button></form>' +
+    (apiOn ? '<form method="post" style="margin-top:8px"><button class="btn ghost" name="api_clear" value="1">Remove the key</button></form>' : '') +
+    '<p class="adm-help" style="margin-top:8px">Instagram and Messenger let a business reply up to 7 days after the person last wrote. Messages you type inside ManyChat itself are not sent to us, so reply from the inbox to keep the whole chat in one place.</p>');
+  const me0 = await me(req), apiNote = { 1: 'ManyChat API key saved. Replies from the inbox now go out through ManyChat.', bad: 'That does not look like a ManyChat API key. It looks like 1234567:abc123…', off: 'ManyChat API key removed.' }[u.searchParams.get('api')] || '';
+  return send(res, 200, adminUi.shell({ title: 'ManyChat', active: 'manychat', email: me0 && me0.email, note: u.searchParams.get('made') ? 'Key made. Copy it into ManyChat as below.' : apiNote, body: '<div style="display:grid;gap:16px">' + conn + apiCard + dm + '</div>' }), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
 }
 // Hosts who have not paid yet only see the payment page, their billing and their account. Team members are let through.
 const PAY_OPEN = ['/app/pay', '/app/pay/done', '/app/billing', '/app/billing/start', '/app/billing/portal', '/app/account'];
@@ -703,6 +716,7 @@ async function route(req, res) {
   }
   if (p === '/webhooks/manychat' && m === 'POST') return await manychatLead(req, res);
   // ManyChat Dynamic Block that plays the explainer video right in the chat (the flow editor can't take a video by URL).
+  if (p === '/webhooks/manychat/message' && m === 'POST') return await manychatMessage(req, res);
   if (p === '/webhooks/manychat/explainer' && m === 'POST') { if (!auth.limit('manychat-explainer', 2000, 3600e3)) return json(res, { error: 'Too many requests' }, 429); const body = await jsonBody(req, 2e4).catch(() => ({})); return json(res, { version: 'v2', content: { type: body && (body.ig_id || body.ig_username) ? 'instagram' : 'messenger', messages: [{ type: 'video', url: cfg.baseUrl + '/media/explainer.mp4' }], actions: [], quick_replies: [] } }); }
   if (p === '/webhooks/manychat/guide' && m === 'POST') { if (!auth.limit('manychat-guide', 2000, 3600e3)) return json(res, { error: 'Too many requests' }, 429); const body = await jsonBody(req, 2e4), g = manychat.lookup(body); return json(res, new URL(req.url, 'http://x').searchParams.get('dynamic') ? manychat.dynamic(g, body) : g); }
   if (p.startsWith('/webhooks/twilio-voice/') && m === 'POST') { if (await dialler(req)(req, res, p, m, u) === false) return notFound(res); return; }
@@ -1255,7 +1269,7 @@ const isAdminEmail = async email => { email = String(email || '').toLowerCase();
 const isAdmin = async req => { const u = await me(req); return isAdminEmail(u && u.email); };
 const emailFinder = require('./email-finder')({ db, log });
 let inboxMod = null;
-const inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log }));
+const inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, manychat }));
 const sales = req => require('./sales')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (((req && await me(req)) || {}).email) });
 const dialler = req => require('./dialler')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, log, email: async () => ((await me(req)) || {}).email });
 const sitesAdmin = req => require('./admin-sites')({ db, ws, urls, ui: adminUi, E, send, redirect, formBody, email: async () => ((await me(req)) || {}).email });
@@ -1422,12 +1436,39 @@ const mcFind = db.prepare("SELECT id, data, consent_at FROM leads WHERE source =
 const mcUpd = db.prepare('UPDATE leads SET data = ?, consent_at = ? WHERE id = ?');
 const mcSeq = db.prepare('SELECT vars FROM lead_seq WHERE lead_id = ?');
 const mcSeqUpd = db.prepare("UPDATE lead_seq SET vars = ?, idx = CASE WHEN idx > 1 THEN 1 ELSE idx END, status = CASE WHEN status = 'done' THEN 'active' ELSE status END, next_at = NULL, updated_at = ? WHERE lead_id = ?");
+// ManyChat conversations: each DM message a flow posts here is kept in dm_messages and shows in the Unified Inbox,
+// as one conversation per ManyChat contact. A contact with no lead yet gets one (kind manychat-chat), so the inbox can list it.
+const dmMsgIns = db.prepare('INSERT INTO dm_messages (sub, channel, dir, text, meta, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
+const dmDup = db.prepare('SELECT id FROM dm_messages WHERE sub = ? AND dir = ? AND text = ? AND created_at > ? LIMIT 1');
+const mcBySub = db.prepare("SELECT id, data FROM leads WHERE source = 'manychat' AND data LIKE ? ORDER BY id DESC LIMIT 1");
+const mcChatIns = db.prepare("INSERT INTO leads (kind, email, name, phone, data, created_at, source, consent_at, has_email) VALUES ('manychat-chat', ?, ?, ?, ?, ?, 'manychat', NULL, ?) RETURNING id");
+async function recordDm(mm, meta) {
+  const now = Date.now();
+  if (mm.text && await dmDup.get(mm.sub, mm.dir, mm.text, now - 120e3)) return { dup: true };
+  if (mm.dir === 'in' && !await mcBySub.get('%"subscriber_id":"' + mm.sub + '"%')) {
+    const data = { page: 'manychat-' + mm.channel, channel: mm.channel, subscriber_id: mm.sub };
+    if (mm.handle) data.instagram = mm.handle; if (mm.text) data.message = mm.text;
+    await mcChatIns.run(/@/.test(mm.email) ? mm.email : null, mm.name || (mm.handle ? '@' + mm.handle : ''), mm.phone.replace(/[^\d+]/g, '').slice(0, 20) || null, JSON.stringify(data), now, /@/.test(mm.email) ? 1 : 0);
+  }
+  if (!mm.text) return { ok: true };
+  const id = Number(((await dmMsgIns.get(mm.sub, mm.channel, mm.dir, mm.text, JSON.stringify(meta || {}), now)) || {}).id);
+  await kvSet.run('manychat:dm:' + mm.channel, String(now));
+  return { ok: true, id };
+}
+async function manychatMessage(req, res) {
+  if (!await manychat.allowed(req)) { await kvSet.run('manychat:last_refused', String(Date.now())); return json(res, { error: 'Not allowed' }, 401); }
+  await kvSet.run('manychat:last_ok', String(Date.now()));
+  if (!auth.limit('manychat-message', 3000, 3600e3)) return json(res, { error: 'Too many requests' }, 429);
+  const mm = manychat.message(await jsonBody(req, 2e4)); if (mm.error) return json(res, { ok: false, error: mm.error }, 400);
+  return json(res, await recordDm(mm, { from: 'manychat' }));
+}
 async function manychatLead(req, res) {
   if (!await manychat.allowed(req)) { await kvSet.run('manychat:last_refused', String(Date.now())); return json(res, { error: 'Not allowed' }, 401); }
   await kvSet.run('manychat:last_ok', String(Date.now()));
   if (!auth.limit('manychat', 600, 3600e3)) return json(res, { error: 'Too many requests' }, 429);
   const r = manychat.parse(await jsonBody(req, 2e4)); if (r.error) return json(res, { ok: false, error: r.error }, 400);
   const { lead: l, guide } = r, now = Date.now();
+  if (l.data.subscriber_id) await recordDm({ sub: String(l.data.subscriber_id), channel: /insta/.test(l.data.channel) ? 'instagram' : l.data.channel === 'whatsapp' ? 'whatsapp' : 'messenger', name: l.name, handle: l.data.instagram || '', email: l.email, phone: String(l.data.phone || ''), text: guide ? 'Asked for ' + guide.title + ' (email ' + l.email + ')' : 'Left their details: ' + l.email + (l.data.phone ? ', ' + l.data.phone : ''), dir: 'bot' }, { lead: true }).catch(() => {});
   const reply = id => json(res, { ok: true, lead_id: id, guide_title: guide ? guide.title : '', guide_url: guide ? guide.url : '', signup_url: cfg.baseUrl + '/start?plan=Growth&utm_source=' + l.data.channel + '&utm_medium=dm&utm_campaign=manychat' });
   // The same person asking for the same thing again within 2 days (a repeat keyword, or a flow that posts twice): no second lead or welcome email.
   // A later yes to tips switches the follow-up emails on for the lead we already have.
