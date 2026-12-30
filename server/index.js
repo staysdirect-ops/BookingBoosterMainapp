@@ -695,9 +695,9 @@ async function route(req, res) {
   if ((mm0 = p.match(/^\/go\/vr\/([^/]+)$/))) { const to = await googleVr.landing(decodeURIComponent(mm0[1]), u.searchParams); return to ? redirect(res, to) : notFound(res); }
   // Channex tells us a booking came in on one of the sites; we read the details back from its feed.
   if (p === '/webhooks/channex' && m === 'POST') {
-    await jsonBody(req, 2e5).catch(() => null);
+    const hb = await jsonBody(req, 2e5).catch(() => null);
     if (!effects.channex.hookOk(req.headers['x-bb-hook'])) return notFound(res);
-    effects.channex.pull().catch(e => log('channex hook', e.message));
+    effects.channex.pull(hb).catch(e => log('channex hook', e.message));
     return json(res, { ok: true });
   }
   if (p === '/webhooks/manychat' && m === 'POST') return await manychatLead(req, res);
