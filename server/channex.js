@@ -123,7 +123,7 @@ module.exports = function ({ cfg, ws, db, log }) {
       for (let k = 0; k < DAYS; k++) {
         const d = ical.addDay(today, k);
         avail.push([d, bl.has(d) ? 0 : 1]);
-        if (prices) { const dow = new Date(d + 'T12:00:00Z').getUTCDay(); rates.push([d, ((+p.nightly || 0) + ([5, 6].includes(dow) ? +p.weekend || 0 : 0)).toFixed(2) + '/' + Math.max(1, +p.minNights || 1)]); }
+        if (prices) rates.push([d, (+BB.nightPrice(p, d) || 0).toFixed(2) + '/' + BB.nightMin(p, d)]);
       }
       const runs = list => { const r = []; for (const [d, v] of list) { const last = r[r.length - 1]; if (last && last.v === v && ical.addDay(last.to, 1) === d) last.to = d; else r.push({ from: d, to: d, v }); } return r; };
       out[p.id] = { m, avail: runs(avail), rates: prices ? runs(rates) : null };
@@ -136,31 +136,35 @@ module.exports = function ({ cfg, ws, db, log }) {
   // first set up, or when asked for (force), never on a timer.
   const expand = runs => { const m = new Map(); for (const r of runs || []) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) m.set(d, r.v); return m; };
   const changed = (prev, next) => { if (!prev) return next; const old = expand(prev); const out = []; for (const r of next) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) if (old.get(d) !== r.v) { const last = out[out.length - 1]; if (last && last.v === r.v && ical.addDay(last.to, 1) === d) last.to = d; else out.push({ from: d, to: d, v: r.v }); } return out; };
+  // All homes' changes go in one call for open nights and one for prices and minimum stays, as Channex asks.
   async function push(w, { force } = {}) {
     const i = w.state.integrations.find(x => x.id === 'hub'); const last = Object.assign({}, i.last || {}); const status = {}; const tasks = [];
+    const av = [], rs = [], props = new Set(), next = {}; const now = new Date().toISOString();
     for (const [pid, P] of Object.entries(plan(w))) {
-      const st = { checked: new Date().toISOString() }; const was = force ? {} : (last[pid] || {});
-      try {
-        const da = changed(was.avail, P.avail);
-        if (da.length) {
-          await ariSlot(P.m.property);
-          tasks.push(...taskOf(await api('POST', '/availability', { body: { values: da.map(r => ({ property_id: P.m.property, room_type_id: P.m.room, date_from: r.from, date_to: r.to, availability: r.v })) } })));
-        }
-        const dr = P.rates ? changed(was.rates, P.rates).filter(r => +r.v.split('/')[0] > 0) : [];
-        if (dr.length) {
-          await ariSlot(P.m.property);
-          tasks.push(...taskOf(await api('POST', '/restrictions', { body: { values: dr.map(r => { const [rate, min] = r.v.split('/'); return { property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to, rate, min_stay_arrival: +min }; }) } })));
-        }
-        last[pid] = { avail: P.avail, rates: P.rates || null, at: (da.length || dr.length) ? Date.now() : (was.at || Date.now()) };
-        st.ok = st.checked; if (da.length || dr.length) st.sent = { nights: da.length, prices: dr.length };
-      } catch (e) { st.error = 'The channel connection ' + e.message; log('channex push', w.id, pid, e.message); }
+      const was = force ? {} : (last[pid] || {});
+      const da = changed(was.avail, P.avail);
+      const dr = P.rates ? changed(was.rates, P.rates).filter(r => +r.v.split('/')[0] > 0) : [];
+      for (const r of da) av.push({ property_id: P.m.property, room_type_id: P.m.room, date_from: r.from, date_to: r.to, availability: r.v });
+      for (const r of dr) { const [rate, min] = r.v.split('/'); rs.push({ property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to, rate, min_stay_arrival: +min }); }
+      if (da.length || dr.length) props.add(P.m.property);
+      next[pid] = { avail: P.avail, rates: P.rates || null, at: (da.length || dr.length) ? Date.now() : (was.at || Date.now()), n: [da.length, dr.length] };
+    }
+    let err = null;
+    try {
+      if (av.length) { for (const pr of props) await ariSlot(pr); tasks.push(...taskOf(await api('POST', '/availability', { body: { values: av } }))); }
+      if (rs.length) { for (const pr of props) await ariSlot(pr); tasks.push(...taskOf(await api('POST', '/restrictions', { body: { values: rs } }))); }
+    } catch (e) { err = 'The channel connection ' + e.message; log('channex push', w.id, e.message); }
+    for (const [pid, n] of Object.entries(next)) {
+      const st = { checked: now };
+      if (err) st.error = err; else { st.ok = now; if (n.n[0] || n.n[1]) st.sent = { nights: n.n[0], prices: n.n[1] }; delete n.n; last[pid] = n; }
       status[pid] = st;
     }
     if (tasks.length) log('channex tasks', w.id, tasks.join(','));
     await save(w.id, x => {
       x.last = last; delete x.sent; x.status = Object.assign({}, x.status || {}, status);
-      const err = Object.values(x.status).map(v => v.error).find(Boolean) || null;
-      x.error = err; const s = w.state; if (!err) x.lastSync = s.today + 'T' + s.clock;
+      if (tasks.length) x.tasks = [{ at: now, ids: tasks, nights: av.length, prices: rs.length }].concat(x.tasks || []).slice(0, 30);
+      const e2 = Object.values(x.status).map(v => v.error).find(Boolean) || null;
+      x.error = e2; const s = w.state; if (!e2) x.lastSync = s.today + 'T' + s.clock;
     });
     return { tasks };
   }
@@ -228,11 +232,19 @@ module.exports = function ({ cfg, ws, db, log }) {
   }
 
   /* ---------- one workspace, from a change or the scheduled tick ---------- */
-  const running = new Map();
+  // Changes made close together (a host saving several prices in a row) wait a few seconds and go as one update.
+  // One run per workspace at a time; a run that has not started yet takes in every change made before it starts.
+  // The wait restarts with each new change, up to a minute in all, so a host editing several nights goes as one update.
+  const running = new Map(), waiting = new Map(), due = new Map();
   function run(w, opts = {}) {
+    const ms = +C.batchMs > 0 ? +C.batchMs : 0;
+    if (!opts.force && waiting.has(w.id)) { const d = due.get(w.id); if (d) d.at = Math.min(d.first + 60000, Date.now() + ms); return waiting.get(w.id); }
     const prev = running.get(w.id) || Promise.resolve();
-    const next = prev.then(() => runNow(w.id, opts)).catch(e => log('hub', w.id, e.message));
-    running.set(w.id, next); next.finally(() => { if (running.get(w.id) === next) running.delete(w.id); });
+    const d = { first: Date.now(), at: Date.now() + ms }; if (!opts.force) due.set(w.id, d);
+    const settle = async () => { while (ms && Date.now() < d.at) await sleep(Math.max(50, d.at - Date.now())); };
+    const next = prev.then(settle).then(() => { if (waiting.get(w.id) === next) { waiting.delete(w.id); due.delete(w.id); } return runNow(w.id, opts); }).catch(e => log('hub', w.id, e.message));
+    if (!opts.force) waiting.set(w.id, next);
+    running.set(w.id, next); next.finally(() => { if (running.get(w.id) === next) running.delete(w.id); if (waiting.get(w.id) === next) waiting.delete(w.id); });
     return next;
   }
   async function runNow(wid, opts) {

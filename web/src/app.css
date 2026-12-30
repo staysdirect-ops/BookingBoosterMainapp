@@ -290,6 +290,10 @@
 .x-app .a-cal-pi .a-row-t span { white-space: normal; }
 .x-app .a-cal-pa { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .x-app .a-cal-pa .input { width: 200px; height: 34px; padding: 6px 10px; font-size: 13.5px; }
+.x-app .a-cal-rates { flex-basis: 100%; padding-top: 10px; border-top: 1px solid color-mix(in oklab, var(--primary) 18%, transparent); font-size: 13.5px; }
+.x-app .a-cal-rates label { display: inline-flex; gap: 6px; align-items: center; }
+.x-app .a-cal-rates .input { width: 90px; }
+.x-app .a-cal-rates .a-in-pre { display: inline-flex; gap: 3px; align-items: center; }
 .x-app .a-row-m .btn { flex: none; }
 
 /* ---------- reservations, tables ---------- */
