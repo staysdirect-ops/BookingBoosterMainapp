@@ -82,6 +82,7 @@ const adminUi = require('./admin-shell');
 const social = require('./social')({ db });
 const adminContent = require('./admin-content');
 const adminUsers = require('./admin-users');
+const adminInbox = require('./admin-inbox'); // /admin/inbox and /admin/mail: the team's Unified Inbox and Mail workspace
 const stripeAuto = require('./stripe-auto').auto({ cfg, stripe, db, log });
 const flows = require('./flows')({ db, cfg, msg, auth, ws, leads, hostMail, stripe, log }); // sales automation flows, /admin/flows
 const emailOps = require('./email-ops')({ db, cfg, msg, log: (...a) => log(...a) }); // Resend key, domains, webhook, bounces, /admin/sending
@@ -982,6 +983,7 @@ async function route(req, res) {
   }
   if (p === '/admin/sites' || p.startsWith('/admin/sites/')) { if (!await isAdmin(req)) return notFound(res); if (await sitesAdmin(req).route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/outreach' || p.startsWith('/admin/outreach/')) { if (!await isAdmin(req)) return notFound(res); if (await outreachAdmin({ db, E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res); return; }
+  if (p === '/admin/inbox' || p.startsWith('/admin/inbox/') || p === '/admin/mail' || p.startsWith('/admin/mail/')) { if (!await isAdmin(req)) return notFound(res); if (await inbox().route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/manychat') { if (!await isAdmin(req)) return notFound(res); return await manychatAdmin(req, res, m, u); }
   if (p === '/admin/sales' || p.startsWith('/admin/sales/')) { if (!await isAdmin(req)) return notFound(res); if (await sales(req).route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/dialler' || p.startsWith('/admin/dialler/')) { if (!await isAdmin(req)) return notFound(res); if (await dialler(req)(req, res, p, m, u) === false) return notFound(res); return; }
@@ -1250,6 +1252,8 @@ const isAdminEmail = async email => { email = String(email || '').toLowerCase();
   const r = await db.prepare('SELECT v FROM kv WHERE k = ?').get('config:admins'); return !!r && String(r.v).toLowerCase().split(/[\s,]+/).includes(email); };
 const isAdmin = async req => { const u = await me(req); return isAdminEmail(u && u.email); };
 const emailFinder = require('./email-finder')({ db, log });
+let inboxMod = null;
+const inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log }));
 const sales = req => require('./sales')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (((req && await me(req)) || {}).email) });
 const dialler = req => require('./dialler')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, log, email: async () => ((await me(req)) || {}).email });
 const sitesAdmin = req => require('./admin-sites')({ db, ws, urls, ui: adminUi, E, send, redirect, formBody, email: async () => ((await me(req)) || {}).email });
@@ -1666,6 +1670,7 @@ async function runTick(t) {
   bg('host email', hostMail.run(t));
   bg('campaigns', campaigns.run(t));
   bg('flows', flows.run(t));
+  bg('team mail', inbox().run(t)); // emails the team scheduled in /admin/mail
   if (last.domains === t) bg('tps', dialler(null).screen(25)); // TPS and CTPS screening before anyone calls (only with an API key, within the monthly cap)
   if (last.domains === t) bg('sales', sales(null).nextSteps(t));
   if (!process.env.TEST_SQL || process.env.EMAIL_FINDER === '1') bg('email finder', emailFinder.run(15, 5).then(() => emailFinder.companies(15, 5))); // public contact emails for the call list, from hosts' own websites (research only, sends nothing) // every open deal keeps a next step (every 10 minutes)
