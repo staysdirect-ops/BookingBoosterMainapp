@@ -898,12 +898,13 @@ async function route(req, res) {
     if (p === '/sitemap.xml') return send(res, 200, seo.sitemapFor(w.state, [[prop, canonical]], [canonical + 'llms.txt']), 'application/xml');
     if (p === '/llms.txt') return send(res, 200, seo.llms(w.state, prop, canonical), 'text/plain; charset=utf-8');
     if (p === '/' + seo.indexNowKey(cfg.secret, w.id) + '.txt') return send(res, 200, seo.indexNowKey(cfg.secret, w.id), 'text/plain; charset=utf-8');
+    if (p === '/terms' || p === '/privacy') return send(res, 200, GUEST_LEGAL[p.slice(1)](w.state, prop, canonical), 'text/html; charset=utf-8');
     if (p === '/' || p === '/book') return await sitePage(res, w, prop, canonical, host.replace(/:\d+$/, ''), req);
     return notFound(res);
   }
 
   /* property sites on the main domain: /s/<host>/<home> */
-  if ((mm = p.match(/^\/s\/([a-z0-9-]+)(?:\/([^/]+))?(\/llms\.txt|\/sitemap\.xml)?\/?$/))) {
+  if ((mm = p.match(/^\/s\/([a-z0-9-]+)(?:\/([^/]+))?(\/llms\.txt|\/sitemap\.xml|\/terms|\/privacy)?\/?$/))) {
     const r = await ws.bySlug(mm[1]); if (!r) return notFound(res);
     const w = await ws.open(r.id); w.catchUp();
     if (mm[2] === seo.indexNowKey(cfg.secret, w.id) + '.txt' && !mm[3]) return send(res, 200, seo.indexNowKey(cfg.secret, w.id), 'text/plain; charset=utf-8');
@@ -915,6 +916,7 @@ async function route(req, res) {
     if (building(prop) && !await previewer(req, w)) return comingSoon(res, w);
     if (mm[3] === '/llms.txt' || mm[2] === 'llms.txt') return send(res, 200, seo.llms(w.state, prop, canonical), 'text/plain; charset=utf-8');
     if (!mm[2]) return redirect(res, canonical);
+    if (mm[3] === '/terms' || mm[3] === '/privacy') return send(res, 200, GUEST_LEGAL[mm[3].slice(1)](w.state, prop, canonical), 'text/html; charset=utf-8');
     return await sitePage(res, w, prop, canonical, null, req);
   }
 
@@ -1549,7 +1551,11 @@ async function saveAccountDetails(wid, d) {
   for (const c of changes) await auth.setEmail(c.u.id, c.email, c.name);
   const first = changes.find(c => c.u.id === (people[0] || {}).id), email = first ? first.email : w.state.account.email;
   const before = w.state.account.email, beforeBiz = w.state.account.business;
-  await ws.act(wid, 'updateAccount', [{ owner, business, phone, email }]);
+  // what guests see on the booking sites (guest-legal.js): left as they were when a form does not send them
+  const keep = (k, n) => String(d[k] == null ? (w.state.account[k] || '') : d[k]).replace(/[<>]/g, '').trim().slice(0, n);
+  const address = keep('address', 200), contactEmail = keep('contactEmail', 160), contactPhone = keep('contactPhone', 30);
+  if (contactEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contactEmail)) return 'Enter a valid email for guests, or leave it empty to use your sign-in email.';
+  await ws.act(wid, 'updateAccount', [{ owner, business, phone, email, address, contactEmail, contactPhone }]);
   if (slug !== w.slug) { await ws.renameSlug(wid, slug); log('account', wid, 'web address', w.slug, '->', slug); }
   const r = await ws.row(wid); // keep the plan's Stripe customer in step, so receipts go to the right place
   if (r && r.stripe_customer && stripe.enabled && (email !== before || business !== beforeBiz)) { try { await stripe.api('POST', '/customers/' + r.stripe_customer, { email, name: business }); } catch (e) { log('account', 'stripe customer', e.message); } }
@@ -1560,7 +1566,8 @@ async function accountPage(w, sess, note, err) {
   const msgs = { saved: 'Saved.', password: 'Password changed. Other devices have been signed out.', emails: 'Email choices saved.' };
   const pr = await hostMail.prefs(w.id), box = (name, on, label) => '<label style="display:flex;gap:10px;align-items:flex-start;font-weight:500"><input type="checkbox" name="' + name + '"' + (on ? ' checked' : '') + ' style="margin-top:4px">' + label + '</label>';
   return authPage('Account', '<h1>Your account</h1><p>' + E(a.business) + '</p>' + (err ? '<p class="err" role="alert">' + E(err) + '</p>' : '') + (msgs[note] ? '<p class="ok">' + E(msgs[note]) + '</p>' : '') +
-    '<form class="card" method="post" action="/app/account/profile"><b>Details</b>' + inp('Your name', 'owner', a.owner, 'text', ' required autocomplete="name"') + inp('Business name', 'business', a.business, 'text', ' required') + inp('Email you sign in with', 'email', sess.email, 'email', ' required autocomplete="email"') + inp('Phone (optional, so we can help you quickly)', 'phone', a.phone, 'tel', ' autocomplete="tel"') +
+    '<form class="card" method="post" action="/app/account/profile"><b>Details</b>' + inp('Your name', 'owner', a.owner, 'text', ' required autocomplete="name"') + inp('Business name', 'business', a.business, 'text', ' required') + inp('Email you sign in with', 'email', sess.email, 'email', ' required autocomplete="email"') + inp('Phone (optional, so we can help you quickly)', 'phone', a.phone, 'tel', ' autocomplete="tel"') + '<p style="margin:14px 0 4px"><b>Shown to guests</b></p><p style="margin:0 0 10px"><small>The law asks booking sites to show who guests are booking with and how to reach them, before they pay. These appear at the bottom of your booking sites and on their booking terms and privacy pages.</small></p>' +
+      inp('Business address (a postal address, not the home’s door code)', 'address', a.address, 'text', ' autocomplete="street-address" maxlength="200"') + inp('Email for guests (leave empty to use your sign-in email)', 'contactEmail', a.contactEmail, 'email', '') + inp('Phone for guests (optional)', 'contactPhone', a.contactPhone, 'tel', '') +
     inp('Web address of your booking sites', 'slug', w.slug, 'text', ' required pattern="[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" autocapitalize="off" spellcheck="false"') + '<p style="margin:-6px 0 12px"><small>' + E(cfg.baseUrl.replace(/^https?:\/\//, '')) + '/s/<b>' + E(w.slug) + '</b>/… Lowercase letters, numbers and hyphens. Old links keep working if you change it.</small></p>' + '<button>Save details</button></form>' +
     '<form class="card" method="post" action="/app/account/password"><b>Password</b>' + inp('Current password', 'current', '', 'password', ' required autocomplete="current-password"') + inp('New password (at least 10 characters)', 'next', '', 'password', ' required minlength="10" autocomplete="new-password"') + '<button>Change password</button></form>' +
     '<form class="card" id="emails" method="post" action="/app/account/emails"><b>Emails from us</b>' + box('report', pr.report, 'The Monday report: last week’s bookings, direct revenue and site visits') + box('setup', pr.setup, 'Setup tips in your first month') + box('news', pr.news, 'News and offers from Bookingbooster, now and then') +
@@ -1575,7 +1582,7 @@ async function accountPost(req, res, p, w, sess) {
   const f = await formBody(req); const page = async (err, status) => send(res, status || 400, await accountPage(w, sess, null, err));
   if (p === '/app/account/profile') {
     const owner = String(f.owner || '').trim().slice(0, 80);
-    const e = await saveAccountDetails(w.id, { owner, business: f.business, phone: f.phone, slug: f.slug, users: [{ id: sess.user_id, email: f.email, name: owner }] });
+    const e = await saveAccountDetails(w.id, { owner, business: f.business, phone: f.phone, address: f.address, contactEmail: f.contactEmail, contactPhone: f.contactPhone, slug: f.slug, users: [{ id: sess.user_id, email: f.email, name: owner }] });
     if (e) return await page(e);
     return redirect(res, '/app/account?msg=saved');
   }
@@ -1635,6 +1642,7 @@ async function creditCard(w, sp) {
     status + used + '<p style="margin:6px 0 0"><small>Each AI action is charged by how much AI work it takes' + (c.markup === 1 ? ', at the price the AI provider charges us' : '') + '. A reply draft is usually under 1p; a full site design is usually under £1.</small></p>' + hist + form + '</div>';
 }
 const LEGAL = require('./legal')(cfg, E);
+const GUEST_LEGAL = require('./guest-legal'); // booking terms and privacy notice on every booking site
 function staticPage(p) {
   if (p === '/help') return '<h1>Help</h1><p>Answers to the questions hosts ask most.</p><div class="card"><b>Use your own domain</b><p style="margin:6px 0 0">In your console, open Website &amp; SEO and type your domain under Your web address. We show you the DNS records to add where you bought it. Your site switches over by itself once we can see them, often within an hour.</p></div><div class="card"><b>Stop double bookings</b><p style="margin:6px 0 0">In Connections, paste the calendar link (iCal) from your channel manager, Airbnb, Vrbo or Booking.com. Then copy your home’s Bookingbooster calendar link and paste it into the same site, so dates booked direct close there too.</p></div><div class="card"><b>Put it on your phone</b><p style="margin:6px 0 0">Open ' + E(cfg.baseUrl.replace(/^https?:\/\//, '')) + '/app/phone on your phone and sign in. On an iPhone, tap Share then Add to Home Screen. On Android, tap the menu then Install app. It opens like any other app.</p></div><div class="card"><b>Get paid</b><p style="margin:6px 0 0">Switch on Stripe in Connections. Guests pay you directly and payouts reach your bank in about two working days.</p></div><p><a href="mailto:' + E(cfg.company.support) + '">Email us</a></p>';
   if (p === '/privacy') return LEGAL.privacy;

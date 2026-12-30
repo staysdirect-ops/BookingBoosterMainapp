@@ -461,7 +461,6 @@
     airbnb: { url: 'https://www.airbnb.co.uk/rooms/48213907', name: 'Bracken Howe Cottage', area: 'Keswick, Cumbria', nightly: 165, sleeps: 6, bedrooms: 3, pets: true, theme: 'cabin' },
     vrbo: { name: 'Gull Rock Cottage', area: 'Padstow, Cornwall', nightly: 195, sleeps: 4, bedrooms: 2, pets: false, theme: 'lake' },
   };
-  const IMPORTS = [['image', 'Photos', '38 photos, sorted by room'], ['star', 'Reviews', '212 reviews, 4.9 average'], ['list', 'House rules', 'Quiet hours, pets, max guests'], ['tag', 'Prices', 'Nightly rates, cleaning fee, minimum stay'], ['home', 'Amenities', '16 amenities and the home description']];
   const LAUNCH = ['Publishing your site', 'Writing 6 local SEO pages', 'Adding AI-ready answers', 'Setting up guest check-in', 'Starting your guest list'];
   const CONNECT = [
     ['stripe', 'card', 'Stripe payments', 'Required', 'Take cards, Apple Pay and Google Pay into your own Stripe account, and save deposit cards there. Stripe pays out to your UK bank.', ['Accept payments for your bookings', 'Place and release security deposit holds', 'Send payouts to your bank account']],
@@ -533,17 +532,6 @@
         '<li><b>We set up the padlock</b><span>A free security certificate (HTTPS) is added automatically, so guests see <span class="mono">https://' + esc(h) + '</span>.</span></li>' +
       '</ol></div>';
   }
-  function startImport(inst) {
-    const ob = inst.st.ob; ob.importN = 0; ob.imported = false; ob.importedFrom = ob.url;
-    const S = SAMPLES[ob.source];
-    const t = () => later(inst, 430, () => {
-      ob.importN++;
-      if (ob.importN >= IMPORTS.length) { later(inst, 350, () => { ob.imported = true; ob.d = { name: S.name, area: S.area, nightly: S.nightly, sleeps: S.sleeps, bedrooms: S.bedrooms, pets: S.pets }; ob.theme = S.theme; ob.dq = ''; ob.dRes = null; ob.domain = ''; inst.render(); }); }
-      else t();
-      inst.render();
-    });
-    t();
-  }
   function validDetails(d) {
     if (!String(d.name).trim()) return 'Give your home a name.';
     if (!String(d.area).trim()) return 'Add the town or area your home is in.';
@@ -554,18 +542,17 @@
   }
   function buildData(ob) {
     const d = ob.d, tn = town(d.area), beds = +d.bedrooms, sleeps = +d.sleeps;
-    const first = d.name.trim().split(' ')[0];
     // Headlines state only what the host told us (the town): the theme is a look, not a fact about the home.
     const H = { cabin: 'A cosy base for exploring ' + tn + '.', lake: 'Slow mornings and easy days in ' + tn + '.', city: 'A comfortable stay in ' + tn + '.' };
-    const AM = { cabin: ['Hot tub', 'Wood burner', 'Fell views'], lake: ['Sea view', 'Harbour five minutes’ walk', 'Garden with fire pit'], city: ['King-size bed', 'Espresso machine', 'Washer-dryer'] }[ob.theme];
     return {
       name: d.name.trim(), short: d.name.trim().split(' ').slice(0, 2).join(' '), theme: ob.theme, domain: ob.domain, nightly: +d.nightly, maxGuests: sleeps, bedrooms: beds, baths: Math.max(1, Math.round(beds / 2)),
       petsAllowed: !!d.pets, petFee: d.pets ? 30 : 0, area: d.area.trim(), color: THEMES[ob.theme].color,
       headline: H[ob.theme], sub: beds + ' bedroom' + (beds === 1 ? '' : 's') + ' · sleeps ' + sleeps + ' · ' + tn,
       about: d.name.trim() + ' sleeps ' + sleeps + ' across ' + beds + ' bedroom' + (beds === 1 ? '' : 's') + ' in ' + tn + '. Book direct here to skip the platform service fee and talk to your host yourself.',
-      amenities: AM.concat(['Fast Wi-Fi', d.pets ? 'Dogs welcome' : 'Free parking', 'Self check-in']),
-      rules: ['Quiet hours are 10pm to 8am.', 'No parties or events, and no more than ' + sleeps + ' guests overnight.', d.pets ? 'One dog is welcome (£30 pet fee).' : 'Sorry, no pets at this home.'],
-      address: (1 + hash(d.name) % 60) + ' ' + first + ' Lane, ' + tn + (county(d.area) ? ', ' + county(d.area) : ''), reviews: 212, rating: 4.9,
+      // only what the host told us: amenities, rules and the address are theirs to add in the console, and reviews are earned
+      amenities: d.pets ? ['Dogs welcome'] : [],
+      rules: ['No more than ' + sleeps + ' guests overnight.', d.pets ? 'Dogs are welcome (£30 pet fee).' : 'Sorry, no pets at this home.'],
+      address: '', reviews: 0, rating: 0,
     };
   }
   const REAL = () => !!(BB.BOOT && BB.BOOT.mode === 'marketing');
@@ -635,15 +622,14 @@
   function obStep(inst) {
     const ob = inst.st.ob, u = inst.uid, d = ob.d;
     switch (ob.step) {
-      case 1: return '<h1 class="s-ob-h">Paste your Airbnb or Vrbo listing link.</h1><p class="s-ob-sub">We copy your photos, reviews and house rules to start your site. We don’t connect to the platform, and nothing changes on your listing.</p>' +
+      // We cannot copy a listing from Airbnb or Vrbo automatically, so this step says so and never fills in a made-up home.
+      case 1: return '<h1 class="s-ob-h">Your listing link, if you have one.</h1><p class="s-ob-sub">We can’t copy your listing from Airbnb or Vrbo automatically, so on the next step you fill in your home’s details yourself. Paste the link here so we have it on file. Nothing changes on your listing.</p>' +
         '<form data-form="url" novalidate class="s-ob-form"><label class="s-f s-f-big"><span>Listing link</span><span class="s-inwrap">' + icon('globe') + '<input id="s-ob-url-' + u + '" data-ob="url" type="url" inputmode="url" value="' + esc(ob.url) + '" placeholder="https://www.airbnb.co.uk/rooms/…" autocomplete="off" aria-invalid="' + !!ob.urlErr + '"></span></label>' +
         (ob.urlErr ? '<p class="s-err" role="alert">' + esc(ob.urlErr) + '</p>' : '') +
-        '<div class="s-ob-alt"><button type="button" class="btn ghost" data-act="sample">' + icon('spark') + 'Use a sample listing</button><span class="muted">Find it in the Airbnb app under Listings, then Share.</span></div>' +
-        '<div class="s-ob-nav"><span></span><button class="btn primary lg" type="submit">Import my listing' + icon('arrow') + '</button></div></form>';
-      case 2: if (!ob.imported) return '<h1 class="s-ob-h">Importing your listing…</h1><p class="s-ob-sub">This takes about a minute on a real listing.</p>' +
-        '<ul class="s-imp">' + IMPORTS.map(([ic, t, sub], i) => '<li class="' + (i < ob.importN ? 'done' : i === ob.importN ? 'on' : '') + '"><span class="s-imp-ic">' + (i < ob.importN ? icon('check') : i === ob.importN ? '<i class="s-spin"></i>' : icon(ic)) + '</span><span><b>' + t + '</b><em>' + (i < ob.importN ? sub : i === ob.importN ? 'Importing…' : 'Waiting') + '</em></span></li>').join('') + '</ul>' +
-        '<div class="s-prog s-prog-lg"><i style="width:' + (100 * ob.importN / IMPORTS.length) + '%"></i></div>';
-        return '<h1 class="s-ob-h">Here is what we found. Check the details.</h1><p class="s-ob-sub">Copied 38 photos, 212 reviews, house rules and your prices. Edit anything that looks off.</p>' +
+        '<div class="s-ob-alt">' + (REAL() ? '' : '<button type="button" class="btn ghost" data-act="sample">' + icon('spark') + 'Fill in a sample home</button>') + '<span class="muted">Find it in the Airbnb app under Listings, then Share. No listing? Leave it empty.</span></div>' +
+        '<div class="s-ob-nav"><span></span><button class="btn primary lg" type="submit">Next: your home’s details' + icon('arrow') + '</button></div></form>';
+      case 2:
+        return '<h1 class="s-ob-h">' + (ob.sample ? 'A sample home, to try the steps.' : 'Tell us about your home.') + '</h1><p class="s-ob-sub">' + (ob.sample ? 'These details are made up for the demo. Change any of them.' : 'The basics guests see first. You add photos, amenities, house rules and prices for single dates in your console afterwards.') + '</p>' +
         '<form data-form="details" novalidate class="s-ob-form"><div class="s-grid2">' +
           '<label class="s-f s-span2"><span>Home name</span><input id="s-d-name-' + u + '" data-d="name" value="' + esc(d.name) + '" maxlength="48"></label>' +
           '<label class="s-f s-span2"><span>Town and county</span><input id="s-d-area-' + u + '" data-d="area" value="' + esc(d.area) + '" maxlength="60"></label>' +
@@ -652,7 +638,6 @@
           '<label class="s-f"><span>Bedrooms</span><input id="s-d-bedrooms-' + u + '" data-d="bedrooms" type="number" inputmode="numeric" min="0" max="12" value="' + esc(d.bedrooms) + '"></label>' +
           '<div class="s-f"><span id="s-pets-l-' + u + '">Pets allowed</span><div class="s-switchrow"><button type="button" class="switch" role="switch" id="s-d-pets-' + u + '" data-act="pets" aria-checked="' + !!d.pets + '" aria-labelledby="s-pets-l-' + u + '"></button><span>' + (d.pets ? 'Yes, £30 pet fee' : 'No pets') + '</span></div></div>' +
         '</div>' +
-        '<div class="s-imported">' + IMPORTS.map(([ic, t, sub]) => '<span>' + icon('check') + sub + '</span>').join('') + '</div>' +
         (ob.dErr ? '<p class="s-err" role="alert">' + esc(ob.dErr) + '</p>' : '') +
         navRow('Looks right') + '</form>';
       case 3: return '<h1 class="s-ob-h">Choose a look.</h1><p class="s-ob-sub">Each theme is built for booking: fast, mobile first and easy for search engines and AI to read. You can change it any time.</p>' +
@@ -778,7 +763,7 @@
         '<div class="s-done-copy"><span class="s-burst">' + icon('check') + '</span><p class="eyebrow">' + esc(p.name) + '</p><h1 class="s-ob-h s-done-h">Your site is live.</h1>' +
         (ob.dMode === 'own' ? '<p class="s-ob-sub">Guests can book <b>' + esc(p.name) + '</b> on your free address right now, with no platform fee. Add the DNS records shown in your console and your site moves to <b class="s-dom-live">' + esc(p.domain) + '</b> by itself.</p>' : '<p class="s-ob-sub">Guests can book <b>' + esc(p.name) + '</b> at <b class="s-dom-live">' + esc(p.domain) + '</b> right now, with no platform fee. We also told your console, so it is ready when you log in.</p>') +
         '<div class="s-cta"><button class="btn primary lg"' + go('property', { propertyId: p.id }) + '>' + icon('out') + 'Open your site</button><button class="btn lg"' + go('app', { view: 'website' }) + '>' + icon('dash') + 'Go to your console</button></div>' +
-        '<div class="s-done-stats"><span><b class="num">' + p.reviews + '</b>reviews imported</span><span><b class="num">6</b>SEO pages for ' + esc(town(p.area)) + '</span><span><b class="num">' + $(Math.round(p.nightly * 0.155 * 3)) + '</b>kept on a 3-night stay</span></div>' +
+        '<div class="s-done-stats"><span><b class="num">' + p.maxGuests + '</b>guests it sleeps</span><span><b class="num">6</b>SEO pages for ' + esc(town(p.area)) + '</span><span><b class="num">' + $(Math.round(p.nightly * 0.155 * 3)) + '</b>kept on a 3-night stay</span></div>' +
         '<button class="btn ghost s-again" data-act="again">' + icon('plus') + 'Add another home</button></div>' +
         '<div class="s-done-r">' + miniSite({ theme: p.theme, name: p.name, domain: p.domain, price: p.nightly, save: Math.round(p.nightly * 3 * 0.142), cls: 's-done-browser' }) +
         '<div class="s-auto"><h2>What Bookingbooster now does for you</h2><ul>' + auto.map(([ic, t, ok, ai]) => '<li class="' + (ok ? 'ok' : 'wait') + '"><span>' + icon(ok ? 'check' : ic) + '</span>' + (ai ? BB.aiText(t) : esc(t)) + '</li>').join('') + '</ul>' + BB.aiTm() + '</div></div>' +
@@ -885,7 +870,8 @@
         else if (a === 'menu') inst.set({ menu: !inst.st.menu });
         else if (a === 'home' && SETUP()) return; // after payment there is no marketing page to go back to
         else if (a === 'home') { clearTimers(inst); if (ob.launchN >= 0 && ob.step === 7) ob.launchN = -1; BB.go('site', { view: 'home' }); }
-        else if (a === 'sample') { ob.url = SAMPLES.airbnb.url; ob.urlErr = ''; ob.source = 'airbnb'; ob.step = 2; startImport(inst); inst.render(); }
+        else if (a === 'sample') { const S = SAMPLES.airbnb; ob.url = ''; ob.urlErr = ''; ob.source = ''; ob.sample = true; ob.step = 2; ob.imported = true; ob.importedFrom = '';
+          ob.d = { name: S.name, area: S.area, nightly: S.nightly, sleeps: S.sleeps, bedrooms: S.bedrooms, pets: S.pets }; ob.theme = S.theme; ob.dq = ''; ob.dRes = null; ob.domain = ''; inst.render(); }
         else if (a === 'back') { clearTimers(inst); if (ob.step === 2 && !ob.imported) ob.importedFrom = ''; ob.dState = ob.dState === 'checking' ? 'idle' : ob.dState; ob.conn = mapConn(ob.conn); ob.step = prevStep(ob.step); inst.render(); scrollTopOb(); }
         else if (a === 'pets') { ob.d.pets = !ob.d.pets; inst.render(); }
         else if (a === 'addon') { ob.addon = !ob.addon; if (!ob.addon) ob.allCh = false; inst.render(); }
@@ -932,9 +918,8 @@
         if (kind === 'ai') { runAi(inst); return; }
         if (kind === 'url') {
           const src = parseListing(ob.url || '');
-          if (!ob.url.trim()) { ob.urlErr = 'Paste the link to your Airbnb or Vrbo listing, or use a sample listing.'; inst.render(); return; }
-          if (!src) { ob.urlErr = 'That does not look like an Airbnb or Vrbo listing link. It should look like airbnb.co.uk/rooms/12345 or vrbo.com/12345.'; inst.render(); return; }
-          ob.source = src; ob.urlErr = ''; ob.step = 2; if (ob.importedFrom !== ob.url || !ob.imported) startImport(inst); inst.render(); scrollTopOb(); return;
+          if (ob.url.trim() && !src) { ob.urlErr = 'That does not look like an Airbnb or Vrbo listing link. It should look like airbnb.co.uk/rooms/12345 or vrbo.com/12345. Or leave it empty.'; inst.render(); return; }
+          ob.source = src || ''; ob.urlErr = ''; ob.step = 2; ob.imported = true; ob.importedFrom = ob.url.trim(); inst.render(); scrollTopOb(); return;
         }
         if (kind === 'details') { const e = validDetails(ob.d); if (e) { ob.dErr = e; inst.render(); return; } ob.step = 3; inst.render(); scrollTopOb(); return; }
         if (kind === 'domain') { checkDomain(inst); return; }
