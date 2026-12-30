@@ -217,3 +217,25 @@ test('the team settings page shows the channel key status and the Google feed li
     assert.equal((await t2.call('/feeds/google-vr/' + m[1] + '/pos.xml')).status, 200, 'the shown link works');
   } finally { t2.stop(); }
 });
+
+test('only the nights that changed are sent, and a busy Channex is retried rather than dropped', async () => {
+  const { w, cx, cfg } = rig({ paying: [{ addon: true }], minHosts: 0 });
+  cfg.channex.retryWaits = [5, 5, 5];
+  const s = w.state; let busy = 2;
+  const f = fakeFetch([c => c.path === '/api/v1/availability' && busy > 0 && c.body.values.length < 5 ? (busy--, [429, { errors: { code: 'rate_limited' } }]) : undefined].concat(channexApi([])));
+  try {
+    w.BB.act.joinAllChannels(false); w.drainEffects(); await cx.gate(true); await cx.run(w);
+    const p = s.properties[0]; const i = w.BB.q.integration('hub');
+    const free = k => { for (; k < 300; k++) { const d = ical.addDay(s.today, k); if (!w.BB.q.blocked(p.id).has(d)) return d; } };
+    const d = free(200);
+    const n0 = f.calls.length;
+    w.BB.act.addBlock ? w.BB.act.addBlock(p.id, d, ical.addDay(d, 1), 'Owner stay') : s.blocks.push({ propertyId: p.id, from: d, to: ical.addDay(d, 1) });
+    await cx.run(w);
+    const av = f.calls.slice(n0).filter(c => c.path === '/api/v1/availability');
+    assert.equal(av.length, 3, 'two 429 answers, then it went through');
+    const ok = av[av.length - 1].body.values;
+    assert.deepEqual(ok.map(v => [v.date_from, v.date_to, v.availability]), [[d, d, 0]], 'only the one night that closed');
+    assert.equal(ok[0].property_id, i.map[p.id].property);
+    assert.ok(!i.error, 'no error once it went through');
+  } finally { f.restore(); }
+});
