@@ -294,3 +294,26 @@ test('prices and minimum stays set on the calendar go out as only those nights, 
     assert.deepEqual(back.map(x => [x.date_from, x.rate]), [[d1, w.BB.nightPrice(p, d1).toFixed(2)]], 'back to the usual price');
   } finally { f.restore(); }
 });
+
+test('webhook: on Supabase it goes straight to the function, and a changed secret repairs the same webhook', async () => {
+  const { db, cfg, cx } = rig();
+  cfg.serverless = true; cfg.supabaseUrl = 'https://proj.supabase.co'; cfg.channex.always = true;
+  const f = fakeFetch([c => c.method === 'POST' && c.path === '/api/v1/webhooks' ? [201, { data: { id: 'hook-1' } }] : undefined,
+                       c => c.method === 'PUT' && c.path === '/api/v1/webhooks/hook-1' ? [200, { data: { id: 'hook-1' } }] : undefined]);
+  try {
+    await cx.ensureHook();
+    const made = f.calls.filter(c => c.path.startsWith('/api/v1/webhooks'));
+    assert.strictEqual(made.length, 1); assert.strictEqual(made[0].method, 'POST');
+    assert.strictEqual(made[0].body.webhook.callback_url, 'https://proj.supabase.co/functions/v1/bb/webhooks/channex');
+    const first = made[0].body.webhook.headers['x-bb-hook'];
+    assert.ok(cx.hookOk(first));
+    await cx.ensureHook(); // nothing changed: no call
+    assert.strictEqual(f.calls.filter(c => c.path.startsWith('/api/v1/webhooks')).length, 1);
+    cfg.channex.hookSecret = 'a-new-secret-0123456789abcdef0123456789'; // the secret changed
+    await cx.ensureHook();
+    const fix = f.calls.filter(c => c.path.startsWith('/api/v1/webhooks'))[1];
+    assert.strictEqual(fix.method, 'PUT'); assert.strictEqual(fix.path, '/api/v1/webhooks/hook-1');
+    assert.strictEqual(fix.body.webhook.headers['x-bb-hook'], 'a-new-secret-0123456789abcdef0123456789');
+    assert.ok(!JSON.stringify([...db.kv.values()]).includes('a-new-secret'), 'the secret itself is not stored');
+  } finally { f.restore(); }
+});

@@ -210,13 +210,23 @@ module.exports = function ({ cfg, ws, db, log }) {
   }
 
   /* ---------- webhook: a nudge, then we read the feed ---------- */
+  // Where Channex sends booking webhooks. On Supabase we give the function's own address: the website's front proxy
+  // turns Channex's calls away (401), so they never reached us through booking-booster.co.uk.
+  const hookUrl = () => C.hookUrl || (cfg.serverless && cfg.supabaseUrl ? cfg.supabaseUrl.replace(/\/$/, '') + '/functions/v1/bb' : cfg.baseUrl) + '/webhooks/channex';
+  // Registers the webhook once, and repairs it when the address or the secret header changes (a changed secret meant
+  // every delivery was refused). The secret itself is never stored, only a short fingerprint of it.
   async function ensureHook() {
     if (!ready() || !cfg.baseUrl || /localhost|127\.0\.0\.1/.test(cfg.baseUrl)) return;
-    const r = await kvGet.get('channex:hook'); if (r && JSON.parse(r.v).base === base()) return;
+    const url = hookUrl(), fp = crypto.createHash('sha256').update(hookSecret()).digest('hex').slice(0, 12);
+    const r = await kvGet.get('channex:hook'), old = r ? JSON.parse(r.v) : null;
+    if (old && old.base === base() && old.url === url && old.fp === fp) return;
+    const body = { webhook: { callback_url: url, event_mask: 'booking_new;booking_modification;booking_cancellation', is_global: true, is_active: true, send_data: false, headers: { 'x-bb-hook': hookSecret() } } };
     try {
-      const j = await api('POST', '/webhooks', { body: { webhook: { callback_url: cfg.baseUrl + '/webhooks/channex', event_mask: 'booking_new;booking_modification;booking_cancellation', is_global: true, is_active: true, send_data: false, headers: { 'x-bb-hook': hookSecret() } } } });
-      await kvSet.run('channex:hook', JSON.stringify({ base: base(), id: idOf(j) }));
-    } catch (e) { log('channex hook', e.message); if (e.status === 422) await kvSet.run('channex:hook', JSON.stringify({ base: base(), id: null, note: e.message })); }
+      let j = null;
+      if (old && old.base === base() && old.id) j = await api('PUT', '/webhooks/' + old.id, { body }).catch(e => { if (e.status === 404) return null; throw e; });
+      if (!j) j = await api('POST', '/webhooks', { body });
+      await kvSet.run('channex:hook', JSON.stringify({ base: base(), id: idOf(j) || (old && old.id) || null, url, fp }));
+    } catch (e) { log('channex hook', e.message); if (e.status === 422) await kvSet.run('channex:hook', JSON.stringify({ base: base(), id: null, url, fp, note: e.message })); }
   }
   const hookOk = h => { const a = Buffer.from(String(h || '')), b = Buffer.from(hookSecret()); return a.length === b.length && crypto.timingSafeEqual(a, b); };
 

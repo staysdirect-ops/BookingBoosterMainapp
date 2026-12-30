@@ -1679,7 +1679,7 @@ async function runTick(t) {
   bg('email retry', msg.retryDue(t)); // emails that hit a temporary error
   bg('email setup', emailOps.ensure(t)); // Resend domains and webhook once a key is set
   const cx = effects.channex;
-  if (cx.ready()) { const g = await cx.gate(ical); if (g.live) { bg('channex feed', cx.pull()); if (daily || ical) bg('channex hook', cx.ensureHook()); } }
+  if (cx.ready()) { const g = await cx.gate(ical); if (g.live) { bg('channex feed', cx.pull()); bg('channex hook', cx.ensureHook()); } } // the hook check is a kv read each tick; it calls Channex only when the hook is missing or out of date
   for (const id of await ws.liveIds()) {
     try {
       const w = await ws.open(id); if (!w) continue;

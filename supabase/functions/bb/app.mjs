@@ -15358,7 +15358,7 @@ var require_config = __commonJS({
       // the partner name Google gives us in Hotel Center
       // All channels (server/channex.js): Bookingbooster's own Channex account. Switches on by itself once CHANNEX_MIN_HOSTS
       // hosts pay for the add-on (enough to cover Channex's monthly fee); CHANNEX_ALWAYS_ON=1 skips that wait.
-      channex: { key: (E.CHANNEX_API_KEY || "").trim(), base: E.CHANNEX_BASE || "https://staging.channex.io", minHosts: Math.max(0, +(E.CHANNEX_MIN_HOSTS || 9)), always: E.CHANNEX_ALWAYS_ON === "1", frameBase: E.CHANNEX_FRAME_BASE || "", hookSecret: E.CHANNEX_WEBHOOK_SECRET || "", onSale: E.CHANNEX_ON_SALE === "1", batchMs: E.CHANNEX_BATCH_MS === void 0 ? 4e3 : +E.CHANNEX_BATCH_MS }
+      channex: { key: (E.CHANNEX_API_KEY || "").trim(), base: E.CHANNEX_BASE || "https://staging.channex.io", minHosts: Math.max(0, +(E.CHANNEX_MIN_HOSTS || 9)), always: E.CHANNEX_ALWAYS_ON === "1", frameBase: E.CHANNEX_FRAME_BASE || "", hookSecret: E.CHANNEX_WEBHOOK_SECRET || "", hookUrl: (E.CHANNEX_HOOK_URL || "").trim(), onSale: E.CHANNEX_ON_SALE === "1", batchMs: E.CHANNEX_BATCH_MS === void 0 ? 4e3 : +E.CHANNEX_BATCH_MS }
     };
   }
 });
@@ -25076,16 +25076,24 @@ var require_channex = __commonJS({
         }
         return { read };
       }
+      const hookUrl = () => C.hookUrl || (cfg.serverless && cfg.supabaseUrl ? cfg.supabaseUrl.replace(/\/$/, "") + "/functions/v1/bb" : cfg.baseUrl) + "/webhooks/channex";
       async function ensureHook() {
         if (!ready() || !cfg.baseUrl || /localhost|127\.0\.0\.1/.test(cfg.baseUrl)) return;
-        const r = await kvGet.get("channex:hook");
-        if (r && JSON.parse(r.v).base === base()) return;
+        const url = hookUrl(), fp = crypto.createHash("sha256").update(hookSecret()).digest("hex").slice(0, 12);
+        const r = await kvGet.get("channex:hook"), old = r ? JSON.parse(r.v) : null;
+        if (old && old.base === base() && old.url === url && old.fp === fp) return;
+        const body = { webhook: { callback_url: url, event_mask: "booking_new;booking_modification;booking_cancellation", is_global: true, is_active: true, send_data: false, headers: { "x-bb-hook": hookSecret() } } };
         try {
-          const j = await api("POST", "/webhooks", { body: { webhook: { callback_url: cfg.baseUrl + "/webhooks/channex", event_mask: "booking_new;booking_modification;booking_cancellation", is_global: true, is_active: true, send_data: false, headers: { "x-bb-hook": hookSecret() } } } });
-          await kvSet.run("channex:hook", JSON.stringify({ base: base(), id: idOf(j) }));
+          let j = null;
+          if (old && old.base === base() && old.id) j = await api("PUT", "/webhooks/" + old.id, { body }).catch((e) => {
+            if (e.status === 404) return null;
+            throw e;
+          });
+          if (!j) j = await api("POST", "/webhooks", { body });
+          await kvSet.run("channex:hook", JSON.stringify({ base: base(), id: idOf(j) || old && old.id || null, url, fp }));
         } catch (e) {
           log("channex hook", e.message);
-          if (e.status === 422) await kvSet.run("channex:hook", JSON.stringify({ base: base(), id: null, note: e.message }));
+          if (e.status === 422) await kvSet.run("channex:hook", JSON.stringify({ base: base(), id: null, url, fp, note: e.message }));
         }
       }
       const hookOk = (h) => {
@@ -33181,7 +33189,7 @@ Disallow: /
         const g = await cx.gate(ical2);
         if (g.live) {
           bg("channex feed", cx.pull());
-          if (daily || ical2) bg("channex hook", cx.ensureHook());
+          bg("channex hook", cx.ensureHook());
         }
       }
       for (const id of await ws.liveIds()) {
