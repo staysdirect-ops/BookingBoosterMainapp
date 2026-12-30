@@ -35,7 +35,7 @@ module.exports = function (ctx) {
     if (b) Object.assign(v, {
       booking_ref: b.id, check_in_date: fmt(b.checkIn), check_out_date: fmt(b.checkOut), check_in_time: p.checkinTime, check_out_time: p.checkoutTime,
       nights: nights(b.checkIn, b.checkOut), nightly_rate: money(Math.round((b.price.nightly || 0) / Math.max(1, nights(b.checkIn, b.checkOut)))), nights_total: money(b.price.nightly || 0),
-      cleaning_fee: money(b.price.cleaning || 0), pet_fee: money(b.price.pet || 0), total_paid: money(b.total), saved_amount: money(Math.round(b.total * 0.142)), deposit_amount: money(200),
+      cleaning_fee: money(b.price.cleaning || 0), pet_fee: money(b.price.pet || 0), total_paid: money(b.total), cancellation_policy: b.cancel ? 'Cancellation policy: ' + b.cancel : '', saved_amount: money(Math.round(b.total * 0.142)), deposit_amount: money(200),
       card_last4: (b.payment && b.payment.last4) || '••••', guest_summary: b.adults + ' adult' + (b.adults === 1 ? '' : 's') + (b.children ? ', ' + b.children + ' child' + (b.children === 1 ? '' : 'ren') : '') + (b.pets ? ', 1 dog' : ''),
       checkin_url: urls.trip(w, b, 'checkin'), review_url: urls.trip(w, b, 'checkout'), guestbook_url: urls.trip(w, b, 'checkout'), late_checkout_url: urls.trip(w, b, 'messages'),
       calendar_ics_url: '', calendar_google_url: 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: 'Stay at ' + p.name, dates: b.checkIn.replace(/-/g, '') + '/' + b.checkOut.replace(/-/g, ''), details: urls.trip(w, b) }),
@@ -56,7 +56,7 @@ module.exports = function (ctx) {
     'checkin-link': (v, b, p) => 'Hi ' + v.first_name + ', you are booked at ' + p.name + ' for ' + v.check_in_date + '. Check in online here: ' + v.checkin_url,
     'checkin-reminder': (v, b, p) => 'Hi ' + v.first_name + ', please finish online check-in for ' + p.name + ' so we can send your door code: ' + v.checkin_url,
     'door-code': (v, b, p) => 'Hi ' + v.first_name + ', your door code for ' + p.name + ' is ' + b.code + ', from ' + p.checkinTime + ' on ' + v.check_in_date + '. Address: ' + p.address + '. Wi-Fi ' + v.wifi_name + ' / ' + v.wifi_password,
-    confirmation: (v, b, p) => 'Hi ' + v.first_name + ', you are booked at ' + p.name + ', ' + v.check_in_date + ' to ' + v.check_out_date + '. Total paid ' + v.total_paid + '. Your trip: ' + v.checkin_url,
+    confirmation: (v, b, p) => 'Hi ' + v.first_name + ', you are booked at ' + p.name + ', ' + v.check_in_date + ' to ' + v.check_out_date + '. Total paid ' + v.total_paid + '.' + (v.cancellation_policy ? ' ' + v.cancellation_policy : '') + ' Your trip: ' + v.checkin_url,
     'checkout-review': (v, b, p) => 'Thanks for staying at ' + p.name + ', ' + v.first_name + '. How was it? ' + v.review_url + ' Come back with code ' + v.promo_code + ' for 10% off.',
   };
   const fromFor = w => '"' + w.state.account.business.replace(/"/g, '') + '" <bookings@' + cfg.email.guestFromDomain + '>';

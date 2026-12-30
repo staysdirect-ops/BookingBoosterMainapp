@@ -201,7 +201,8 @@
     if (g[0]) add('How far is ' + g[0][0] + '?', g[0][0] + ' is ' + (g[0][1] || 'nearby') + ' from ' + p.name + '.' + (g[0][2] ? ' ' + g[0][2].replace(/\.?$/, '.') : ''));
     if (g[1]) add('What is there to do nearby?', 'Within a short drive: ' + g.slice(0, 4).map(x => x[0] + (x[1] ? ' (' + x[1] + ')' : '')).join(', ') + '. Our full area guide is on this page.');
     add('What is the nearest pub?', '', true);
-    add('What is your cancellation policy?', '', true);
+    { const c = BB.cancelPolicy && BB.store && BB.store.get() && BB.store.get().account ? BB.cancelPolicy() : null; // the host's own policy, from Payments
+      add('What is your cancellation policy?', c ? (c.days === 0 ? 'Bookings are non-refundable once made.' : 'Cancel up to ' + c.days + ' day' + (c.days === 1 ? '' : 's') + ' before arrival for a full refund. After that, no refund.') + (c.note ? ' ' + c.note.replace(/\.?$/, '.') : '') : '', !c); }
     add('Is there an EV charger?', /\bev\b|charg/.test(am) ? 'Yes. There is an EV charger on site.' : '', !/\bev\b|charg/.test(am));
     add('Is ' + p.name + ' accessible?', '', true);
     return out.slice(0, 10);

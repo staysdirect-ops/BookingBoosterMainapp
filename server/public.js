@@ -24,7 +24,7 @@ const BANK_PUBLIC = ['holder', 'bankName', 'sortCode', 'account', 'iban', 'bic',
 function base(s) {
   return {
     v: 1, live: !!s.live, demo: !!s.demo, today: s.today, clock: s.clock,
-    account: { business: s.account.business, owner: String(s.account.owner || '').split(' ')[0], bank: bankReady(s) && guestPay(s) !== 'card' ? { on: true, days: bankDays(s) } : null, guestPay: guestPay(s) },
+    account: { business: s.account.business, owner: String(s.account.owner || '').split(' ')[0], bank: bankReady(s) && guestPay(s) !== 'card' ? { on: true, days: bankDays(s) } : null, guestPay: guestPay(s), cancel: s.account.cancel || null },
     guests: [], threads: [], campaigns: [], automations: [], events: [], notifications: [], seq: s.seq,
     integrations: s.integrations.filter(i => ['stripe', 'lock', 'email', 'sms'].includes(i.id)).map(i => ({ id: i.id, name: i.name, connected: i.connected })),
     ai: { questions: [], tasks: [] },

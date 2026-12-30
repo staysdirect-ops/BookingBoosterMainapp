@@ -60,6 +60,8 @@ module.exports = function (cfg) {
         line_items: [{ quantity: 1, price_data: { currency: 'gbp', unit_amount: pence(booking.total), product_data: { name: property.name + ', ' + booking.checkIn + ' to ' + booking.checkOut, description: 'Direct booking ' + booking.id } } }],
         payment_intent_data: { application_fee_amount: fee, metadata: meta, description: property.name + ' booking ' + booking.id },
         metadata: meta,
+        // The host's cancellation terms, agreed with the booking, shown again beside Stripe's Pay button.
+        custom_text: booking.cancel ? { submit: { message: ('Cancellation policy: ' + booking.cancel).slice(0, 1200) } } : undefined,
       }, Object.assign(on(account), { idem: 'bk-' + meta.workspace + '-' + booking.id }));
       return { id: s.id, url: s.url };
     },
