@@ -10,6 +10,7 @@ const FN = require('./funnels');
 const EV = require('./events');
 const G = require('./geo');
 const Gen = require('./generate');
+const I = require('./instruct');
 const tracking = require('../tracking');
 
 module.exports = function (o) {
@@ -57,7 +58,7 @@ module.exports = function (o) {
     const api = p.replace(/^\/api\/demo\//, '/api/');
     const s = w.state;
     if (api === '/api/studio/meta' && m === 'GET') return json(res, { ai: gen.enabled, principles: D.PRINCIPLES, directions: Object.fromEntries(Object.entries(D.DIRECTIONS).map(([k, d]) => [k, { name: d.name, mood: d.mood, fonts: d.fonts.display + ' & ' + d.fonts.text, href: d.fonts.href, pal: d.pal, dark: !!d.dark, font: d.font, palette: d.palette }])), sections: D.SECTIONS, vibes: Gen.VIBES, templates: FN.TEMPLATES,
-      fonts: Object.fromEntries(Object.entries(D.FONTS).map(([k, x]) => [k, { name: x.name, display: x.display, text: x.text, feel: x.feel, href: x.href }])), palettes: D.PALETTES, style: D.STYLE, pageTemplates: Object.fromEntries(Object.entries(D.TEMPLATES).map(([k, x]) => [k, { name: x.name, note: x.note }])), variantNames: D.VARIANT_NAMES, events: eventsMeta(w) }, 200, headers), true;
+      fonts: Object.fromEntries(Object.entries(D.FONTS).map(([k, x]) => [k, { name: x.name, display: x.display, text: x.text, feel: x.feel, href: x.href }])), palettes: D.PALETTES, style: D.STYLE, pageTemplates: Object.fromEntries(Object.entries(D.TEMPLATES).map(([k, x]) => [k, { name: x.name, note: x.note }])), variantNames: D.VARIANT_NAMES, askExamples: I.EXAMPLES, events: eventsMeta(w) }, 200, headers), true;
 
     if (api === '/api/studio/generate' && m === 'POST') {
       limited(w, 'gen', w.kind === 'demo' ? 12 : 40);
@@ -111,10 +112,7 @@ module.exports = function (o) {
       if (x.style === null) merged.style = {};
       // a page template re-lays every section (keeping which sections the host has), and can move the gallery up
       if (x.template && D.TEMPLATES[x.template]) {
-        const have = new Set(merged.sections.map(q => q.type)), T = D.TEMPLATES[x.template];
-        const laid = Gen.fromTemplate(f, x.template).filter(q => have.has(q.type));
-        merged.sections.forEach(q => { if (!laid.some(r => r.type === q.type)) laid.splice(Math.max(1, laid.findIndex(r => r.type === 'book')), 0, { type: q.type, variant: T.v[q.type] || q.variant }); });
-        merged.sections = laid;
+        merged.sections = I.relay(f, merged.sections, x.template, Gen.fromTemplate);
       }
       // "Shuffle the style": a fresh, coherent mix of fonts, colours, shapes and layouts within the same direction
       if (x.shuffle) {
@@ -135,6 +133,36 @@ module.exports = function (o) {
       spec.qa = D.qa(spec, f);
       await save(w.id, S => { const x = st(S).sites[prop.id]; x.history = [x.draft].concat(x.history || []).slice(0, 12); x.draft = spec; });
       return reply(res, w.id, { spec }, headers), true;
+    }
+    // Plain-English changes ("make it darker, move the reviews up, green buttons"). The rules do what they understand at
+    // once and for free; anything they cannot do goes to Claude when a key is set, with the whole request so nothing is lost.
+    if (api === '/api/studio/ask' && m === 'POST') {
+      limited(w, 'ask', w.kind === 'demo' ? 60 : 200);
+      const j = await jsonBody(req, 4e3); const prop = s.properties.find(x => x.id === j.propertyId); if (!prop) throw err(404, 'Home not found');
+      const cur = ((s.studio || {}).sites || {})[prop.id]; if (!cur || !cur.draft) throw err(400, 'Pick a look first, then ask for changes.');
+      const text = String(j.text || '').replace(/\s+/g, ' ').trim().slice(0, 600); if (!text) throw err(400, 'Say what you would like to change.');
+      const f = render.facts(s, prop), r = I.interpret(text, cur.draft, f);
+      let spec = null, by = 'rules', note = '';
+      if (r.missed.length && gen.enabled) {
+        limited(w, 'gen', w.kind === 'demo' ? 12 : 40);
+        await credits.check(w.id);
+        try { spec = await gen.design(s, prop, Object.assign({}, cur.brief || {}, { instruction: text }), { previous: cur.draft, onUsage: credits.meter(w.id, 'studio') }); by = 'ai'; }
+        catch (e) { log('studio ask', e.message); note = 'Claude was not available just now, so only the changes I understood are done.'; }
+      }
+      if (!spec) {
+        if (!r.did.length) {
+          const why = r.missed.filter(x => x[0] !== '"');
+          throw err(400, (why.length ? why.join('. ') + '.' : 'I could not work out how to do that' + (gen.enabled ? '' : ' without the AI designer') + '.') + ' Try things like: ' + I.EXAMPLES.slice(0, 6).join(', ') + '.');
+        }
+        const x = r.spec; if (x.relay) x.sections = I.relay(f, x.sections, x.relay, Gen.fromTemplate);
+        spec = Object.assign(gen.normalize(x, f, { direction: x.direction, sections: cur.draft.sections, copy: cur.draft.copy, style: {} }), { by: cur.draft.by, rationale: cur.draft.rationale });
+      }
+      spec.at = new Date().toISOString(); spec.qa = D.qa(spec, f);
+      await save(w.id, (S, BB) => { const sx = st(S); const x = sx.sites[prop.id] = sx.sites[prop.id] || {};
+        x.history = [x.draft].concat(x.history || []).slice(0, 12); x.draft = spec;
+        BB.log('site', 'Site builder', 'Changed the design for ' + prop.name + ': ' + (by === 'ai' ? 'Claude revised it from your request.' : r.did.join('; ') + '.'), prop.id);
+        BB.store.commit({ type: 'website', quiet: true }); });
+      return reply(res, w.id, { spec, by, did: by === 'ai' ? ['Claude revised the design from your request'] : r.did, missed: by === 'ai' ? [] : r.missed, note }, headers), true;
     }
     if (api === '/api/studio/undo' && m === 'POST') {
       const j = await jsonBody(req, 2e3);

@@ -243,7 +243,9 @@ module.exports = function (cfg) {
 
   // onUsage(model, usage) is told what each call used, so it can be charged to the host's AI credit.
   async function ask(system, content, sch, onUsage) {
-    const body = { model, max_tokens: 16000, system, messages: [{ role: 'user', content }], output_config: { effort: cfg.ai.studioEffort || 'medium', format: { type: 'json_schema', schema: sch || schema() } }, fallbacks: 'default' };
+    // The system prompt is the same on every call, so it is cached: the second round of a design (the fix-up after a
+    // failed check) and the next design within five minutes read it at a tenth of the price.
+    const body = { model, max_tokens: 16000, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content }], output_config: { effort: cfg.ai.studioEffort || 'medium', format: { type: 'json_schema', schema: sch || schema() } }, fallbacks: 'default' };
     const r = await fetch(base + '/v1/messages', { method: 'POST', signal: AbortSignal.timeout(140000),
       headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('Claude answered ' + r.status + ' ' + t.slice(0, 160)); }
@@ -271,6 +273,8 @@ module.exports = function (cfg) {
     const content = [];
     // Claude looks at up to four of the host's photos (public addresses only) to choose the direction and accent
     f.photos.filter(x => /^https:\/\//.test(x.url)).slice(0, 4).forEach(x => content.push({ type: 'image', source: { type: 'url', url: x.url } }));
+    // the photos are the dearest part of the request and the same in both rounds, so the cache reaches past them
+    if (content.length) content[content.length - 1].cache_control = { type: 'ephemeral' };
     content.push({ type: 'text', text: userPrompt(f, brief, opts.previous, opts.avoid, used) });
     let spec = normalize(await ask(SYSTEM(), content, null, opts.onUsage), f, fallback);
     let checks = D.qa(spec, f);

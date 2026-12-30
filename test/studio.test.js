@@ -169,7 +169,7 @@ test('with a key, Claude art-directs the site and is sent back once when a desig
     assert.equal(calls.length, 2, 'failed headline and cliché checks are sent back once');
     assert.match(calls[1].messages[0].content.slice(-1)[0].text, /failed these design checks/);
     assert.equal(calls[0].model, 'claude-opus-5-5'); assert.equal(calls[0].output_config.format.type, 'json_schema');
-    assert.match(calls[0].system, /Fell & Slate/); assert.match(calls[0].messages[0].content.slice(-1)[0].text, /Families with dogs/);
+    assert.match(calls[0].system[0].text, /Fell & Slate/); assert.deepEqual(calls[0].system[0].cache_control, { type: 'ephemeral' }); assert.match(calls[0].messages[0].content.slice(-1)[0].text, /Families with dogs/);
     const spec = g.body.spec; assert.equal(spec.by, 'ai'); assert.equal(spec.copy.headline, 'Gulls at *breakfast*'); assert.equal(spec.accent, '#0B5D78');
     assert.equal(spec.copy.hostNote, '', 'the AI never invents a host note');
     const types = spec.sections.map(s => s.type); assert.ok(types.indexOf('book') < types.indexOf('faq'), 'booking before FAQ'); assert.equal(types[types.length - 1], 'closing');

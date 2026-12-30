@@ -208,7 +208,18 @@
   H['sb-bdir'] = (inst, v) => { const b = inst.st.sb_brief = inst.st.sb_brief || {}; b.direction = b.direction === v ? '' : v; inst.render(); };
   H['sb-go'] = inst => generate(inst, pidOf(inst), 'new');
   H['sb-another'] = inst => generate(inst, pidOf(inst), 'another');
-  H['sb-revise'] = inst => { const t = (inst.st.sb_ask || '').trim(); if (!t) { BB.toast('Tell Claude what to change', 'bad'); return; } generate(inst, pidOf(inst), 'revise', { instruction: t }); };
+  // Plain-English changes: the rules do what they understand at once, and Claude (when on) does the rest.
+  async function ask(inst, text) {
+    const st = inst.st; text = String(text || '').trim(); if (!text) { BB.toast('Say what you would like to change', 'bad'); return; }
+    if (st.sb_asking) return; st.sb_asking = true; st.sb_askres = null; inst.render();
+    const j = await call(inst, 'studio/ask', { propertyId: pidOf(inst), text });
+    st.sb_asking = false;
+    if (j && j.spec) { st.sb_ask = ''; st.sb_askres = { did: j.did || [], missed: j.missed || [], note: j.note || '' }; BB.toast(j.by === 'ai' ? 'Claude revised the design' : (j.did || []).length === 1 ? j.did[0] : 'Made ' + (j.did || []).length + ' changes', 'good'); }
+    inst.render();
+  }
+  H['sb-revise'] = inst => ask(inst, inst.st.sb_ask);
+  H['sb-try'] = (inst, v) => ask(inst, v);
+  H['sb-more'] = inst => { inst.st.sb_tries = ((inst.st.sb_tries || 0) + 1) % 4; inst.render(); };
   H['sb-new'] = inst => inst.set(META.ai ? { sb_rebrief: true } : { sb_pick: true });
   H['sb-choose'] = async (inst, v) => { if (inst.st.sb_choosing) return; inst.st.sb_choosing = true; const had = !!(siteOf(pidOf(inst)) || {}).draft;
     const j = await call(inst, 'studio/choose', { propertyId: pidOf(inst), look: +v, vibe: inst.st.sb_lvibe || '' }); inst.st.sb_choosing = false;
@@ -298,7 +309,10 @@
         '<details class="sb-rules"><summary>The design rules every site follows</summary><ol>' + M.principles.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol></details>';
     }
     return '<div class="sb-panel">' +
-      (M.ai ? '<form class="sb-ask" data-agform="sb-ask"><label for="sb-ask" class="eyebrow">Ask Claude for changes</label><div><textarea id="sb-ask" data-agf="sb.ask" rows="2" placeholder="Make it feel warmer, lead with the hot tub, more space between sections">' + esc(st.sb_ask || '') + '</textarea><button class="btn primary sm" data-ag="sb-revise">' + I('send') + 'Revise</button></div></form>' : '') +
+      '<form class="sb-ask" data-agform="sb-ask"><label for="sb-ask" class="eyebrow">Ask for changes</label><div><textarea id="sb-ask" data-agf="sb.ask" rows="2" placeholder="Make it darker, move the reviews up, green buttons, change the headline to &quot;Sea air and log fires&quot;"' + (st.sb_asking ? ' disabled' : '') + '>' + esc(st.sb_ask || '') + '</textarea><button class="btn primary sm" data-ag="sb-revise"' + (st.sb_asking ? ' disabled' : '') + '>' + I('send') + (st.sb_asking ? 'Working…' : 'Change it') + '</button></div>' +
+        (st.sb_asking && M.ai ? '<small class="muted">Simple changes are instant. If Claude needs to rewrite or rethink the design it takes up to a minute.</small>' : '') +
+        (st.sb_askres ? '<ul class="sb-askres">' + st.sb_askres.did.map(x => '<li class="ok">' + I('check') + '<span>' + esc(x) + '</span></li>').join('') + st.sb_askres.missed.map(x => '<li class="no">' + I('x') + '<span>' + (x[0] === '"' ? 'Not sure how to do ' + esc(x) + (M.ai ? '' : '. Try wording it like one of the examples below.') : esc(x)) + '</span></li>').join('') + (st.sb_askres.note ? '<li class="no">' + I('x') + '<span>' + esc(st.sb_askres.note) + '</span></li>' : '') + '</ul>' : '') +
+        (!st.sb_asking ? '<div class="sb-chips sb-tries">' + (M.askExamples || []).filter((x, i) => (i + (st.sb_tries || 0)) % 4 === 0).slice(0, 3).map(x => '<button type="button" class="chip" data-ag="sb-try" data-v="' + esc(x) + '">' + esc(x) + '</button>').join('') + '<button type="button" class="chip" data-ag="sb-more" aria-label="More examples">…</button></div>' : '') + '</form>' +
       '<div class="seg sb-tabs" role="group" aria-label="Edit">' + tabs.map(([k, l]) => '<button type="button" aria-pressed="' + (tab === k) + '" data-ag="sb-tab" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
       '<div class="sb-tabbody">' + body + '</div></div>';
   }
