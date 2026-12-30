@@ -8,6 +8,8 @@
 const { Readable } = require('node:stream');
 const crypto = require('node:crypto');
 
+const OPEN = ['/webhooks/channex'];
+
 module.exports = function (app, { proxyKey, prefix }) {
   let key = null; // the key comes from the PROXY_KEY secret, or from the database (kv 'config:proxy_key')
   const getKey = async () => key != null ? key : (key = String((typeof proxyKey === 'function' ? await proxyKey() : proxyKey) || ''));
@@ -17,7 +19,11 @@ module.exports = function (app, { proxyKey, prefix }) {
     let path = u.pathname; if (prefix && (path === prefix || path.startsWith(prefix + '/'))) path = path.slice(prefix.length) || '/';
     const headers = {}; request.headers.forEach((v, k) => { headers[k] = v; });
     const trusted = okKey(headers['x-bb-proxy'], await getKey());
-    if (!trusted) return new Response('Not found', { status: 404 });
+    // Webhooks that check their own secret may come straight here: the web host's bot check turns Channex away
+    // with a "Security Verification" page, so its calls never got through the pass-through.
+    const open = !trusted && request.method === 'POST' && OPEN.includes(path);
+    if (!trusted && !open) return new Response('Not found', { status: 404 });
+    if (open) { for (const k of Object.keys(headers)) if (k.startsWith('x-bb-')) delete headers[k]; headers.host = u.host; }
     headers.host = headers['x-bb-host'] || headers.host;
     const ip = headers['x-bb-ip'] || '';
     headers['x-forwarded-for'] = ip; delete headers['fly-client-ip'];
