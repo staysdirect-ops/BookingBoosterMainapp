@@ -644,7 +644,7 @@
   // All channels: open nights (and prices, on the All channels plan) for every home, so a change reaches every site in minutes.
   const hubPrint = () => {
     const s = S(); const i = (s.integrations || []).find(x => x.id === 'hub'); if (!i || !i.connected) return '';
-    return s.properties.map(p => p.id + ':' + [...BB.q.blocked(p.id)].filter(n => n >= s.today).sort().join(',') + (s.account.tier === 'all' ? ':' + p.nightly + '/' + p.weekend + '/' + p.minNights : '')).join('|');
+    return s.properties.map(p => p.id + ':' + [...BB.q.blocked(p.id)].filter(n => n >= s.today).sort().join(',') + (s.account.tier === 'all' ? ':' + p.nightly + '/' + p.weekend + '/' + p.minNights + '/' + JSON.stringify(p.nights || {}) : '')).join('|');
   };
   const commit0 = BB.store.commit;
   BB.store.commit = function (meta) {

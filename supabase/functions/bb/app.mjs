@@ -3231,6 +3231,10 @@ var require_bb_embedded_files = __commonJS({
 .x-app .a-cal-pi .a-row-t span { white-space: normal; }
 .x-app .a-cal-pa { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .x-app .a-cal-pa .input { width: 200px; height: 34px; padding: 6px 10px; font-size: 13.5px; }
+.x-app .a-cal-rates { flex-basis: 100%; padding-top: 10px; border-top: 1px solid color-mix(in oklab, var(--primary) 18%, transparent); font-size: 13.5px; }
+.x-app .a-cal-rates label { display: inline-flex; gap: 6px; align-items: center; }
+.x-app .a-cal-rates .input { width: 90px; }
+.x-app .a-cal-rates .a-in-pre { display: inline-flex; gap: 3px; align-items: center; }
 .x-app .a-row-m .btn { flex: none; }
 
 /* ---------- reservations, tables ---------- */
@@ -3635,6 +3639,14 @@ var require_bb_embedded_files = __commonJS({
   const unreadThreads = () => S().threads.filter(t => t.unread > 0);
   const needsCheckin = () => { const t = S().today; return S().bookings.filter(b => b.status === 'confirmed' && b.checkIn >= t && b.checkIn <= D.add(t, 3) && !b.checkin.done); };
 
+  // Price and minimum stay for the selected nights. Left blank, the home's usual setting applies.
+  function ratesRow(p, sel) {
+    const ns = D.nights(sel.a, sel.b); const one = k => { const v = ns.map(d => (p.nights && p.nights[d] && p.nights[d][k]) || ''); return v.every(x => x === v[0]) ? v[0] : ''; };
+    const custom = ns.some(d => p.nights && p.nights[d]);
+    return '<div class="a-cal-pa a-cal-rates"><label>Price a night <span class="a-in-pre">\xA3<input class="input" type="number" min="1" step="0.01" inputmode="decimal" data-calprice value="' + esc(String(one('price'))) + '" placeholder="' + esc(String(BB.nightPrice(Object.assign({}, p, { nights: {} }), sel.a))) + '"></span></label>' +
+      '<label>Minimum stay <input class="input" type="number" min="1" max="60" step="1" data-calmin value="' + esc(String(one('min'))) + '" placeholder="' + esc(String(p.minNights)) + '"> nights</label>' +
+      '<button class="btn sm" data-calrates>Save for these nights</button>' + (custom ? '<button class="btn ghost sm" data-calratesreset>Back to usual</button>' : '') + '</div>';
+  }
   /* gap nights: 1\u20132 free nights boxed in by stays, within the next N days */
   function gapNights(days) {
     const s = S(), end = D.add(s.today, days || 14), out = [];
@@ -4138,7 +4150,7 @@ var require_bb_embedded_files = __commonJS({
         days.forEach(d => { if (d >= t) { occT++; if (bl.has(d)) occN++; } });
         const cells = days.map(d => {
           const w = D.dow(d), taken = bl.has(d), past = d < t, on = sel && sel.pid === p.id && d >= sel.a && d < sel.b;
-          const price = p.nightly + ([5, 6].includes(w) ? p.weekend : 0);
+          const price = BB.nightPrice(p, d);
           return '<button type="button" class="a-cal-c' + (w === 0 || w === 6 ? ' wk' : '') + (past ? ' past' : '') + (taken ? ' taken' : '') + (on ? ' sel' : '') + (d === t ? ' tod' : '') + '" data-cell="' + p.id + '|' + d + '"' + (past || taken ? ' tabindex="-1"' : '') + ' aria-label="' + esc(p.short + ', night of ' + D.fmt(d, { weekday: 'long', month: 'long' }) + (taken ? ', booked' : past ? '' : ', open at ' + BB.money(price))) + '">' + (!taken && !past && span <= 14 ? '<small class="num">' + BB.money(price) + '</small>' : '') + '</button>';
         }).join('');
         const bars = [];
@@ -4160,7 +4172,7 @@ var require_bb_embedded_files = __commonJS({
         const p = P(sel.pid), n = D.diff(sel.a, sel.b), free = BB.q.isAvailable(sel.pid, sel.a, sel.b), q = BB.quote(sel.pid, sel.a, sel.b, { adults: 2 });
         panel = '<div class="a-cal-panel" role="region" aria-label="Selected nights"><div class="a-cal-pi"><span class="a-ico">' + ic('cal') + '</span><span class="a-row-t"><b>' + esc(p.name) + ' \xB7 ' + D.fmt(sel.a, { weekday: 'short' }) + ' to ' + D.fmt(sel.b, { weekday: 'short' }) + '</b><span>' + plural(n, 'night') + (free ? ' open \xB7 ' + (q ? BB.money(q.total) + ' with cleaning at your rates' : '') : ' \xB7 some of these nights are taken') + '. Drag across the row or click another night to change the range.</span></span></div>' +
           '<div class="a-cal-pa"><input class="input" id="calnote-' + u + '" data-calnote placeholder="Reason, e.g. Owner stay" value="' + esc(st.cal_note || '') + '" aria-label="Reason for blocking">' +
-          '<button class="btn sm" data-calblock' + (free ? '' : ' disabled') + '>' + ic('lock') + 'Block these nights</button><button class="btn primary sm" data-calnew' + (free ? '' : ' disabled') + '>' + ic('plus') + 'New booking</button><button class="iconbtn" data-calclear aria-label="Clear selection">' + ic('x') + '</button></div></div>';
+          '<button class="btn sm" data-calblock' + (free ? '' : ' disabled') + '>' + ic('lock') + 'Block these nights</button><button class="btn primary sm" data-calnew' + (free ? '' : ' disabled') + '>' + ic('plus') + 'New booking</button><button class="iconbtn" data-calclear aria-label="Clear selection">' + ic('x') + '</button></div>' + ratesRow(p, sel) + '</div>';
       } else if (st.cal_blk) {
         const k = s.blocks.find(x => x.propertyId === st.cal_blk.pid && x.from === st.cal_blk.from);
         if (k && k.sync) panel = '<div class="a-cal-panel"><div class="a-cal-pi"><span class="a-ico">' + ic('cal') + '</span><span class="a-row-t"><b>' + esc(P(k.propertyId).name + ' \xB7 ' + k.note + ' \xB7 ' + D.fmt(k.from) + ' \u2013 ' + D.fmt(k.to)) + '</b><span>From your ' + esc(BB.q.integration(k.sync).name) + ' link. Closed on your booking sites so you never double book. We only see the dates, so change them where they were booked.</span></span></div><div class="a-cal-pa"><button class="iconbtn" data-calclear aria-label="Close">' + ic('x') + '</button></div></div>';
@@ -4206,6 +4218,14 @@ var require_bb_embedded_files = __commonJS({
       const sp = t.closest('[data-calspan]'); if (sp) return inst.set({ cal_span: +sp.dataset.calspan });
       const pp = t.closest('[data-calpid]'); if (pp) return inst.set({ cal_pid: st.cal_pid === pp.dataset.calpid ? null : pp.dataset.calpid });
       if (t.closest('[data-calclear]')) return inst.set({ cal_sel: null, cal_blk: null });
+      if (t.closest('[data-calrates]') && st.cal_sel) {
+        const sel = st.cal_sel, pr = inst.root.querySelector('[data-calprice]').value.trim(), mn = inst.root.querySelector('[data-calmin]').value.trim();
+        const r = BB.act.setNights(sel.pid, sel.a, sel.b, { price: pr === '' ? null : +pr, min: mn === '' ? null : +mn });
+        if (!r || !r.ok) return BB.toast((r && r.error) || 'Could not save that.');
+        BB.toast('Saved for ' + plural(r.nights, 'night') + '. Your booking site' + (BB.q.integration('hub') && BB.q.integration('hub').connected ? ' and channels' : '') + ' now use it.');
+        return inst.set({});
+      }
+      if (t.closest('[data-calratesreset]') && st.cal_sel) { const sel = st.cal_sel; BB.act.setNights(sel.pid, sel.a, sel.b, { price: null, min: null }); BB.toast('Back to your usual price and minimum stay.'); return inst.set({}); }
       if (t.closest('[data-calblock]') && st.cal_sel) {
         const sel = st.cal_sel; BB.act.block(sel.pid, sel.a, sel.b, (st.cal_note || '').trim() || 'Blocked by host');
         BB.toast('Blocked ' + D.fmt(sel.a) + ' \u2013 ' + D.fmt(sel.b) + ' at ' + P(sel.pid).short + ' on your booking sites', 'good');
@@ -11759,7 +11779,7 @@ body.p-lock { overflow: hidden; }
   // All channels: open nights (and prices, on the All channels plan) for every home, so a change reaches every site in minutes.
   const hubPrint = () => {
     const s = S(); const i = (s.integrations || []).find(x => x.id === 'hub'); if (!i || !i.connected) return '';
-    return s.properties.map(p => p.id + ':' + [...BB.q.blocked(p.id)].filter(n => n >= s.today).sort().join(',') + (s.account.tier === 'all' ? ':' + p.nightly + '/' + p.weekend + '/' + p.minNights : '')).join('|');
+    return s.properties.map(p => p.id + ':' + [...BB.q.blocked(p.id)].filter(n => n >= s.today).sort().join(',') + (s.account.tier === 'all' ? ':' + p.nightly + '/' + p.weekend + '/' + p.minNights + '/' + JSON.stringify(p.nights || {}) : '')).join('|');
   };
   const commit0 = BB.store.commit;
   BB.store.commit = function (meta) {
@@ -12097,11 +12117,16 @@ body.p-lock { overflow: hidden; }
 
   /* ---------- money and pricing ---------- */
   BB.money = (n, cents) => (n < 0 ? '\u2212' : '') + '\xA3' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+  // A night's price and minimum stay: the host's own setting for that date if there is one, otherwise the usual
+  // nightly price (plus the weekend extra on Friday and Saturday) and the usual minimum stay. Minimum stay counts from
+  // the arrival night.
+  BB.nightPrice = function (p, d) { const o = p.nights && p.nights[d]; return o && o.price > 0 ? +o.price : p.nightly + ([5, 6].includes(D.dow(d)) ? p.weekend : 0); };
+  BB.nightMin = function (p, d) { const o = p.nights && p.nights[d]; return o && o.min > 0 ? +o.min : Math.max(1, +p.minNights || 1); };
   BB.quote = function (pid, a, b, opts) {
     opts = opts || {};
     const p = BB.q.property(pid); if (!p || !a || !b || b <= a) return null;
     const nights = D.nights(a, b);
-    const lines = nights.map(x => p.nightly + ([5, 6].includes(D.dow(x)) ? p.weekend : 0));
+    const lines = nights.map(x => BB.nightPrice(p, x));
     const nightly = lines.reduce((s, x) => s + x, 0);
     const pet = opts.pets && p.petsAllowed ? p.petFee : 0;
     const code = (opts.promo || '').trim().toUpperCase();
@@ -12110,7 +12135,7 @@ body.p-lock { overflow: hidden; }
     const total = nightly + p.cleaning + pet - discount;
     const guests = (opts.adults || 2) + (opts.children || 0);
     const problems = [];
-    if (nights.length < p.minNights) problems.push('Minimum stay is ' + p.minNights + ' nights.');
+    const minN = BB.nightMin(p, a); if (nights.length < minN) problems.push('Minimum stay is ' + minN + ' nights' + (minN !== p.minNights ? ' when arriving on ' + D.fmt(a) : '') + '.');
     if (guests > p.maxGuests) problems.push('This home sleeps ' + p.maxGuests + '.');
     if (opts.pets && !p.petsAllowed) problems.push('Pets are not allowed at this home.');
     if (!BB.q.isAvailable(pid, a, b, opts.ignoreId)) problems.push('Some of those nights are already booked.');
@@ -12390,6 +12415,29 @@ body.p-lock { overflow: hidden; }
   A.block = function (pid, from, to, note) { S().blocks.push({ propertyId: pid, from, to, note: note || 'Blocked' }); log('sync', 'Host console', 'Blocked ' + D.fmt(from) + '\u2013' + D.fmt(to) + ' at ' + BB.q.property(pid).short + ' on your booking sites.', pid); BB.store.commit({ type: 'calendar' }); };
   A.unblock = function (pid, day) { S().blocks = S().blocks.filter(k => !(k.propertyId === pid && k.from <= day && k.to > day)); BB.store.commit({ type: 'calendar' }); };
   // Website and properties
+  // The host sets a price and/or minimum stay for a run of nights (from a up to, not including, b). null for either
+  // goes back to the usual setting. Past nights are dropped as they pass.
+  A.setNights = function (pid, a, b, v) {
+    const p = BB.q.property(pid); const t = S().today; v = v || {};
+    if (!p || !/^\\d{4}-\\d{2}-\\d{2}$/.test(a || '') || !/^\\d{4}-\\d{2}-\\d{2}$/.test(b || '') || b <= a) return { ok: false, error: 'Pick the nights first.' };
+    const price = v.price === null || v.price === '' || v.price === undefined ? null : Math.round(+v.price * 100) / 100;
+    const min = v.min === null || v.min === '' || v.min === undefined ? null : Math.round(+v.min);
+    if (price !== null && !(price >= 1 && price <= 100000)) return { ok: false, error: 'Enter a nightly price between \xA31 and \xA3100,000.' };
+    if (min !== null && !(min >= 1 && min <= 60)) return { ok: false, error: 'Minimum stay must be 1 to 60 nights.' };
+    const nights = D.nights(a < t ? t : a, b > D.add(t, 500) ? D.add(t, 500) : b); if (!nights.length) return { ok: false, error: 'Pick nights in the next 500 days.' };
+    const keep = { price: 'price' in v, min: 'min' in v };
+    p.nights = Object.fromEntries(Object.entries(p.nights || {}).filter(([d]) => d >= t));
+    for (const d of nights) {
+      const o = Object.assign({}, p.nights[d]);
+      if (keep.price) { if (price === null) delete o.price; else o.price = price; }
+      if (keep.min) { if (min === null) delete o.min; else o.min = min; }
+      if (Object.keys(o).length) p.nights[d] = o; else delete p.nights[d];
+    }
+    tick(1);
+    log('site', 'Host console', (keep.price ? (price === null ? 'Usual price back' : 'Price set to ' + BB.money(price, price % 1 !== 0)) : '') + (keep.price && keep.min ? ', ' : '') + (keep.min ? (min === null ? 'usual minimum stay back' : 'minimum stay ' + min + ' nights') : '') + ' for ' + D.fmt(nights[0]) + (nights.length > 1 ? '\u2013' + D.fmt(nights[nights.length - 1]) : '') + ' at ' + p.short + '.', pid);
+    BB.store.commit({ type: 'property', id: pid });
+    return { ok: true, nights: nights.length };
+  };
   A.updateProperty = function (pid, patch, quiet) {
     const p = BB.q.property(pid); Object.assign(p, patch); tick(1);
     if (!quiet) log('site', 'Website editor', 'Published changes to ' + p.domain + ' (' + Object.keys(patch).join(', ') + ').', pid, ['Website editor', p.domain]);
@@ -23743,10 +23791,7 @@ var require_channex = __commonJS({
           for (let k = 0; k < DAYS; k++) {
             const d = ical.addDay(today, k);
             avail.push([d, bl.has(d) ? 0 : 1]);
-            if (prices) {
-              const dow = (/* @__PURE__ */ new Date(d + "T12:00:00Z")).getUTCDay();
-              rates.push([d, ((+p.nightly || 0) + ([5, 6].includes(dow) ? +p.weekend || 0 : 0)).toFixed(2) + "/" + Math.max(1, +p.minNights || 1)]);
-            }
+            if (prices) rates.push([d, (+BB.nightPrice(p, d) || 0).toFixed(2) + "/" + BB.nightMin(p, d)]);
           }
           const runs = (list) => {
             const r = [];
@@ -23782,29 +23827,42 @@ var require_channex = __commonJS({
         const last = Object.assign({}, i.last || {});
         const status = {};
         const tasks = [];
+        const av = [], rs = [], props = /* @__PURE__ */ new Set(), next = {};
+        const now = (/* @__PURE__ */ new Date()).toISOString();
         for (const [pid, P] of Object.entries(plan(w))) {
-          const st = { checked: (/* @__PURE__ */ new Date()).toISOString() };
           const was = force ? {} : last[pid] || {};
-          try {
-            const da = changed(was.avail, P.avail);
-            if (da.length) {
-              await ariSlot(P.m.property);
-              tasks.push(...taskOf(await api("POST", "/availability", { body: { values: da.map((r) => ({ property_id: P.m.property, room_type_id: P.m.room, date_from: r.from, date_to: r.to, availability: r.v })) } })));
-            }
-            const dr = P.rates ? changed(was.rates, P.rates).filter((r) => +r.v.split("/")[0] > 0) : [];
-            if (dr.length) {
-              await ariSlot(P.m.property);
-              tasks.push(...taskOf(await api("POST", "/restrictions", { body: { values: dr.map((r) => {
-                const [rate, min] = r.v.split("/");
-                return { property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to, rate, min_stay_arrival: +min };
-              }) } })));
-            }
-            last[pid] = { avail: P.avail, rates: P.rates || null, at: da.length || dr.length ? Date.now() : was.at || Date.now() };
-            st.ok = st.checked;
-            if (da.length || dr.length) st.sent = { nights: da.length, prices: dr.length };
-          } catch (e) {
-            st.error = "The channel connection " + e.message;
-            log("channex push", w.id, pid, e.message);
+          const da = changed(was.avail, P.avail);
+          const dr = P.rates ? changed(was.rates, P.rates).filter((r) => +r.v.split("/")[0] > 0) : [];
+          for (const r of da) av.push({ property_id: P.m.property, room_type_id: P.m.room, date_from: r.from, date_to: r.to, availability: r.v });
+          for (const r of dr) {
+            const [rate, min] = r.v.split("/");
+            rs.push({ property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to, rate, min_stay_arrival: +min });
+          }
+          if (da.length || dr.length) props.add(P.m.property);
+          next[pid] = { avail: P.avail, rates: P.rates || null, at: da.length || dr.length ? Date.now() : was.at || Date.now(), n: [da.length, dr.length] };
+        }
+        let err = null;
+        try {
+          if (av.length) {
+            for (const pr of props) await ariSlot(pr);
+            tasks.push(...taskOf(await api("POST", "/availability", { body: { values: av } })));
+          }
+          if (rs.length) {
+            for (const pr of props) await ariSlot(pr);
+            tasks.push(...taskOf(await api("POST", "/restrictions", { body: { values: rs } })));
+          }
+        } catch (e) {
+          err = "The channel connection " + e.message;
+          log("channex push", w.id, e.message);
+        }
+        for (const [pid, n] of Object.entries(next)) {
+          const st = { checked: now };
+          if (err) st.error = err;
+          else {
+            st.ok = now;
+            if (n.n[0] || n.n[1]) st.sent = { nights: n.n[0], prices: n.n[1] };
+            delete n.n;
+            last[pid] = n;
           }
           status[pid] = st;
         }
@@ -23813,10 +23871,11 @@ var require_channex = __commonJS({
           x.last = last;
           delete x.sent;
           x.status = Object.assign({}, x.status || {}, status);
-          const err = Object.values(x.status).map((v) => v.error).find(Boolean) || null;
-          x.error = err;
+          if (tasks.length) x.tasks = [{ at: now, ids: tasks, nights: av.length, prices: rs.length }].concat(x.tasks || []).slice(0, 30);
+          const e2 = Object.values(x.status).map((v) => v.error).find(Boolean) || null;
+          x.error = e2;
           const s = w.state;
-          if (!err) x.lastSync = s.today + "T" + s.clock;
+          if (!e2) x.lastSync = s.today + "T" + s.clock;
         });
         return { tasks };
       }

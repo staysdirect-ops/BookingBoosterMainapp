@@ -82,9 +82,10 @@ test('All channels waits until enough hosts pay for it, then lists every home an
     for (const p of s.properties) { const m = i.map[p.id]; assert.ok(m.property && m.room && m.rate); assert.deepEqual(JSON.parse(db.kv.get('channex:prop:' + m.property)), { wid: 'w1', pid: p.id }); }
 
     const av = f.calls.filter(c => c.path === '/api/v1/availability');
-    assert.equal(av.length, s.properties.length, 'one availability request per home');
+    assert.equal(av.length, 1, 'one availability request for all homes (full sync)');
+    assert.deepEqual([...new Set(av[0].body.values.map(v => v.property_id))].sort(), s.properties.map(p => i.map[p.id].property).sort(), 'every home is in it');
     assert.equal(f.calls.filter(c => c.path === '/api/v1/restrictions').length, 0, 'no prices on the dates-only plan');
-    const p = s.properties[0]; const vals = av.find(c => c.body.values[0].property_id === i.map[p.id].property).body.values;
+    const p = s.properties[0]; const vals = av[0].body.values.filter(v => v.property_id === i.map[p.id].property);
     const nightAt = d => vals.find(v => v.date_from <= d && v.date_to >= d);
     assert.equal(vals[0].date_from, s.today); assert.equal(vals[vals.length - 1].date_to, ical.addDay(s.today, 499));
     const bl = w.BB.q.blocked(p.id);
@@ -104,8 +105,8 @@ test('All channels with price sync sends nightly prices and minimum stays, and a
     assert.equal(s.account.tier, 'all');
     const i = w.BB.q.integration('hub'); const p = s.properties[0];
     const rs = f.calls.filter(c => c.path === '/api/v1/restrictions');
-    assert.equal(rs.length, s.properties.length);
-    const vals = rs.find(c => c.body.values[0].property_id === i.map[p.id].property).body.values;
+    assert.equal(rs.length, 1, 'one prices request for all homes');
+    const vals = rs[0].body.values.filter(v => v.property_id === i.map[p.id].property);
     const at = d => vals.find(v => v.date_from <= d && v.date_to >= d);
     for (let k = 0; k < 14; k++) { const d = ical.addDay(s.today, k); const dow = new Date(d + 'T12:00:00Z').getUTCDay(); assert.equal(at(d).rate, (p.nightly + ([5, 6].includes(dow) ? p.weekend : 0)).toFixed(2), d); assert.equal(at(d).min_stay_arrival, p.minNights); }
     assert.ok(vals.every(v => v.rate_plan_id === i.map[p.id].rate));

@@ -326,11 +326,16 @@
 
   /* ---------- money and pricing ---------- */
   BB.money = (n, cents) => (n < 0 ? '−' : '') + '£' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+  // A night's price and minimum stay: the host's own setting for that date if there is one, otherwise the usual
+  // nightly price (plus the weekend extra on Friday and Saturday) and the usual minimum stay. Minimum stay counts from
+  // the arrival night.
+  BB.nightPrice = function (p, d) { const o = p.nights && p.nights[d]; return o && o.price > 0 ? +o.price : p.nightly + ([5, 6].includes(D.dow(d)) ? p.weekend : 0); };
+  BB.nightMin = function (p, d) { const o = p.nights && p.nights[d]; return o && o.min > 0 ? +o.min : Math.max(1, +p.minNights || 1); };
   BB.quote = function (pid, a, b, opts) {
     opts = opts || {};
     const p = BB.q.property(pid); if (!p || !a || !b || b <= a) return null;
     const nights = D.nights(a, b);
-    const lines = nights.map(x => p.nightly + ([5, 6].includes(D.dow(x)) ? p.weekend : 0));
+    const lines = nights.map(x => BB.nightPrice(p, x));
     const nightly = lines.reduce((s, x) => s + x, 0);
     const pet = opts.pets && p.petsAllowed ? p.petFee : 0;
     const code = (opts.promo || '').trim().toUpperCase();
@@ -339,7 +344,7 @@
     const total = nightly + p.cleaning + pet - discount;
     const guests = (opts.adults || 2) + (opts.children || 0);
     const problems = [];
-    if (nights.length < p.minNights) problems.push('Minimum stay is ' + p.minNights + ' nights.');
+    const minN = BB.nightMin(p, a); if (nights.length < minN) problems.push('Minimum stay is ' + minN + ' nights' + (minN !== p.minNights ? ' when arriving on ' + D.fmt(a) : '') + '.');
     if (guests > p.maxGuests) problems.push('This home sleeps ' + p.maxGuests + '.');
     if (opts.pets && !p.petsAllowed) problems.push('Pets are not allowed at this home.');
     if (!BB.q.isAvailable(pid, a, b, opts.ignoreId)) problems.push('Some of those nights are already booked.');
@@ -619,6 +624,29 @@
   A.block = function (pid, from, to, note) { S().blocks.push({ propertyId: pid, from, to, note: note || 'Blocked' }); log('sync', 'Host console', 'Blocked ' + D.fmt(from) + '–' + D.fmt(to) + ' at ' + BB.q.property(pid).short + ' on your booking sites.', pid); BB.store.commit({ type: 'calendar' }); };
   A.unblock = function (pid, day) { S().blocks = S().blocks.filter(k => !(k.propertyId === pid && k.from <= day && k.to > day)); BB.store.commit({ type: 'calendar' }); };
   // Website and properties
+  // The host sets a price and/or minimum stay for a run of nights (from a up to, not including, b). null for either
+  // goes back to the usual setting. Past nights are dropped as they pass.
+  A.setNights = function (pid, a, b, v) {
+    const p = BB.q.property(pid); const t = S().today; v = v || {};
+    if (!p || !/^\d{4}-\d{2}-\d{2}$/.test(a || '') || !/^\d{4}-\d{2}-\d{2}$/.test(b || '') || b <= a) return { ok: false, error: 'Pick the nights first.' };
+    const price = v.price === null || v.price === '' || v.price === undefined ? null : Math.round(+v.price * 100) / 100;
+    const min = v.min === null || v.min === '' || v.min === undefined ? null : Math.round(+v.min);
+    if (price !== null && !(price >= 1 && price <= 100000)) return { ok: false, error: 'Enter a nightly price between £1 and £100,000.' };
+    if (min !== null && !(min >= 1 && min <= 60)) return { ok: false, error: 'Minimum stay must be 1 to 60 nights.' };
+    const nights = D.nights(a < t ? t : a, b > D.add(t, 500) ? D.add(t, 500) : b); if (!nights.length) return { ok: false, error: 'Pick nights in the next 500 days.' };
+    const keep = { price: 'price' in v, min: 'min' in v };
+    p.nights = Object.fromEntries(Object.entries(p.nights || {}).filter(([d]) => d >= t));
+    for (const d of nights) {
+      const o = Object.assign({}, p.nights[d]);
+      if (keep.price) { if (price === null) delete o.price; else o.price = price; }
+      if (keep.min) { if (min === null) delete o.min; else o.min = min; }
+      if (Object.keys(o).length) p.nights[d] = o; else delete p.nights[d];
+    }
+    tick(1);
+    log('site', 'Host console', (keep.price ? (price === null ? 'Usual price back' : 'Price set to ' + BB.money(price, price % 1 !== 0)) : '') + (keep.price && keep.min ? ', ' : '') + (keep.min ? (min === null ? 'usual minimum stay back' : 'minimum stay ' + min + ' nights') : '') + ' for ' + D.fmt(nights[0]) + (nights.length > 1 ? '–' + D.fmt(nights[nights.length - 1]) : '') + ' at ' + p.short + '.', pid);
+    BB.store.commit({ type: 'property', id: pid });
+    return { ok: true, nights: nights.length };
+  };
   A.updateProperty = function (pid, patch, quiet) {
     const p = BB.q.property(pid); Object.assign(p, patch); tick(1);
     if (!quiet) log('site', 'Website editor', 'Published changes to ' + p.domain + ' (' + Object.keys(patch).join(', ') + ').', pid, ['Website editor', p.domain]);

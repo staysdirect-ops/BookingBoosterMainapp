@@ -56,6 +56,14 @@
   const unreadThreads = () => S().threads.filter(t => t.unread > 0);
   const needsCheckin = () => { const t = S().today; return S().bookings.filter(b => b.status === 'confirmed' && b.checkIn >= t && b.checkIn <= D.add(t, 3) && !b.checkin.done); };
 
+  // Price and minimum stay for the selected nights. Left blank, the home's usual setting applies.
+  function ratesRow(p, sel) {
+    const ns = D.nights(sel.a, sel.b); const one = k => { const v = ns.map(d => (p.nights && p.nights[d] && p.nights[d][k]) || ''); return v.every(x => x === v[0]) ? v[0] : ''; };
+    const custom = ns.some(d => p.nights && p.nights[d]);
+    return '<div class="a-cal-pa a-cal-rates"><label>Price a night <span class="a-in-pre">£<input class="input" type="number" min="1" step="0.01" inputmode="decimal" data-calprice value="' + esc(String(one('price'))) + '" placeholder="' + esc(String(BB.nightPrice(Object.assign({}, p, { nights: {} }), sel.a))) + '"></span></label>' +
+      '<label>Minimum stay <input class="input" type="number" min="1" max="60" step="1" data-calmin value="' + esc(String(one('min'))) + '" placeholder="' + esc(String(p.minNights)) + '"> nights</label>' +
+      '<button class="btn sm" data-calrates>Save for these nights</button>' + (custom ? '<button class="btn ghost sm" data-calratesreset>Back to usual</button>' : '') + '</div>';
+  }
   /* gap nights: 1–2 free nights boxed in by stays, within the next N days */
   function gapNights(days) {
     const s = S(), end = D.add(s.today, days || 14), out = [];
@@ -559,7 +567,7 @@
         days.forEach(d => { if (d >= t) { occT++; if (bl.has(d)) occN++; } });
         const cells = days.map(d => {
           const w = D.dow(d), taken = bl.has(d), past = d < t, on = sel && sel.pid === p.id && d >= sel.a && d < sel.b;
-          const price = p.nightly + ([5, 6].includes(w) ? p.weekend : 0);
+          const price = BB.nightPrice(p, d);
           return '<button type="button" class="a-cal-c' + (w === 0 || w === 6 ? ' wk' : '') + (past ? ' past' : '') + (taken ? ' taken' : '') + (on ? ' sel' : '') + (d === t ? ' tod' : '') + '" data-cell="' + p.id + '|' + d + '"' + (past || taken ? ' tabindex="-1"' : '') + ' aria-label="' + esc(p.short + ', night of ' + D.fmt(d, { weekday: 'long', month: 'long' }) + (taken ? ', booked' : past ? '' : ', open at ' + BB.money(price))) + '">' + (!taken && !past && span <= 14 ? '<small class="num">' + BB.money(price) + '</small>' : '') + '</button>';
         }).join('');
         const bars = [];
@@ -581,7 +589,7 @@
         const p = P(sel.pid), n = D.diff(sel.a, sel.b), free = BB.q.isAvailable(sel.pid, sel.a, sel.b), q = BB.quote(sel.pid, sel.a, sel.b, { adults: 2 });
         panel = '<div class="a-cal-panel" role="region" aria-label="Selected nights"><div class="a-cal-pi"><span class="a-ico">' + ic('cal') + '</span><span class="a-row-t"><b>' + esc(p.name) + ' · ' + D.fmt(sel.a, { weekday: 'short' }) + ' to ' + D.fmt(sel.b, { weekday: 'short' }) + '</b><span>' + plural(n, 'night') + (free ? ' open · ' + (q ? BB.money(q.total) + ' with cleaning at your rates' : '') : ' · some of these nights are taken') + '. Drag across the row or click another night to change the range.</span></span></div>' +
           '<div class="a-cal-pa"><input class="input" id="calnote-' + u + '" data-calnote placeholder="Reason, e.g. Owner stay" value="' + esc(st.cal_note || '') + '" aria-label="Reason for blocking">' +
-          '<button class="btn sm" data-calblock' + (free ? '' : ' disabled') + '>' + ic('lock') + 'Block these nights</button><button class="btn primary sm" data-calnew' + (free ? '' : ' disabled') + '>' + ic('plus') + 'New booking</button><button class="iconbtn" data-calclear aria-label="Clear selection">' + ic('x') + '</button></div></div>';
+          '<button class="btn sm" data-calblock' + (free ? '' : ' disabled') + '>' + ic('lock') + 'Block these nights</button><button class="btn primary sm" data-calnew' + (free ? '' : ' disabled') + '>' + ic('plus') + 'New booking</button><button class="iconbtn" data-calclear aria-label="Clear selection">' + ic('x') + '</button></div>' + ratesRow(p, sel) + '</div>';
       } else if (st.cal_blk) {
         const k = s.blocks.find(x => x.propertyId === st.cal_blk.pid && x.from === st.cal_blk.from);
         if (k && k.sync) panel = '<div class="a-cal-panel"><div class="a-cal-pi"><span class="a-ico">' + ic('cal') + '</span><span class="a-row-t"><b>' + esc(P(k.propertyId).name + ' · ' + k.note + ' · ' + D.fmt(k.from) + ' – ' + D.fmt(k.to)) + '</b><span>From your ' + esc(BB.q.integration(k.sync).name) + ' link. Closed on your booking sites so you never double book. We only see the dates, so change them where they were booked.</span></span></div><div class="a-cal-pa"><button class="iconbtn" data-calclear aria-label="Close">' + ic('x') + '</button></div></div>';
@@ -627,6 +635,14 @@
       const sp = t.closest('[data-calspan]'); if (sp) return inst.set({ cal_span: +sp.dataset.calspan });
       const pp = t.closest('[data-calpid]'); if (pp) return inst.set({ cal_pid: st.cal_pid === pp.dataset.calpid ? null : pp.dataset.calpid });
       if (t.closest('[data-calclear]')) return inst.set({ cal_sel: null, cal_blk: null });
+      if (t.closest('[data-calrates]') && st.cal_sel) {
+        const sel = st.cal_sel, pr = inst.root.querySelector('[data-calprice]').value.trim(), mn = inst.root.querySelector('[data-calmin]').value.trim();
+        const r = BB.act.setNights(sel.pid, sel.a, sel.b, { price: pr === '' ? null : +pr, min: mn === '' ? null : +mn });
+        if (!r || !r.ok) return BB.toast((r && r.error) || 'Could not save that.');
+        BB.toast('Saved for ' + plural(r.nights, 'night') + '. Your booking site' + (BB.q.integration('hub') && BB.q.integration('hub').connected ? ' and channels' : '') + ' now use it.');
+        return inst.set({});
+      }
+      if (t.closest('[data-calratesreset]') && st.cal_sel) { const sel = st.cal_sel; BB.act.setNights(sel.pid, sel.a, sel.b, { price: null, min: null }); BB.toast('Back to your usual price and minimum stay.'); return inst.set({}); }
       if (t.closest('[data-calblock]') && st.cal_sel) {
         const sel = st.cal_sel; BB.act.block(sel.pid, sel.a, sel.b, (st.cal_note || '').trim() || 'Blocked by host');
         BB.toast('Blocked ' + D.fmt(sel.a) + ' – ' + D.fmt(sel.b) + ' at ' + P(sel.pid).short + ' on your booking sites', 'good');
