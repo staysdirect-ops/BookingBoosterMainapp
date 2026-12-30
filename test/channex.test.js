@@ -261,3 +261,36 @@ test('a booking made in Channex itself arrives through the webhook by its revisi
     assert.ok(!f.calls.some(c => c.path.includes('properties/..')), 'only a real revision id is ever looked up');
   } finally { f.restore(); }
 });
+
+test('prices and minimum stays set on the calendar go out as only those nights, and changes saved close together go as one call', async () => {
+  const { w, cx, cfg } = rig({ paying: [{ addon: true }], minHosts: 0 });
+  const s = w.state; const f = fakeFetch(channexApi([]));
+  try {
+    w.BB.act.joinAllChannels(true); w.drainEffects(); await cx.gate(true); await cx.run(w);
+    cfg.channex.batchMs = 60;
+    const [p, q] = s.properties; const i = w.BB.q.integration('hub');
+    const d1 = ical.addDay(s.today, 300), d2 = ical.addDay(s.today, 310), d3 = ical.addDay(s.today, 320);
+    const n0 = f.calls.length;
+    assert.equal(w.BB.act.setNights(p.id, d1, ical.addDay(d1, 1), { price: 333 }).ok, true);
+    const a = cx.run(w);
+    w.BB.act.setNights(q.id, d2, ical.addDay(d2, 3), { price: 312.66, min: 3 }); const b = cx.run(w);
+    w.BB.act.setNights(p.id, d3, ical.addDay(d3, 1), { min: 5 }); const c = cx.run(w);
+    await Promise.all([a, b, c]);
+    const sent = f.calls.slice(n0);
+    const rs = sent.filter(x => x.path === '/api/v1/restrictions');
+    assert.equal(rs.length, 1, 'one call for all three changes');
+    assert.equal(sent.filter(x => x.path === '/api/v1/availability').length, 0, 'open nights did not change');
+    const v = rs[0].body.values.map(x => [x.property_id, x.date_from, x.date_to, x.rate, x.min_stay_arrival]);
+    assert.deepEqual(v.sort(), [
+      [i.map[p.id].property, d1, d1, '333.00', p.minNights],
+      [i.map[q.id].property, d2, ical.addDay(d2, 2), '312.66', 3],
+      [i.map[p.id].property, d3, d3, w.BB.nightPrice(p, d3).toFixed(2), 5],
+    ].sort());
+    assert.equal(w.BB.quote(p.id, d1, ical.addDay(d1, 1)).nightly, 333, 'the booking site charges the same price');
+    assert.match(w.BB.quote(p.id, d3, ical.addDay(d3, 2)).problems.join(' '), /Minimum stay is 5 nights/);
+    assert.equal(w.BB.act.setNights(p.id, d1, ical.addDay(d1, 1), { price: 0 }).ok, false, 'a zero price is refused');
+    w.BB.act.setNights(p.id, d1, ical.addDay(d1, 1), { price: null, min: null }); await cx.run(w);
+    const back = f.calls.filter(x => x.path === '/api/v1/restrictions').pop().body.values;
+    assert.deepEqual(back.map(x => [x.date_from, x.rate]), [[d1, w.BB.nightPrice(p, d1).toFixed(2)]], 'back to the usual price');
+  } finally { f.restore(); }
+});

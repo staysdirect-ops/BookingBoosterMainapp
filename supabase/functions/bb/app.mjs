@@ -15344,7 +15344,7 @@ var require_config = __commonJS({
       // the partner name Google gives us in Hotel Center
       // All channels (server/channex.js): Bookingbooster's own Channex account. Switches on by itself once CHANNEX_MIN_HOSTS
       // hosts pay for the add-on (enough to cover Channex's monthly fee); CHANNEX_ALWAYS_ON=1 skips that wait.
-      channex: { key: (E.CHANNEX_API_KEY || "").trim(), base: E.CHANNEX_BASE || "https://staging.channex.io", minHosts: Math.max(0, +(E.CHANNEX_MIN_HOSTS || 9)), always: E.CHANNEX_ALWAYS_ON === "1", frameBase: E.CHANNEX_FRAME_BASE || "", hookSecret: E.CHANNEX_WEBHOOK_SECRET || "", onSale: E.CHANNEX_ON_SALE === "1" }
+      channex: { key: (E.CHANNEX_API_KEY || "").trim(), base: E.CHANNEX_BASE || "https://staging.channex.io", minHosts: Math.max(0, +(E.CHANNEX_MIN_HOSTS || 9)), always: E.CHANNEX_ALWAYS_ON === "1", frameBase: E.CHANNEX_FRAME_BASE || "", hookSecret: E.CHANNEX_WEBHOOK_SECRET || "", onSale: E.CHANNEX_ON_SALE === "1", batchMs: E.CHANNEX_BATCH_MS === void 0 ? 4e3 : +E.CHANNEX_BATCH_MS }
     };
   }
 });
@@ -23965,13 +23965,19 @@ var require_channex = __commonJS({
         if (i.cxGroup) q.set("group_id", i.cxGroup);
         return String(C.frameBase || base()).replace(/\/+$/, "") + "/auth/exchange?" + q.toString();
       }
-      const running = /* @__PURE__ */ new Map();
+      const running = /* @__PURE__ */ new Map(), waiting = /* @__PURE__ */ new Map();
       function run(w, opts = {}) {
+        if (!opts.force && waiting.has(w.id)) return waiting.get(w.id);
         const prev = running.get(w.id) || Promise.resolve();
-        const next = prev.then(() => runNow(w.id, opts)).catch((e) => log("hub", w.id, e.message));
+        const next = prev.then(() => +C.batchMs > 0 ? sleep(+C.batchMs) : null).then(() => {
+          if (waiting.get(w.id) === next) waiting.delete(w.id);
+          return runNow(w.id, opts);
+        }).catch((e) => log("hub", w.id, e.message));
+        if (!opts.force) waiting.set(w.id, next);
         running.set(w.id, next);
         next.finally(() => {
           if (running.get(w.id) === next) running.delete(w.id);
+          if (waiting.get(w.id) === next) waiting.delete(w.id);
         });
         return next;
       }

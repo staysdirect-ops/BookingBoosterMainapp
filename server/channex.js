@@ -232,11 +232,15 @@ module.exports = function ({ cfg, ws, db, log }) {
   }
 
   /* ---------- one workspace, from a change or the scheduled tick ---------- */
-  const running = new Map();
+  // Changes made close together (a host saving several prices in a row) wait a few seconds and go as one update.
+  // One run per workspace at a time; a run that has not started yet takes in every change made before it starts.
+  const running = new Map(), waiting = new Map();
   function run(w, opts = {}) {
+    if (!opts.force && waiting.has(w.id)) return waiting.get(w.id);
     const prev = running.get(w.id) || Promise.resolve();
-    const next = prev.then(() => runNow(w.id, opts)).catch(e => log('hub', w.id, e.message));
-    running.set(w.id, next); next.finally(() => { if (running.get(w.id) === next) running.delete(w.id); });
+    const next = prev.then(() => (+C.batchMs > 0 ? sleep(+C.batchMs) : null)).then(() => { if (waiting.get(w.id) === next) waiting.delete(w.id); return runNow(w.id, opts); }).catch(e => log('hub', w.id, e.message));
+    if (!opts.force) waiting.set(w.id, next);
+    running.set(w.id, next); next.finally(() => { if (running.get(w.id) === next) running.delete(w.id); if (waiting.get(w.id) === next) waiting.delete(w.id); });
     return next;
   }
   async function runNow(wid, opts) {
