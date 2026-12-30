@@ -15627,7 +15627,7 @@ var require_config = __commonJS({
       // the partner name Google gives us in Hotel Center
       // All channels (server/channex.js): Bookingbooster's own Channex account. Switches on by itself once CHANNEX_MIN_HOSTS
       // hosts pay for the add-on (enough to cover Channex's monthly fee); CHANNEX_ALWAYS_ON=1 skips that wait.
-      channex: { key: (E.CHANNEX_API_KEY || "").trim(), base: E.CHANNEX_BASE || "https://staging.channex.io", minHosts: Math.max(0, +(E.CHANNEX_MIN_HOSTS || 9)), always: E.CHANNEX_ALWAYS_ON === "1", frameBase: E.CHANNEX_FRAME_BASE || "", hookSecret: E.CHANNEX_WEBHOOK_SECRET || "", hookUrl: (E.CHANNEX_HOOK_URL || "").trim(), onSale: E.CHANNEX_ON_SALE === "1", batchMs: E.CHANNEX_BATCH_MS === void 0 ? 4e3 : +E.CHANNEX_BATCH_MS }
+      channex: { key: (E.CHANNEX_API_KEY || "").trim(), base: E.CHANNEX_BASE || "https://staging.channex.io", minHosts: Math.max(0, +(E.CHANNEX_MIN_HOSTS || 9)), always: E.CHANNEX_ALWAYS_ON === "1", frameBase: E.CHANNEX_FRAME_BASE || "", hookSecret: E.CHANNEX_WEBHOOK_SECRET || "", hookUrl: (E.CHANNEX_HOOK_URL || "").trim(), onSale: E.CHANNEX_ON_SALE === "1", batchMs: E.CHANNEX_BATCH_MS === void 0 ? 15e3 : +E.CHANNEX_BATCH_MS }
     };
   }
 });
@@ -25240,11 +25240,14 @@ var require_channex = __commonJS({
           const m = (i.map || {})[p.id];
           if (!m || !m.rate) continue;
           const bl = BB.q.blocked(p.id);
-          const avail = [], rates = [];
+          const avail = [], price = [], min = [];
           for (let k = 0; k < DAYS; k++) {
             const d = ical.addDay(today, k);
             avail.push([d, bl.has(d) ? 0 : 1]);
-            if (prices) rates.push([d, (+BB.nightPrice(p, d) || 0).toFixed(2) + "/" + BB.nightMin(p, d)]);
+            if (prices) {
+              price.push([d, (+BB.nightPrice(p, d) || 0).toFixed(2)]);
+              min.push([d, String(BB.nightMin(p, d))]);
+            }
           }
           const runs = (list) => {
             const r = [];
@@ -25255,7 +25258,7 @@ var require_channex = __commonJS({
             }
             return r;
           };
-          out[p.id] = { m, avail: runs(avail), rates: prices ? runs(rates) : null };
+          out[p.id] = { m, avail: runs(avail), price: prices ? runs(price) : null, min: prices ? runs(min) : null };
         }
         return out;
       }
@@ -25275,6 +25278,19 @@ var require_channex = __commonJS({
         }
         return out;
       };
+      const split = (runs, k) => runs && runs.map((r) => ({ from: r.from, to: r.to, v: String(r.v).split("/")[k] }));
+      function restrictionRuns(dp, dm) {
+        const night = /* @__PURE__ */ new Map();
+        for (const r of dp) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) night.set(d, Object.assign(night.get(d) || {}, { rate: r.v }));
+        for (const r of dm) for (let d = r.from; d <= r.to; d = ical.addDay(d, 1)) night.set(d, Object.assign(night.get(d) || {}, { min_stay_arrival: +r.v }));
+        const out = [];
+        for (const d of [...night.keys()].sort()) {
+          const v = night.get(d), key = JSON.stringify(v), last = out[out.length - 1];
+          if (last && last.key === key && ical.addDay(last.to, 1) === d) last.to = d;
+          else out.push({ from: d, to: d, key, v });
+        }
+        return out;
+      }
       async function push(w, { force } = {}) {
         const i = w.state.integrations.find((x) => x.id === "hub");
         const last = Object.assign({}, i.last || {});
@@ -25285,14 +25301,13 @@ var require_channex = __commonJS({
         for (const [pid, P] of Object.entries(plan(w))) {
           const was = force ? {} : last[pid] || {};
           const da = changed(was.avail, P.avail);
-          const dr = P.rates ? changed(was.rates, P.rates).filter((r) => +r.v.split("/")[0] > 0) : [];
+          const dp = P.price ? changed(was.price || split(was.rates, 0), P.price).filter((r) => +r.v > 0) : [];
+          const dm = P.min ? changed(was.min || split(was.rates, 1), P.min) : [];
+          const dr = restrictionRuns(dp, dm);
           for (const r of da) av.push({ property_id: P.m.property, room_type_id: P.m.room, date_from: r.from, date_to: r.to, availability: r.v });
-          for (const r of dr) {
-            const [rate, min] = r.v.split("/");
-            rs.push({ property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to, rate, min_stay_arrival: +min });
-          }
+          for (const r of dr) rs.push(Object.assign({ property_id: P.m.property, rate_plan_id: P.m.rate, date_from: r.from, date_to: r.to }, r.v));
           if (da.length || dr.length) props.add(P.m.property);
-          next[pid] = { avail: P.avail, rates: P.rates || null, at: da.length || dr.length ? Date.now() : was.at || Date.now(), n: [da.length, dr.length] };
+          next[pid] = { avail: P.avail, price: P.price || null, min: P.min || null, at: da.length || dr.length ? Date.now() : was.at || Date.now(), n: [da.length, dr.length] };
         }
         let err = null;
         try {
@@ -25437,14 +25452,30 @@ var require_channex = __commonJS({
         const prev = running.get(w.id) || Promise.resolve();
         const d = { first: Date.now(), at: Date.now() + ms };
         if (!opts.force) due.set(w.id, d);
+        const me = crypto.randomBytes(6).toString("hex");
+        const key = "channex:due:" + w.id;
+        const claim = async () => {
+          if (!ms || opts.force) return;
+          const r = await kvGet.get(key).catch(() => null), o = r ? JSON.parse(r.v) : null;
+          const first = o && o.at > Date.now() - 1e3 ? o.first : Date.now();
+          d.first = Math.min(d.first, first);
+          d.at = Math.min(first + 6e4, d.at);
+          await kvSet.run(key, JSON.stringify({ id: me, first, at: d.at }));
+        };
+        const mine = async () => {
+          if (!ms || opts.force) return true;
+          const r = await kvGet.get(key).catch(() => null), o = r ? JSON.parse(r.v) : null;
+          return !o || o.id === me;
+        };
         const settle = async () => {
           while (ms && Date.now() < d.at) await sleep(Math.max(50, d.at - Date.now()));
         };
-        const next = prev.then(settle).then(() => {
+        const next = prev.then(claim).then(settle).then(async () => {
           if (waiting.get(w.id) === next) {
             waiting.delete(w.id);
             due.delete(w.id);
           }
+          if (!await mine()) return;
           return runNow(w.id, opts);
         }).catch((e) => log("hub", w.id, e.message));
         if (!opts.force) waiting.set(w.id, next);
