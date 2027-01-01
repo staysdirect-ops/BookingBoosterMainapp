@@ -62,7 +62,7 @@ module.exports = function (db, cfg) {
       return { ok: true, id: Number(r.lastInsertRowid), suppressed: sup };
     }
     const sl = await sales.slot(to, now);
-    if (sl.wait) return { ok: false, deferred: true, error: sl.wait };
+    if (sl.wait) return { ok: false, deferred: true, error: sl.wait, mailbox: sl.box ? sl.box.user : null }; // no mailbox: nothing can go right now
     m.sales = { mailbox: sl.box.user, at: now };
     const r = await ins.run(null, 'email', to, subject, text || '', html || null, 'sending', 'sales-smtp', JSON.stringify(m), Date.now());
     const id = Number(r.lastInsertRowid);

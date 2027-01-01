@@ -15755,7 +15755,7 @@ var require_sales_mail = __commonJS({
         if (!configured()) return { wait: "Sales mailboxes are not set up" };
         if (!openNow(now)) return { wait: "Outside sending hours (UK weekdays, 8am to 6pm)" };
         const box = pick(to), cap = capFor(now);
-        if (!cap) return { wait: "Sales sending has not started (SALES_RAMP_START)", box };
+        if (!cap) return { wait: "Sales sending has not started (SALES_RAMP_START)" };
         const u = await usage(box, now);
         if (u.n >= cap) return { wait: "Daily limit reached for " + box.user + " (" + cap + ")", box };
         const gap = (S.gapMin == null ? 3 : S.gapMin) * 6e4;
@@ -17781,7 +17781,7 @@ var require_messaging = __commonJS({
           return { ok: true, id: Number(r2.lastInsertRowid), suppressed: sup };
         }
         const sl = await sales.slot(to, now);
-        if (sl.wait) return { ok: false, deferred: true, error: sl.wait };
+        if (sl.wait) return { ok: false, deferred: true, error: sl.wait, mailbox: sl.box ? sl.box.user : null };
         m.sales = { mailbox: sl.box.user, at: now };
         const r = await ins.run(null, "email", to, subject, text || "", html || null, "sending", "sales-smtp", JSON.stringify(m), Date.now());
         const id = Number(r.lastInsertRowid);
@@ -21549,12 +21549,19 @@ var require_campaigns = __commonJS({
           if (!s || s.status !== "sending") return { sent: 0, failed: 0 };
           const now = Date.now();
           const todo = (await recipients(s)).list.filter((x) => !s.sent[x.email.toLowerCase()] && !s.failed[x.email.toLowerCase()]);
+          const viaSales = (x) => s.via === "sales" || x.kind === "lead" && x.lead && x.lead.kind === "import";
+          const waiting = /* @__PURE__ */ new Set();
+          let salesStopped = false;
           for (let i = 0; i < todo.length; i++) {
             if (Date.now() > deadline) {
-              left = todo.length - i;
+              left += todo.length - i;
               break;
             }
-            const x = todo[i], e = x.email.toLowerCase();
+            const x = todo[i], e = x.email.toLowerCase(), via = viaSales(x) ? "sales" : void 0;
+            if (via && (salesStopped || msg.sales.configured() && waiting.has(msg.sales.pick(e).user))) {
+              left++;
+              continue;
+            }
             const v = Object.assign(common(s, x, now), x.v, { _kind: x.kind }), r = render(s, v);
             const res = await msg.sendEmail({
               workspaceId: x.kind === "host" ? x.wid : void 0,
@@ -21565,8 +21572,15 @@ var require_campaigns = __commonJS({
               from: cfg.leads.from || void 0,
               replyTo: cfg.company.support,
               unsubscribeUrl: v.unsubscribe_url,
-              meta: { campaign: id, [x.kind]: x.kind === "host" ? x.wid : x.lead.id, broadcast: true }
+              meta: { campaign: id, [x.kind]: x.kind === "host" ? x.wid : x.lead.id, broadcast: true },
+              via
             });
+            if (res.deferred) {
+              left++;
+              if (res.mailbox) waiting.add(res.mailbox);
+              else salesStopped = true;
+              continue;
+            }
             if (res.ok) {
               s.sent[e] = Date.now();
               n++;

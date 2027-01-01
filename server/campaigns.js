@@ -398,12 +398,18 @@ module.exports = function ({ db, cfg, msg, auth, leads, hostMail, log }) {
       const s = await load(id); if (!s || s.status !== 'sending') return { sent: 0, failed: 0 };
       const now = Date.now();
       const todo = (await recipients(s)).list.filter(x => !s.sent[x.email.toLowerCase()] && !s.failed[x.email.toLowerCase()]);
+      // Imported leads (host lists) never go through Resend: they go from the sales mailboxes at the warm-up pace.
+      // A send that has to wait is not a failure; it goes in a later batch.
+      const viaSales = x => s.via === 'sales' || (x.kind === 'lead' && x.lead && x.lead.kind === 'import');
+      const waiting = new Set(); let salesStopped = false; // mailboxes at their limit or spacing sends; or none can send now
       for (let i = 0; i < todo.length; i++) {
-        if (Date.now() > deadline) { left = todo.length - i; break; }
-        const x = todo[i], e = x.email.toLowerCase();
+        if (Date.now() > deadline) { left += todo.length - i; break; }
+        const x = todo[i], e = x.email.toLowerCase(), via = viaSales(x) ? 'sales' : undefined;
+        if (via && (salesStopped || msg.sales.configured() && waiting.has(msg.sales.pick(e).user))) { left++; continue; }
         const v = Object.assign(common(s, x, now), x.v, { _kind: x.kind }), r = render(s, v);
         const res = await msg.sendEmail({ workspaceId: x.kind === 'host' ? x.wid : undefined, to: x.email, subject: r.subject, html: track(r.html, s, x), text: r.text, from: cfg.leads.from || undefined, replyTo: cfg.company.support,
-          unsubscribeUrl: v.unsubscribe_url, meta: { campaign: id, [x.kind]: x.kind === 'host' ? x.wid : x.lead.id, broadcast: true } });
+          unsubscribeUrl: v.unsubscribe_url, meta: { campaign: id, [x.kind]: x.kind === 'host' ? x.wid : x.lead.id, broadcast: true }, via });
+        if (res.deferred) { left++; if (res.mailbox) waiting.add(res.mailbox); else salesStopped = true; continue; }
         if (res.ok) { s.sent[e] = Date.now(); n++; } else { s.failed[e] = String(res.error || 'failed').slice(0, 120); failed++; log('campaign', id, e, res.error); }
         await save(s);
       }
