@@ -64,6 +64,10 @@ test('the Monday report covers last week, and stops when the host turns it off',
   // a Monday, today's report covers last week, before the booking was made)
   const today = uk(Date.now()).day;
   const monday = ukAt(Date.now() + 36e5, u => u.wd === 'Mon' && u.hour === 20 && u.day !== today);
+  // The day-2 test runs the job at 10am two days after sign-up. When that lands on this same Monday (sign-up on a
+  // Friday evening or a Saturday), the job already handled this week's report then, before the booking existed, and
+  // rightly skipped an empty week. Start this week afresh so the test doesn't depend on the weekday it runs.
+  await sql("UPDATE kv SET v = (v::jsonb - 'report')::text WHERE k LIKE 'hostmail:%'");
   await runAt(monday);
   const m = await t.until(async () => host().find(x => /^Your week/.test(x.subject)));
   assert.ok(m, 'report sent');
