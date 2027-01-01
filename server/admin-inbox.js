@@ -120,11 +120,15 @@ const CATS = ['My templates', 'Onboarding', 'Sales', 'Support', 'Marketing', 'Pr
 const TEAMS = [['support', 'Support', /contact|help|support|question/], ['sales', 'Sales', /sales|demo|call|audit|fee|calc|quote|pricing|start/], ['onboarding', 'Onboarding', /onboard|setup|signup|sign-up|welcome/],
   ['accounts', 'Accounts', /account|billing|invoice|renew/], ['partnerships', 'Partnerships', /partner|affiliate|agency/], ['marketing', 'Marketing', /guide|newsletter|webinar|checklist|playbook/]];
 
-module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, channex, manychat }) {
+module.exports = function ({ db, cfg, msg, leads, auth, E, send, redirect, formBody, json, jsonBody, me, log, channex, manychat }) {
   const q = {
     leads: db.prepare("SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE coalesce(kind, '') <> 'import' AND coalesce(source, '') <> 'import' ORDER BY id DESC LIMIT 1000"),
     lead: db.prepare('SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE id = ?'),
     leadByEmail: db.prepare('SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE lower(email) = lower(?) ORDER BY id DESC LIMIT 1'),
+    leadsByEmail: db.prepare('SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE lower(email) = lower(?) ORDER BY id DESC LIMIT 20'),
+    contacts: db.prepare("SELECT email, name FROM leads WHERE email IS NOT NULL AND email <> '' ORDER BY id DESC LIMIT 3000"),
+    optedOut: db.prepare('SELECT at FROM lead_optout WHERE email = lower(?)'),
+    suppress: db.prepare('SELECT reason FROM email_suppress WHERE email = lower(?)'),
     mails: db.prepare('SELECT id, recipient, subject, body, html, status, meta, created_at FROM outbox WHERE lower(recipient) = lower(?) AND channel = ? ORDER BY id ASC LIMIT 60'),
     lastMail: db.prepare("SELECT lower(recipient) AS r, max(created_at) AS at FROM outbox WHERE channel = 'email' GROUP BY lower(recipient)"),
     teamSent: db.prepare("SELECT id, recipient, subject, body, html, status, meta, created_at FROM outbox WHERE channel = 'email' AND meta LIKE '%\"team\":%' ORDER BY id DESC LIMIT 200"),
@@ -206,6 +210,12 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     return (await q.leads.all()).map(l => { const c = convo(l, st[String(l.id)]); if (c.email && lm[c.email.toLowerCase()] > c.last) c.last = lm[c.email.toLowerCase()];
       if (c.sub && dl[c.sub] > c.last) { c.last = dl[c.sub]; if (!(+c.st.seen >= dl[c.sub])) c.unread = true; } return c; }).sort((a, b) => b.last - a.last);
   }
+  // Any contact with this address, imported hosts included (they are not inbox conversations, but can be emailed).
+  async function contactFor(email, list) {
+    if (!email) return null; const e = String(email).toLowerCase();
+    const c = (list || await conversations()).find(x => x.email.toLowerCase() === e); if (c) return c;
+    const l = await q.leadByEmail.get(e); return l ? convo(l, await kvJ('inbox:c:' + l.id)) : null;
+  }
   async function setState(id, patch, ev) {
     const k = 'inbox:c:' + id, s = await kvJ(k); Object.assign(s, patch);
     if (ev) { s.log = (s.log || []).concat([{ at: now(), by: ev.by, what: ev.what }]).slice(-60); }
@@ -267,11 +277,53 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
   }
   const fromOk = f => froms().includes(f) ? f : froms()[0] || cfg.email.from;
 
-  async function sendTeamEmail({ to, from, cc, subject, html, text, by, convoId, kind }) {
+  /* ---------- who can be emailed by hand, and how ----------
+     Every one-to-one email from the team (Mail, Inbox replies, scheduled mail) is checked here first:
+     - never to anyone who unsubscribed, marked an email as spam, bounced, or is marked Do not contact;
+     - never to an imported host whose list is on hold;
+     - imported hosts (cold contacts) go from the sales mailboxes with an unsubscribe link, never through Resend;
+     - everyone else (people who contacted us, customers) goes from the team address as before. */
+  const isImport = l => String(l.kind || '') === 'import' || String(l.source || '') === 'import';
+  async function reach(to) {
+    const email = String(to || '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: 'Add a valid email address to send to.' };
+    const rows = await q.leadsByEmail.all(email), ds = rows.map(l => P0(l.data));
+    const name = (rows.find(l => l.name) || {}).name || email;
+    const opt = await q.optedOut.get(email).catch(() => null);
+    if (opt) return { ok: false, blocked: true, error: name + ' unsubscribed' + (opt.at ? ' on ' + new Date(+opt.at).toLocaleDateString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' }) : '') + ', so they cannot be emailed from here.' };
+    const sup = await q.suppress.get(email).catch(() => null);
+    if (sup) return { ok: false, blocked: true, error: sup.reason === 'bounce' ? 'Emails to ' + email + ' bounced before, so it is on the do-not-email list.' : sup.reason === 'complaint' ? name + ' marked one of our emails as spam, so they cannot be emailed.' : email + ' is on the do-not-email list.' };
+    if (ds.some(d => String(d['Outreach status'] || '') === 'Do not contact' || d.dnc)) return { ok: false, blocked: true, error: name + ' is marked Do not contact.' };
+    const lead = rows[0] || null, warm = rows.some(l => !isImport(l));
+    if (!rows.length || warm) return { ok: true, via: 'team', lead };
+    const imp = rows.find(isImport), d = P0(imp.data);
+    if (d.outreach_hold) return { ok: false, blocked: true, error: name + ' is an imported host whose list is on hold (' + String(d.outreach_hold).slice(0, 120) + '), so they cannot be emailed yet.' };
+    if (!msg.sales || !msg.sales.configured()) return { ok: false, blocked: true, error: name + ' is an imported host. Imported hosts can only be emailed from the sales mailboxes, which are not set up yet, so this cannot be sent yet.' };
+    return { ok: true, via: 'sales', lead: imp, mailbox: msg.sales.pick(email).user };
+  }
+  // Cold emails carry who we are and a one-click unsubscribe that stops every email to them.
+  function salesWrap(r, lead) {
+    const unsub = cfg.baseUrl + '/u/lead/' + lead.id + '/' + auth.sign('lead', lead.id);
+    const foot = '<tr><td style="padding:0 32px 22px;font-size:12px;line-height:1.5;color:#8A90A6">Do not want to hear from us? <a href="' + E(unsub) + '" style="color:#8A90A6">Unsubscribe</a> and we will not email you again.</td></tr>';
+    const html = r.html.replace('You are getting this email because you were in touch with us. Reply to this email to reach the team.', 'We found your holiday let listed publicly and thought this might help. Reply to this email to reach us.').replace('</table></td></tr></table></body>', foot + '</table></td></tr></table></body>');
+    return { html, text: r.text + '\n\n--\n' + cfg.company.name + ', United Kingdom.\nUnsubscribe: ' + unsub, unsub };
+  }
+
+  async function sendTeamEmail({ to, from, cc, subject, html, text, by, convoId, kind, self }) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to || ''))) return { ok: false, error: 'Add a valid email address to send to.' };
     if (!String(subject || '').trim()) return { ok: false, error: 'Add a subject.' };
+    const rc = self ? { ok: true, via: 'team' } : await reach(to);
+    if (!rc.ok) { log && log('team mail', to, 'refused:', rc.error); return rc; }
+    if (rc.via === 'sales') {
+      if (String(cc || '').trim()) return { ok: false, error: 'Cc is not available when emailing an imported host. Remove the Cc and send again.' };
+      const w = salesWrap({ html, text }, rc.lead);
+      const r = await msg.sendEmail({ to, subject, text: w.text, html: w.html, via: 'sales', unsubscribeUrl: w.unsub, meta: { team: by || 'team', inbox: convoId || undefined, kind: kind || 'mail', lead: rc.lead.id } });
+      if (r.deferred) return { ok: false, deferred: true, error: 'Not sent yet: ' + r.error + '. Imported hosts are emailed from the sales mailboxes, which only send within their daily limits.' };
+      log && log('team mail (sales)', to, r.ok ? 'sent' : r.error);
+      return Object.assign(r, { via: 'sales', mailbox: rc.mailbox });
+    }
     const r = await msg.sendEmail({ to, subject, text, html, from: fromOk(from), replyTo: cfg.company.support, meta: { team: by || 'team', inbox: convoId || undefined, kind: kind || 'mail' } });
-    for (const c of String(cc || '').split(/[\s,;]+/).filter(x => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).slice(0, 5)) await msg.sendEmail({ to: c, subject, text, html, from: fromOk(from), replyTo: cfg.company.support, meta: { team: by || 'team', cc: true } });
+    for (const c of String(cc || '').split(/[\s,;]+/).filter(x => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).slice(0, 5)) if ((await reach(c)).via === 'team') await msg.sendEmail({ to: c, subject, text, html, from: fromOk(from), replyTo: cfg.company.support, meta: { team: by || 'team', cc: true } });
     if (convoId) await setState(convoId, { lastAt: now(), draft: '' }, { by, what: 'Replied by email' + (r.ok ? '' : ' (failed)') });
     log && log('team mail', to, r.ok ? 'sent' : r.error);
     return r;
@@ -491,11 +543,14 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     // the draft being edited
     let d = sp.get('d') ? dr.concat(trash).find(x => x.id === sp.get('d')) : null;
     const sentSel = sp.get('s') ? await q.sentOne.get(+sp.get('s')) : null;
-    const toC = sp.get('to') ? all.find(c => c.email.toLowerCase() === sp.get('to').toLowerCase()) : null;
+    const toC = sp.get('to') ? await contactFor(sp.get('to'), all) : null;
     const tplKey = sp.get('tpl') || (d ? d.tpl : '') || 'intro', tpl = TPLS.find(t => t.key === tplKey) || TEMPLATES[0];
     if (!d) d = { id: '', from: froms()[0], to: sp.get('to') || '', toName: toC ? toC.lead.name || '' : '', subject: tpl.subject, heading: tpl.heading, body: tpl.body, button: tpl.button, url: tpl.url, tpl: tpl.key, style: 'designed', attach: [] };
     else if (sp.get('tpl')) Object.assign(d, { subject: tpl.subject, heading: tpl.heading, body: tpl.body, button: tpl.button, url: tpl.url, tpl: tpl.key });
-    const recip = d.to ? all.find(c => c.email.toLowerCase() === String(d.to).toLowerCase()) || null : null;
+    const recip = d.to ? await contactFor(d.to, all) : null;
+    const rc = d.to ? await reach(d.to) : null;
+    const reachH = !rc ? '' : !rc.ok ? '<div class="flash bad reach" role="status">' + E(rc.error) + '</div>'
+      : rc.via === 'sales' ? '<div class="flash reach" role="status">Imported host: this goes from the sales mailbox ' + E(rc.mailbox) + ' with an unsubscribe link, never from the team address. It sends on UK weekdays, 8am to 6pm, within the mailbox’s daily limit. Replies land in that mailbox.</div>' : '';
     const rendered = emailHtml(d, vars(recip, { first_name: firstName(d.toName || (recip && recip.lead.name)) || 'there' }));
     const qs = o => { const x = new URLSearchParams(sp); Object.entries(o).forEach(([k, v]) => { x.delete(k); if (v !== '' && v != null) x.set(k, v); }); const s = x.toString(); return '/admin/mail' + (s ? '?' + s : ''); };
     const st = await status();
@@ -515,7 +570,7 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     const cItem = c => ({ at: c.last, href: qs({ to: c.email, d: '', s: '', tpl: '' }), on: recip && recip.id === c.id, av: initials(c.lead.name, c.email), h: hue(c.name), name: c.lead.name || c.email, org: c.d.business || c.d.company || '', sub: c.title, pre: c.text.replace(/\s+/g, ' ').slice(0, 90), unread: c.unread, star: c.star, id: c.id });
     if (FOLD[f]) { items = FOLD[f].map(cItem); title = f === 'inbox' ? 'Inbox' : f === 'assigned' ? 'Assigned to me' : f === 'archive' ? 'Archive' : TEAMS.find(t => 'team-' + t[0] === f)[1]; emptyMsg = f === 'inbox' ? 'New enquiries with an email address land here.' : 'Nothing here yet.'; }
     else if (f === 'sent') { title = 'Sent'; items = sent.map(m => ({ at: +m.created_at, href: qs({ s: m.id, d: '' }), on: sentSel && sentSel.id === m.id, av: initials('', m.recipient), h: hue(m.recipient), name: m.recipient, sub: m.subject || '(no subject)', pre: String(m.body || '').replace(/\s+/g, ' ').slice(0, 90), status: m.status })); emptyMsg = 'Emails the team sends from here and from the Unified Inbox show here.'; }
-    else if (f === 'drafts' || f === 'scheduled' || f === 'trash') { const L = f === 'trash' ? trash : dr.filter(x => f === 'scheduled' ? x.sendAt : !x.sendAt); title = f[0].toUpperCase() + f.slice(1); items = L.map(x => ({ at: x.sendAt || x.updated, href: qs({ d: x.id, s: '', tpl: '' }), on: d.id === x.id, av: initials(x.toName, x.to || 'BB'), h: hue(x.to), name: x.to || '(no recipient)', sub: x.subject || '(no subject)', pre: x.sendAt ? 'Goes out ' + when(x.sendAt, true) : x.approval ? 'Needs approval' : 'Draft', bb: !x.to })); emptyMsg = f === 'scheduled' ? 'Schedule an email and it waits here until it goes.' : f === 'trash' ? 'Deleted drafts land here.' : 'Save a draft and it waits here.'; }
+    else if (f === 'drafts' || f === 'scheduled' || f === 'trash') { const L = f === 'trash' ? trash : dr.filter(x => f === 'scheduled' ? x.sendAt : !x.sendAt); title = f[0].toUpperCase() + f.slice(1); items = L.map(x => ({ at: x.sendAt || x.updated, href: qs({ d: x.id, s: '', tpl: '' }), on: d.id === x.id, av: initials(x.toName, x.to || 'BB'), h: hue(x.to), name: x.to || '(no recipient)', sub: x.subject || '(no subject)', pre: x.sendAt ? (x.waiting ? 'Waiting for the sales mailbox: ' + x.waiting : 'Goes out ' + when(x.sendAt, true)) : x.approval ? 'Needs approval' : 'Draft', bb: !x.to })); emptyMsg = f === 'scheduled' ? 'Schedule an email and it waits here until it goes.' : f === 'trash' ? 'Deleted drafts land here.' : 'Save a draft and it waits here.'; }
     else if (f === 'spam') { title = 'Spam'; items = spam.filter(x => x.reason === 'complaint').map(x => ({ at: +x.at, href: qs({ to: x.email }), av: initials('', x.email), h: hue(x.email), name: x.email, sub: 'Marked our email as spam', pre: 'We no longer send marketing to this address.' })); emptyMsg = 'Nobody has marked our email as spam.'; }
     else if (f === 'attachments') { title = 'Attachments'; items = ASSETS.map(a => ({ at: 0, href: '/guides/' + a.file, name: a.title, sub: 'PDF · ' + size(a.bytes), pre: a.file, pdf: true })); }
     if (text) items = items.filter(x => [x.name, x.org, x.sub, x.pre].join(' ').toLowerCase().includes(text));
@@ -548,9 +603,9 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
       '<div class="ch2">' + ic('mail') + '<b>' + (d.id ? (d.sendAt ? 'Scheduled message' : 'Draft') : 'New message') + '</b><span class="sp"></span><button class="btn ghost sm" name="act" value="save">Save draft</button><details class="dd"><summary class="btn ghost sm">' + ic('clock') + '<span>Schedule</span></summary><div class="menu right pad"><label class="fl"><span>Send at (UK time)</span><input type="datetime-local" name="at" value="' + (d.sendAt ? new Date(d.sendAt).toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 16).replace(' ', 'T') : '') + '"></label><button class="btn primary sm" name="act" value="schedule">Schedule</button>' + (d.sendAt ? '<button class="btn sm" name="act" value="unschedule">Cancel the schedule</button>' : '') + '</div></details>' +
       '<details class="dd"><summary class="ib">' + ic('dots') + '</summary><div class="menu right"><button name="act" value="savetpl">Save as my template</button>' + (d.id ? '<button name="act" value="' + (d.trashed ? 'restore' : 'trash') + '">' + (d.trashed ? 'Restore draft' : 'Delete draft') + '</button>' : '') + '<a href="/admin/emails">All system emails</a></div></details></div>' +
       '<div class="frow"><span>From</span>' + fromSel + '</div><div class="frow"><span>To</span><div class="tobox">' + (d.to ? '<span class="tochip" id="tochip">' + E(d.toName || (recip && recip.lead.name) || '') + ' <span>&lt;' + E(d.to) + '&gt;</span><a href="#" data-unto title="Remove">' + ic('x') + '</a></span>' : '') + '<input name="to" list="tolist" value="' + E(d.to || '') + '" placeholder="name@example.co.uk" autocomplete="off" id="toi"' + (d.to ? ' hidden' : '') + '><input type="hidden" name="toName" value="' + E(d.toName || (recip && recip.lead.name) || '') + '">' + '<a href="#" data-show="ccr">Cc</a><a href="#" data-show="ccr">Bcc</a></div></div>' +
-      '<datalist id="tolist">' + all.slice(0, 200).map(c => '<option value="' + E(c.email) + '">' + E(c.lead.name || '') + '</option>').join('') + '</datalist>' +
+      '<datalist id="tolist">' + [...new Map((await q.contacts.all()).map(r => [String(r.email).toLowerCase(), r])).values()].map(r => '<option value="' + E(r.email) + '">' + E(r.name || '') + '</option>').join('') + '</datalist>' +
       '<div class="frow" id="ccr"' + (d.cc ? '' : ' hidden') + '><span>Cc</span><input name="cc" value="' + E(d.cc || '') + '" placeholder="Copies, separated by commas"></div>' +
-      '<div class="frow"><span>Subject</span><input name="subject" value="' + E(d.subject || '') + '" id="fs"></div>' +
+      reachH + '<div class="frow"><span>Subject</span><input name="subject" value="' + E(d.subject || '') + '" id="fs"></div>' +
       '<nav class="mtabs">' + [['write', 'Write'], ['template', 'Template'], ['builder', 'Builder']].map(([k, l]) => '<a href="#" data-mode="' + k + '"' + (k === mode ? ' class="on"' : '') + '>' + l + '</a>').join('') + '</nav>' +
       '<div class="mode-t"' + (mode === 'template' ? '' : ' hidden') + '><div class="trow"><span>Template</span><details class="dd tsel"><summary>' + E(tpl.name) + ic('down') + '</summary><div class="menu">' + TPLS.map(t => '<a href="' + qs({ tpl: t.key }) + '">' + E(t.name) + '<small>' + E(t.cat) + '</small></a>').join('') + '</div></details><span class="sp"></span>' +
       '<details class="dd"><summary class="btn ghost sm">' + ic('braces') + '<span>Personalise</span>' + ic('down') + '</summary><div class="menu right">' + [['first_name', 'First name'], ['name', 'Full name'], ['business', 'Business'], ['email', 'Email'], ['book_call_url', 'Book a call link']].map(([k, l]) => '<a href="#" data-ins="{{' + k + '}}">' + l + '</a>').join('') + '</div></details></div></div>' +
@@ -560,7 +615,7 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
       '<div class="tpls"><nav>' + catsH + '<a class="va" href="/admin/emails">View all ' + ic('ext') + '</a></nav><div class="tcar"><button type="button" class="ib" data-scroll="-1">' + ic('left') + '</button><div class="tcards" id="tcards">' + cards + '</div><button type="button" class="ib" data-scroll="1">' + ic('right') + '</button></div></div>' +
       '<div class="mfoot">' + ['textA', 'clip', 'image', 'drive', 'cal', 'sched', 'sig'].map((i, n) => '<button type="button" class="ib" data-foot="' + ['format', 'attach', 'attach', 'attach', 'book', 'schedule', 'sig'][n] + '" title="' + ['Formatting', 'Link a guide', 'Image', 'Shared files', 'Insert book-a-call link', 'Schedule', 'Signature'][n] + '">' + ic(i) + '</button>').join('') +
       '<span class="sp"></span><label class="tog"><input type="checkbox" name="approval" value="1"' + (d.approval ? ' checked' : '') + '><i></i><span>Request approval</span></label><button type="button" class="ib" title="Copy the HTML" data-copyhtml>' + ic('approve') + '</button>' +
-      '<button class="btn ghost" name="act" value="test" title="Sends to ' + E(who.email) + '">' + ic('mail') + '<span>Send test</span></button><span class="split"><button class="btn primary" name="act" value="send">' + ic('send') + '<span>Send</span></button><button type="button" class="btn primary caret" data-open-menu="msend">' + ic('down') + '</button><div class="menu up right" id="msend"><button name="act" value="save">Save draft</button><button name="act" value="savetpl">Save as my template</button></div></span></div>' +
+      '<button class="btn ghost" name="act" value="test" title="Sends to ' + E(who.email) + '">' + ic('mail') + '<span>Send test</span></button><span class="split"><button class="btn primary" name="act" value="send"' + (rc && !rc.ok ? ' disabled title="' + E(rc.error) + '"' : '') + '>' + ic('send') + '<span>Send</span></button><button type="button" class="btn primary caret" data-open-menu="msend">' + ic('down') + '</button><div class="menu up right" id="msend"><button name="act" value="save">Save draft</button><button name="act" value="savetpl">Save as my template</button></div></span></div>' +
       '<div class="menu assets-pop" id="apop" hidden>' + ASSETS.map(a => '<a href="#" data-attach-key="' + a.key + '"><b class="pdfi">PDF</b>' + E(a.title) + '<small>' + size(a.bytes) + '</small></a>').join('') + '</div></form></section>';
 
     // recipient preview
@@ -576,7 +631,7 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     // right panel
     const rt = sp.get('rt') || 'contact', c = recip;
     const mails = c ? await q.mails.all(c.email, 'email') : d.to ? await q.mails.all(d.to, 'email') : [];
-    const tl = (c ? [{ i: 'mail', a: c.title, b: when(c.at, true) + ' · ' + CH[c.ch].label + ' (inbound)', at: c.at }] : []).concat(mails.map(m => ({ i: 'sent', a: m.subject || 'Email', b: when(+m.created_at, true) + ' · Email (outbound)', at: +m.created_at })))
+    const tl = (c ? [isImport(c.lead) ? { i: 'user', a: 'Imported from ' + (c.lead.source && c.lead.source !== 'import' ? c.lead.source.replace(/-/g, ' ').replace(/^./, x => x.toUpperCase()) : 'a host list'), b: when(c.at, true) + ' · Not in touch with us yet', at: c.at } : { i: 'mail', a: c.title, b: when(c.at, true) + ' · ' + CH[c.ch].label + ' (inbound)', at: c.at }] : []).concat(mails.map(m => ({ i: 'sent', a: m.subject || 'Email', b: when(+m.created_at, true) + ' · Email (outbound)', at: +m.created_at })))
       .concat(c && c.followUp ? [{ i: 'cal', a: 'Follow-up', b: c.followUp + ' · Event', at: Date.parse(c.followUp) }] : []).concat(c && (c.st.tags || []).length ? [{ i: 'tag', a: 'Tagged ' + c.st.tags.join(', '), b: 'System', at: 0 }] : []).sort((a, b) => b.at - a.at);
     const ctab = c || d.to ? '<div class="ct"><span class="bigav" style="--h:' + hue(c ? c.name : d.to) + '">' + E(initials(c && c.lead.name, d.to)) + '</span><div><b>' + E(c ? c.lead.name || c.email : d.to) + '</b><span>' + E(c ? c.d.business || c.d.company || human(c.kind) : 'Not in your contacts yet') + '</span></div><span class="sp"></span>' + (c ? '<a class="ib" href="/admin/inbox?c=' + c.id + '" title="Open in Unified Inbox">' + ic('ext') + '</a>' : '') + '</div>' +
       '<ul class="cinfo">' + '<li>' + ic('mail') + '<span>' + E(c ? c.email : d.to) + '</span></li>' + (c && c.phone ? '<li>' + ic('phone') + '<span>' + E(c.phone) + '</span></li>' : '') + (c && (c.d.business || c.d.company) ? '<li>' + ic('building') + '<span>' + E(c.d.business || c.d.company) + '</span></li>' : '') +
@@ -617,7 +672,7 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     if (sm) { const s = await kvJ('inbox:c:' + sm[1]); await setState(sm[1], { star: !s.star }); return redirect(res, '/admin/mail'); }
     if (p === '/admin/mail/preview') {
       const f = await jsonBody(req, 2e5); const d = draftFrom(f);
-      const c = d.to ? (await conversations()).find(x => x.email.toLowerCase() === d.to.toLowerCase()) : null;
+      const c = d.to ? await contactFor(d.to) : null;
       const r = emailHtml(d, vars(c, { first_name: firstName(d.toName || (c && c.lead.name)) || 'there' }));
       return json(res, { html: r.html, subject: r.subject });
     }
@@ -626,29 +681,30 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     const old = id ? await kvJ('mail:draft:' + id) : null, d = draftFrom(f, old), act = f.act || 'save';
     const keep = async () => { const k = id || newId(); delete d._at; await kvPut('mail:draft:' + k, d); return k; };
     const back = (k, note, bad) => redirect(res, '/admin/mail?' + (k ? 'd=' + k + '&' : '') + (bad ? 'err=' : 'note=') + encodeURIComponent(note));
-    const c = d.to ? (await conversations()).find(x => x.email.toLowerCase() === d.to.toLowerCase()) : null;
+    const c = d.to ? await contactFor(d.to) : null;
     const render = to => emailHtml(d, vars(c, { first_name: firstName(d.toName || (c && c.lead.name)) || 'there', email: to }));
     if (act === 'savetpl') { const k = newId(); await kvPut('mail:tpl:' + k, { name: d.subject ? d.subject.slice(0, 40) : 'My template', subject: d.subject, heading: d.heading, body: d.body, button: d.button, url: d.url }); const kk = await keep(); return back(kk, 'Saved to My templates.'); }
     if (act === 'trash' && id) { await kvPut('mail:draft:' + id, Object.assign(d, { trashed: now(), sendAt: 0 })); return redirect(res, '/admin/mail?f=trash&note=' + encodeURIComponent('Draft moved to Trash.')); }
     if (act === 'restore' && id) { delete d.trashed; await kvPut('mail:draft:' + id, d); return back(id, 'Draft restored.'); }
     if (act === 'test') {
       const r = render(by); const k = await keep();
-      const s = await sendTeamEmail({ to: by, from: d.from, subject: '[Test] ' + r.subject, html: r.html, text: r.text, by, kind: 'test' });
+      const s = await sendTeamEmail({ to: by, from: d.from, subject: '[Test] ' + r.subject, html: r.html, text: r.text, by, kind: 'test', self: true });
       await kvPut('mail:draft:' + k, Object.assign(d, { tested: now() }));
       return back(k, s.ok ? (cfg.email.provider ? 'Test sent to ' + by + '.' : 'Test saved to the outbox. Email sending is off, so it was not delivered.') : 'Test not sent: ' + s.error, !s.ok);
     }
     if (act === 'schedule') {
       const at = d._at; if (!at || at < now() + 60e3) { const k = await keep(); return back(k, 'Pick a time at least a minute from now.', true); }
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.to)) { const k = await keep(); return back(k, 'Add a valid email address to send to.', true); }
+      const rs = await reach(d.to); if (!rs.ok) { const k = await keep(); return back(k, 'Not scheduled: ' + rs.error, true); }
       d.sendAt = at; d.scheduledBy = by; const k = await keep(); return back(k, 'Scheduled for ' + when(at, true) + '.');
     }
     if (act === 'unschedule') { d.sendAt = 0; const k = await keep(); return back(k, 'Schedule cancelled. It is a draft again.'); }
     if (act === 'send') {
       if (d.approval) { d.approvalBy = by; const k = await keep(); return back(k, 'Saved for approval. Another team member can open it from Drafts, switch off Request approval and send.'); }
       const r = render(d.to); const s = await sendTeamEmail({ to: d.to, from: d.from, cc: d.cc, subject: r.subject, html: r.html, text: r.text, by, convoId: c ? c.id : '', kind: 'mail' });
-      if (!s.ok) { const k = await keep(); return back(k, 'Not sent: ' + s.error, true); }
+      if (s.deferred) { d.sendAt = now() + 30 * 60e3; d.scheduledBy = by; d.waiting = s.error; const k = await keep(); return back(k, 'Queued, not sent yet. ' + s.error + ' It will go from the sales mailbox as soon as it is allowed. You can see it in Scheduled.'); }
+      if (!s.ok) { const k = await keep(); return back(k, (s.blocked ? 'Not sent. ' : 'Not sent: ') + s.error, true); }
       if (id) await q.kvDel.run('mail:draft:' + id);
-      return redirect(res, '/admin/mail?f=sent&note=' + encodeURIComponent(cfg.email.provider ? 'Sent to ' + d.to + '.' : 'Saved to the outbox. Email sending is off, so it was not delivered.'));
+      return redirect(res, '/admin/mail?f=sent&note=' + encodeURIComponent(s.via === 'sales' ? 'Sent to ' + d.to + ' from the sales mailbox ' + s.mailbox + '.' : cfg.email.provider ? 'Sent to ' + d.to + '.' : 'Saved to the outbox. Email sending is off, so it was not delivered.'));
     }
     const k = await keep(); return back(k, 'Draft saved.');
   }
@@ -659,10 +715,12 @@ module.exports = function ({ db, cfg, msg, leads, E, send, redirect, formBody, j
     for (const d of await drafts()) {
       if (!d.sendAt || d.trashed || d.sendAt > t) continue;
       await kvPut('mail:draft:' + d.id, Object.assign({}, d, { sendAt: 0, sending: t })); // claim it first so a second tick does not send twice
-      const c = (await conversations()).find(x => x.email.toLowerCase() === String(d.to).toLowerCase()) || null;
+      const c = await contactFor(d.to);
       const r = emailHtml(d, vars(c, { first_name: firstName(d.toName || (c && c.lead.name)) || 'there', email: d.to }));
       const s = await sendTeamEmail({ to: d.to, from: d.from, cc: d.cc, subject: r.subject, html: r.html, text: r.text, by: d.scheduledBy || 'schedule', convoId: c ? c.id : '', kind: 'scheduled' });
-      if (s.ok) { await q.kvDel.run('mail:draft:' + d.id); n++; } else await kvPut('mail:draft:' + d.id, Object.assign({}, d, { sendAt: 0, error: s.error }));
+      if (s.ok) { await q.kvDel.run('mail:draft:' + d.id); n++; }
+      else if (s.deferred) await kvPut('mail:draft:' + d.id, Object.assign({}, d, { sendAt: t + 30 * 60e3, waiting: s.error })); // the sales mailbox is outside its hours or limit: try again later
+      else await kvPut('mail:draft:' + d.id, Object.assign({}, d, { sendAt: 0, error: s.error }));
     }
     return n;
   }

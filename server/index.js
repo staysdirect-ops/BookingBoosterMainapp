@@ -1284,7 +1284,7 @@ const isAdminEmail = async email => { email = String(email || '').toLowerCase();
 const isAdmin = async req => { const u = await me(req); return isAdminEmail(u && u.email); };
 const emailFinder = require('./email-finder')({ db, log });
 let inboxMod = null;
-const inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, manychat }));
+const inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, auth, E, send, redirect, formBody, json, jsonBody, me, log, manychat }));
 const sales = req => require('./sales')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (((req && await me(req)) || {}).email) });
 const dialler = req => require('./dialler')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, log, email: async () => ((await me(req)) || {}).email });
 const sitesAdmin = req => require('./admin-sites')({ db, ws, urls, ui: adminUi, E, send, redirect, formBody, email: async () => ((await me(req)) || {}).email });
@@ -1308,7 +1308,7 @@ async function adminPage(req, res, note, section, err) {
   const statusPill = { active: 'info', waiting: 'warn', done: 'muted', stopped: 'muted', unsubscribed: 'bad', converted: 'good' };
   const billing = { trial: ['warn', 'Not paid yet'], active: ['good', 'Paying'], past_due: ['bad', 'Payment failed'], cancelled: ['muted', 'Cancelled'] };
   const leadActions = l => {
-    const f = info.get(l.id); let act = '';
+    const f = info.get(l.id); let act = l.email ? '<a class="btn sm ghost" href="/admin/mail?to=' + encodeURIComponent(l.email) + '" style="margin-bottom:6px">Email</a>' : '';
     if (f && f.status === 'waiting' && f.seq === 'audit' && f.next === 'E2') act = '<details class="adm-x"><summary>Audit is ready</summary><form class="adm-form" method="post" action="/admin/leads/' + l.id + '/audit">' +
       field('audit_url', '', 'Link to the audit report') + field('score', '', 'Score out of 100', 'number') + field('mentions', '', 'Mentioned in how many of 8 questions', 'number') + field('top_fix', '', 'Top fix, e.g. add a dog policy page') +
       '<small class="adm-help">Optional, for the follow-up a week later:</small>' + field('top_question', '', 'Top question you re-ran on ChatGPT') + field('competitor_count', '', 'How many places the answer named', 'number') + '<button class="btn primary sm">Send the audit email</button></form></details>';
