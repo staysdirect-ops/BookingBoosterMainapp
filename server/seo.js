@@ -40,7 +40,41 @@ const ytId = u => { const m = String(u || '').match(/(?:youtu\.be\/|v=|embed\/|s
 function titleOf(p) { if (seoOf(p).metaTitle) return seoOf(p).metaTitle; const t = p.name + ' · ' + kind(p)[0].toUpperCase() + kind(p).slice(1) + ' in ' + town(p) + ' · Book direct'; return t; }
 function descOf(p) { if (seoOf(p).metaDescription) return seoOf(p).metaDescription; return (p.headline ? p.headline + ' ' : '') + (p.sub ? p.sub.replace(/ · /g, ', ') + '. ' : '') + 'Book direct from ' + money(p.nightly) + ' a night with no platform fees.'; }
 
-function jsonLd(s, p, url) {
+// Live prices and free dates for a home, worked out by the same rules the booking server charges with (w.BB), so search
+// engines and AI assistants that do not run JavaScript can read what a guest would really pay. Worked out on each request.
+//   from   the lowest nightly price over the open nights in the next year (the usual price if nothing is open)
+//   stays  the next few free stays of the minimum length from tomorrow, each with its total (nights plus cleaning)
+function live(w, p, opts) {
+  opts = opts || {}; const BB = w && w.BB; if (!BB || !BB.q || !BB.nightPrice || !BB.D) return null;
+  const s = w.state, D = BB.D, today = s.today, bl = BB.q.blocked(p.id);
+  let from = 0;
+  for (let k = 1; k <= 365; k++) { const d = D.add(today, k); if (!bl.has(d)) { const v = +BB.nightPrice(p, d) || 0; if (v > 0 && (!from || v < from)) from = v; } }
+  const stays = [], want = opts.stays || 3, horizon = opts.days || 180;
+  for (let k = 1; k <= horizon && stays.length < want; k++) {
+    const a = D.add(today, k); if (bl.has(a)) continue;
+    const n = Math.max(1, +BB.nightMin(p, a) || 1), b = D.add(a, n), ns = D.nights(a, b);
+    if (!ns.every(x => !bl.has(x))) continue;
+    const nightly = ns.reduce((t, x) => t + (+BB.nightPrice(p, x) || 0), 0);
+    stays.push({ checkIn: a, checkOut: b, nights: n, total: nightly + (+p.cleaning || 0) });
+    k += n - 1; // the next stay starts after this one ends
+  }
+  return { checked: today, from: from || +p.nightly || 0, stays };
+}
+const DAYNAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function day(iso) { const d = new Date(iso + 'T00:00:00Z'); return DAYNAMES[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MON3[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }
+function stayLine(x) { return day(x.checkIn) + ' to ' + day(x.checkOut) + ', ' + x.nights + ' night' + (x.nights === 1 ? '' : 's') + ', ' + money(x.total) + ' in total including cleaning'; }
+// The same facts as plain sentences, for the page, the booking card before its calendar loads, and llms.txt.
+function liveLines(p, lv) {
+  if (!lv) return null;
+  return { from: 'From ' + money(lv.from) + ' a night.', stays: lv.stays.map(stayLine), none: lv.stays.length ? '' : 'No free dates in the next six months. Check the calendar for later dates.', checked: 'Prices and free dates checked ' + day(lv.checked) + '.' };
+}
+function liveHtml(p, lv) {
+  const L = liveLines(p, lv); if (!L) return '';
+  return '<section id="prices"><h2>Prices and next free dates</h2><p>' + esc(L.from) + ' Cleaning ' + money(p.cleaning) + '. Minimum stay ' + p.minNights + ' night' + (p.minNights === 1 ? '' : 's') + '.</p>' +
+    (L.stays.length ? '<ul>' + L.stays.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p>' + esc(L.none) + '</p>') + '<p><small>' + esc(L.checked) + '</small></p></section>';
+}
+
+function jsonLd(s, p, url, lv) {
   const revs = reviewsOf(s, p);
   const faqs = faqsOf(s, p);
   const rental = {
@@ -50,7 +84,7 @@ function jsonLd(s, p, url) {
     containsPlace: { '@type': 'Accommodation', additionalType: 'EntirePlace', occupancy: { '@type': 'QuantitativeValue', value: p.maxGuests }, numberOfBedrooms: p.bedrooms, numberOfBathroomsTotal: p.baths,
       amenityFeature: (p.amenities || []).map(a => ({ '@type': 'LocationFeatureSpecification', name: a, value: true })) },
     checkinTime: p.checkinTime, checkoutTime: p.checkoutTime, petsAllowed: !!p.petsAllowed, knowsLanguage: 'en-GB',
-    priceRange: 'From ' + money(p.nightly) + ' a night',
+    priceRange: 'From ' + money(lv ? lv.from : p.nightly) + ' a night',
   };
   if (p.lat && p.lng) rental.geo = { '@type': 'GeoCoordinates', latitude: p.lat, longitude: p.lng };
   if (p.photos && p.photos.length) rental.image = p.photos.map(x => x.url);
@@ -65,7 +99,7 @@ function jsonLd(s, p, url) {
   const lodging = { '@type': 'LodgingBusiness', '@id': url + '#lodging', name: p.name, url, description: o.summary || p.headline, image: rental.image ? (p.photos[0] || {}).url : undefined,
     address: { '@type': 'PostalAddress', addressLocality: town(p), addressRegion: region, addressCountry: 'GB' }, priceRange: rental.priceRange, checkinTime: p.checkinTime, checkoutTime: p.checkoutTime, petsAllowed: !!p.petsAllowed,
     amenityFeature: rental.containsPlace.amenityFeature, parentOrganization: { '@id': url + '#host' }, sameAs: same.length ? same : undefined,
-    makesOffer: p.nightly ? { '@type': 'Offer', url: url + '#book', priceCurrency: 'GBP', price: p.nightly, priceSpecification: { '@type': 'UnitPriceSpecification', price: p.nightly, priceCurrency: 'GBP', unitText: 'night' }, availability: 'https://schema.org/InStock' } : undefined };
+    makesOffer: (lv ? lv.from : p.nightly) ? { '@type': 'Offer', url: url + '#book', priceCurrency: 'GBP', price: lv ? lv.from : p.nightly, priceSpecification: { '@type': 'UnitPriceSpecification', price: lv ? lv.from : p.nightly, priceCurrency: 'GBP', unitText: 'night' }, availability: lv && !lv.stays.length ? 'https://schema.org/LimitedAvailability' : 'https://schema.org/InStock' } : undefined };
   if (rental.geo) lodging.geo = rental.geo;
   const near = guideOf(p);
   const extra = [lodging,
@@ -80,7 +114,7 @@ function jsonLd(s, p, url) {
   ] };
 }
 
-function head(s, p, url) {
+function head(s, p, url, lv) {
   const t = titleOf(p), d = descOf(p);
   // Link previews need an absolute image URL; uploaded photos are stored as /media/... paths.
   const img = p.photos && p.photos[0] && p.photos[0].url ? new URL(p.photos[0].url, url).href : '';
@@ -89,17 +123,17 @@ function head(s, p, url) {
     (img ? '<meta property="og:image" content="' + esc(img) + '"><meta name="twitter:image" content="' + esc(img) + '">' : '') +
     '<meta name="twitter:card" content="' + (img ? 'summary_large_image' : 'summary') + '"><meta name="twitter:title" content="' + esc(t) + '"><meta name="twitter:description" content="' + esc(d) + '">' +
     '<link rel="alternate" type="text/plain" title="llms.txt" href="' + esc(url.replace(/\/$/, '') + '/llms.txt') + '">' +
-    '<script type="application/ld+json">' + JSON.stringify(jsonLd(s, p, url)).replace(/</g, '\\u003c') + '</script>';
+    '<script type="application/ld+json">' + JSON.stringify(jsonLd(s, p, url, lv)).replace(/</g, '\\u003c') + '</script>';
 }
 
 // Readable content for crawlers that do not run JavaScript. The app replaces it when it starts.
-function content(s, p, url) {
+function content(s, p, url, lv) {
   const revs = reviewsOf(s, p), faqs = faqsOf(s, p);
   return '<article class="seo" id="seo">' +
     '<p>' + esc(s.account.business) + ' · ' + esc(p.area) + '</p>' +
     '<h1>' + esc(p.name) + '</h1>' + (seoOf(p).summary ? '<p id="summary">' + esc(seoOf(p).summary) + '</p>' : '') + '<p><strong>' + esc(p.headline) + '</strong></p><p>' + esc(p.sub) + '</p>' +
     '<p>' + esc(p.about) + '</p>' +
-    '<p>From ' + money(p.nightly) + ' a night. Cleaning ' + money(p.cleaning) + '. Minimum stay ' + p.minNights + ' night' + (p.minNights === 1 ? '' : 's') + '. <a href="#book">Check dates and book direct</a>.</p>' +
+    (lv ? liveHtml(p, lv) + '<p><a href="#book">Check dates and book direct</a>.</p>' : '<p>From ' + money(p.nightly) + ' a night. Cleaning ' + money(p.cleaning) + '. Minimum stay ' + p.minNights + ' night' + (p.minNights === 1 ? '' : 's') + '. <a href="#book">Check dates and book direct</a>.</p>') +
     '<h2>What you get</h2><ul>' + (p.amenities || []).map(a => '<li>' + esc(a) + '</li>').join('') + '</ul>' +
     '<h2>House rules</h2><ul>' + (p.rules || []).map(a => '<li>' + esc(a) + '</li>').join('') + '<li>Check-in from ' + esc(p.checkinTime) + ', checkout by ' + esc(p.checkoutTime) + '.</li></ul>' +
     (revs.length ? '<h2>What guests say</h2>' + revs.map(r => '<blockquote><p>' + esc(r.text) + '</p><footer>' + esc(r.name) + ', ' + '★'.repeat(r.stars) + '</footer></blockquote>').join('') + (s.live ? '<p>Every review is from a guest who stayed and chose to share it, whatever their rating.</p>' : '') : '') +
@@ -112,10 +146,11 @@ function content(s, p, url) {
     '</article>';
 }
 
-function llms(s, p, url) {
-  const faqs = faqsOf(s, p);
+function llms(s, p, url, lv) {
+  const faqs = faqsOf(s, p), L = liveLines(p, lv);
   return '# ' + p.name + '\n\n> ' + (p.headline || '') + ' ' + kind(p)[0].toUpperCase() + kind(p).slice(1) + ' in ' + p.area + ', run by ' + s.account.business + '. Book direct at ' + url + '\n\n' +
-    '## Facts\n\n- Location: ' + p.area + ', United Kingdom\n- Sleeps: ' + p.maxGuests + '\n- Bedrooms: ' + p.bedrooms + '\n- Bathrooms: ' + p.baths + '\n- Price: from ' + money(p.nightly) + ' a night' + (p.weekend ? ' (' + money(p.nightly + p.weekend) + ' on Friday and Saturday)' : '') + ', cleaning ' + money(p.cleaning) + '\n- Minimum stay: ' + p.minNights + ' night' + (p.minNights === 1 ? '' : 's') + '\n- Pets: ' + (p.petsAllowed ? 'dogs welcome' + (p.petFee ? ', ' + money(p.petFee) + ' fee' : '') : 'not allowed') + '\n- Check-in: from ' + p.checkinTime + ', checkout by ' + p.checkoutTime + '\n' + (p.rating && p.reviews ? '- Guest rating: ' + p.rating + ' out of 5 from ' + p.reviews + ' reviews\n' : '') +
+    '## Facts\n\n- Location: ' + p.area + ', United Kingdom\n- Sleeps: ' + p.maxGuests + '\n- Bedrooms: ' + p.bedrooms + '\n- Bathrooms: ' + p.baths + '\n- Price: from ' + money(lv ? lv.from : p.nightly) + ' a night' + (p.weekend ? ' (' + money(p.nightly + p.weekend) + ' on Friday and Saturday)' : '') + ', cleaning ' + money(p.cleaning) + '\n- Minimum stay: ' + p.minNights + ' night' + (p.minNights === 1 ? '' : 's') + '\n- Pets: ' + (p.petsAllowed ? 'dogs welcome' + (p.petFee ? ', ' + money(p.petFee) + ' fee' : '') : 'not allowed') + '\n- Check-in: from ' + p.checkinTime + ', checkout by ' + p.checkoutTime + '\n' + (p.rating && p.reviews ? '- Guest rating: ' + p.rating + ' out of 5 from ' + p.reviews + ' reviews\n' : '') +
+    (L ? '\n## Next free dates\n\n' + (L.stays.length ? L.stays.map(x => '- ' + x).join('\n') : L.none) + '\n\n' + L.checked + '\n' : '') +
     (seoOf(p).summary ? '\n## In short\n\n' + seoOf(p).summary + '\n' : '') +
     '\n## About\n\n' + (p.about || '') + '\n\n## Amenities\n\n' + (p.amenities || []).map(a => '- ' + a).join('\n') + '\n\n## House rules\n\n' + (p.rules || []).map(a => '- ' + a).join('\n') +
     (guideOf(p).length || seoOf(p).areaIntro ? '\n\n## Nearby\n\n' + (seoOf(p).areaIntro ? seoOf(p).areaIntro.trim() + '\n\n' : '') + guideOf(p).map(g => '- ' + g[0] + (g[1] ? ': ' + g[1] : '') + (g[2] ? '. ' + g[2] : '')).join('\n') : '') +
@@ -143,4 +178,4 @@ function sitemapFor(s, homes, extra) {
 }
 // IndexNow (Bing, Yandex, Seznam, Naver): a stable key per workspace, served at /<key>.txt on the host's site.
 function indexNowKey(secret, wid) { return require('crypto').createHmac('sha256', String(secret || 'bb')).update('indexnow:' + wid).digest('hex').slice(0, 32); }
-module.exports = { head, content, llms, robots, sitemap, sitemapFor, indexNowKey, jsonLd, titleOf, descOf, faqsOf, reviewsOf, outsideOf };
+module.exports = { live, liveLines, liveHtml, head, content, llms, robots, sitemap, sitemapFor, indexNowKey, jsonLd, titleOf, descOf, faqsOf, reviewsOf, outsideOf };

@@ -312,6 +312,9 @@ function headline(c, cls) {
 const fmtInline = t => esc(t).replace(/\*([^*]{1,40})\*/, '<em>$1</em>').replace(/\*/g, '');
 const img = (ph, attrs) => ph ? '<img src="' + esc(ph.url) + '" alt="' + esc(ph.alt || ph.cap || '') + '" ' + (attrs || 'loading="lazy" decoding="async"') + '>' : '';
 const secHd = (eb, title, cls) => '<div class="hd' + (cls ? ' ' + cls : '') + '"><p class="eb" data-rv>' + esc(eb) + '</p><h2 class="disp h2" data-rv>' + fmtInline(title) + '</h2></div>';
+// The booking card's words before its calendar loads (and for crawlers that do not run JavaScript): the live "from"
+// price and the next free stays, worked out on the server by the booking rules (seo.live). The calendar replaces it.
+const liveCard = lv => { const L = seo.liveLines(null, lv); if (!L) return ''; return '<div class="bw-live"><p><b>' + esc(L.from) + '</b></p>' + (L.stays.length ? '<p>Next free dates:</p><ul>' + L.stays.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p>' + esc(L.none) + '</p>') + '<p class="mut"><small>' + esc(L.checked) + '</small></p></div>'; };
 const ctaBtn = (c, ghost) => '<a class="btn' + (ghost ? ' gh' : '') + '" href="#book">' + esc(c || 'Check dates') + ARROW + '</a>';
 
 const R = {
@@ -415,10 +418,10 @@ const R = {
     const save = Math.round((f.nightly * 3 + f.cleaning) * 0.142);
     if (sec.variant === 'centered') return '<section class="sec bk bk-c alt" id="book"><div class="w"><div class="hd"><p class="eb" data-rv>' + esc(c.bookEyebrow || 'Book direct') + '</p><h2 class="disp h2" data-rv>' + fmtInline(c.bookTitle || 'Pick your dates') + '</h2><p class="lede" style="margin:24px auto 0" data-rv>' + esc(c.bookText || 'Book here with ' + (f.owner || 'your host') + ' and pay no platform booking fee.') + '</p>' +
       '<div class="save" data-rv>Booking direct skips the platform guest fee. On a 3-night stay that is about <b class="num">' + money(save) + '</b> kept in your pocket.</div></div>' +
-      '<div class="card" data-rv id="bw" aria-live="polite"><noscript><p>Turn on JavaScript to check dates, or email ' + esc(f.business) + '.</p></noscript></div></div></section>';
+      '<div class="card" data-rv id="bw" aria-live="polite">' + liveCard(ctx.live) + '<noscript><p>Turn on JavaScript to check dates, or email ' + esc(f.business) + '.</p></noscript></div></div></section>';
     return '<section class="sec bk dk" id="book"><div class="w"><div><p class="eb" data-rv>' + esc(c.bookEyebrow || 'Book direct') + '</p><h2 class="disp h2" data-rv>' + fmtInline(c.bookTitle || 'Pick your dates') + '</h2><p class="lede" style="margin-top:24px;color:var(--deepMut)" data-rv>' + esc(c.bookText || 'Book here with ' + (f.owner || 'your host') + ' and pay no platform booking fee.') + '</p>' +
       '<div class="save" data-rv>Booking direct skips the platform guest fee. On a 3-night stay that is about <b class="num">' + money(save) + '</b> kept in your pocket.</div></div>' +
-      '<div class="card" data-rv id="bw" aria-live="polite"><noscript><p>Turn on JavaScript to check dates, or email ' + esc(f.business) + '.</p></noscript></div></div></section>';
+      '<div class="card" data-rv id="bw" aria-live="polite">' + liveCard(ctx.live) + '<noscript><p>Turn on JavaScript to check dates, or email ' + esc(f.business) + '.</p></noscript></div></div></section>';
   },
   faq(sec, f, c) {
     const qs = f.faqs.slice(0, 12);
@@ -555,7 +558,7 @@ function site(s, p, spec, ctx) {
   const typeHero = heroSec && heroSec.variant === 'type';
   const title = c.seoTitle || seo.titleOf(p), description = c.seoDescription || seo.descOf(p);
   const boot = { book: { url: ctx.bookUrl, pid: p.id, nightly: f.nightly, weekend: f.weekend, cleaning: f.cleaning, pets: f.pets, petFee: f.petFee, minNights: f.minNights, maxGuests: f.maxGuests, rates: rates(p, ctx.today), terms: String(ctx.url || '').replace(/\/$/, '') + '/terms', today: ctx.today, blocked: ctx.blocked || [], promos: ctx.promos || {}, stripe: !!ctx.stripe, bank: ctx.bank && ctx.bank.on ? { days: ctx.bank.days || 7 } : null, business: f.business } };
-  return head({ look: L, title, description, robots: ctx.preview ? 'noindex' : null, preload: overlay || (heroSec && heroSec.variant !== 'type') ? (f.photos[0] || {}).url : null, extra: ctx.preview ? '' : seo.head(s, p, ctx.url) }) +
+  return head({ look: L, title, description, robots: ctx.preview ? 'noindex' : null, preload: overlay || (heroSec && heroSec.variant !== 'type') ? (f.photos[0] || {}).url : null, extra: ctx.preview ? '' : seo.head(s, p, ctx.url, ctx.live) }) +
     '<body><a class="skip" href="#book">Skip to booking</a>' + nav(f, c, types, overlay || typeHero, L.nav, typeHero && !overlay) + '<main>' + body + '</main>' + footer(f, c, ctx.url, s) +
     (ctx.banner ? '<div style="position:fixed;left:50%;top:86px;transform:translateX(-50%);z-index:70;background:#111;color:#fff;font:600 13px/1 system-ui;padding:10px 16px;border-radius:999px;box-shadow:0 10px 30px -10px rgba(0,0,0,.4)">' + ctx.banner + '</div>' : '') +
     '<script>window.__ST__=' + JSON.stringify(boot).replace(/</g, '\\u003c') + '</script><script>' + CLIENT + '</script>' +
