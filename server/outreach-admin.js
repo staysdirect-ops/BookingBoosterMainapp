@@ -48,7 +48,7 @@ module.exports = function ({ db, E, ui, email, send, redirect, formBody, now }) 
       (site ? ' · <a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : ' · No website') + (src ? ' · <a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : '') + '</small></td>' +
       '<td>' + E(d.Town || '') + '<small>' + E([d.County, d.Region].filter(Boolean).join(' · ')) + '</small></td>' +
       '<td>' + tel + (d.Notes && !/^Postcode /.test(d.Notes) ? '<small>' + E(d.Notes) + '</small>' : '') + '</td>' +
-      '<td>' + ui.pill(d.Priority === 'A' ? 'good' : d.Priority === 'B' ? 'info' : 'muted', 'Priority ' + (d.Priority || '?')) + '</td>' +
+      '<td>' + (d.outreach_hold ? ui.pill('bad', 'On hold') + ' ' : '') + ui.pill(d.Priority === 'A' ? 'good' : d.Priority === 'B' ? 'info' : 'muted', 'Priority ' + (d.Priority || '?')) + '</td>' +
       '<td class="wrap">' + E(d['Pitch angle'] || '') + (/sole trader/i.test(d['Entity type (PECR)'] || '') ? '<small>Sole trader: phone only, no cold email</small>' : '') + '</td>' +
       '<td style="min-width:250px">' + ui.pill(statusPill, r.status) + (d['Date contacted'] ? '<small>Last update ' + E(d['Date contacted']) + '</small>' : '') + '<div style="margin-top:6px">' + form + '</div></td></tr>';
   }
@@ -58,7 +58,7 @@ module.exports = function ({ db, E, ui, email, send, redirect, formBody, now }) 
     const all = await load(), wk = weekOf(now()), q = u.searchParams;
     const view = q.get('view') === 'all' ? 'all' : 'week';
     const week = all.filter(r => r.d.week === wk).sort(order);
-    const open = all.filter(r => r.status === 'Not contacted' && !r.d.week && r.d.skipped !== wk);
+    const open = all.filter(r => r.status === 'Not contacted' && !r.d.outreach_hold && !r.d.week && r.d.skipped !== wk);
     const done = week.filter(r => r.status !== 'Not contacted').length;
     const kpis = '<div class="adm-kpis">' + ui.kpi('This week', week.length, '', done + ' called or updated') + ui.kpi('Hosts on the list', all.length, '', all.filter(r => r.d.Priority === 'A').length + ' are priority A') +
       ui.kpi('Not picked yet', open.length, '', 'waiting for a later week') + ui.kpi('Interested', all.filter(r => r.status === 'Spoke, interested').length, '', 'said yes to hearing more', true) + '</div>';
@@ -111,7 +111,7 @@ module.exports = function ({ db, E, ui, email, send, redirect, formBody, now }) 
     }
     if (p === '/admin/outreach/week') {
       const n = Math.max(1, Math.min(200, parseInt(f.count, 10) || 50)), wk = weekOf(now());
-      const pickable = (await load()).filter(r => r.status === 'Not contacted' && !r.d.week && r.d.skipped !== wk).sort(order).slice(0, n);
+      const pickable = (await load()).filter(r => r.status === 'Not contacted' && !r.d.outreach_hold && !r.d.week && r.d.skipped !== wk).sort(order).slice(0, n);
       for (const r of pickable) { r.d.week = wk; await save(r); }
       return redirect(res, '/admin/outreach');
     }
