@@ -70,6 +70,10 @@ module.exports = {
   manychat: { secret: (E.MANYCHAT_SECRET || '').trim(), apiKey: (E.MANYCHAT_API_KEY || '').trim(), apiBase: E.MANYCHAT_API_BASE || '' }, // shared secret ManyChat sends as X-BB-Key (docs/manychat/README.md)
   leads: { from: E.LEADS_FROM || '', signoff: E.LEADS_SIGNOFF || 'The Bookingbooster team' },
   company: { name: E.COMPANY_NAME || 'Bookingbooster Ltd', address: E.COMPANY_ADDRESS || 'Registered address to be confirmed', number: E.COMPANY_NUMBER || '', vat: E.VAT_NUMBER || '', support: E.SUPPORT_EMAIL || 'help@booking-booster.co.uk' },
+  // Sales mailboxes for outreach to hosts (server/sales-mail.js). Never Resend. Off until SALES_MAILBOXES is set.
+  sales: { mailboxes: require('./sales-mail').parseMailboxes(E.SALES_MAILBOXES), host: (E.SALES_SMTP_HOST || 'smtp.stackmail.com').trim(), port: +(E.SALES_SMTP_PORT || 465),
+    secure: E.SALES_SMTP_PLAIN === '1' && E.ALLOW_TEST_CLOCK === '1' ? false : true, rampStart: (E.SALES_RAMP_START || '').trim(), dailyMax: Math.min(50, Math.max(1, +(E.SALES_DAILY_MAX || 30))),
+    gapMin: E.SALES_GAP_MIN != null && E.SALES_GAP_MIN !== '' ? Math.max(0, +E.SALES_GAP_MIN) : 3, anyHour: E.SALES_ANY_HOUR === '1' && E.ALLOW_TEST_CLOCK === '1' },
   email: { apiBase: E.EMAIL_API_BASE, provider: E.RESEND_API_KEY ? 'resend' : E.POSTMARK_TOKEN ? 'postmark' : null, resendKey: E.RESEND_API_KEY, postmarkToken: E.POSTMARK_TOKEN, from: E.EMAIL_FROM || 'Bookingbooster <hello@booking-booster.co.uk>', guestFromDomain: E.GUEST_EMAIL_DOMAIN || 'mail.booking-booster.co.uk' },
   // The team's power dialler (/admin/dialler). Calls go through Twilio only when DIALLER_CALLER_ID (a UK number on the
   // Twilio account) is set too; otherwise agents call from their own phones and log the calls.

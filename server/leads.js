@@ -150,7 +150,7 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
       if (uk.getDay() === 0 || uk.getDay() === 6 || uk.getHours() < 8 || uk.getHours() >= 18) return []; // business hours only (UK, weekdays 8am to 6pm)
       if (UK_BANK_HOLIDAYS.includes(uk.getFullYear() + '-' + String(uk.getMonth() + 1).padStart(2, '0') + '-' + String(uk.getDate()).padStart(2, '0'))) return []; // no cold email on a bank holiday
       if (!companyReady()) { await q.save.run(row.idx, 'waiting', null, row.sent, JSON.stringify(Object.assign(vars, { missing: ['company details'] })), now, row.lead_id); return []; } // the footer must carry the registered number and office
-      if (!cfg.email.provider && !cfg.testClock) { await q.save.run(row.idx, 'waiting', null, row.sent, JSON.stringify(Object.assign(vars, { missing: ['email provider'] })), now, row.lead_id); return []; } // no real sender: hold, never mark as sent
+      if (!(S.via === 'sales' ? msg.sales.configured() : cfg.email.provider || cfg.testClock)) { await q.save.run(row.idx, 'waiting', null, row.sent, JSON.stringify(Object.assign(vars, { missing: [S.via === 'sales' ? 'sales mailboxes' : 'email provider'] })), now, row.lead_id); return []; } // no real sender: hold, never mark as sent
       v.sender_name = v.sender_name || 'The Booking Booster team';
     }
     let idx = row.idx, nextAt = null, status = 'active';
@@ -160,8 +160,8 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
       const r = outRender(row.seq, step, v, row.lead_id);
       if (r.missing.length) { status = 'waiting'; vars.missing = r.missing; break; } // never send with a gap: hold until the fields are filled in
       const res = await msg.sendEmail({ to: row.email, subject: r.subject, text: r.text, html: r.html, from: cfg.leads.from || undefined, replyTo: cfg.company.support, unsubscribeUrl: r.unsub,
-        meta: { lead: row.lead_id, seq: row.seq, step: step.key, broadcast: true } });
-      if (!res.ok && !res.test) { nextAt = now + 30 * 6e4; break; }
+        meta: { lead: row.lead_id, seq: row.seq, step: step.key, broadcast: true }, via: S.via, at: now });
+      if (!res.ok && !res.test) { nextAt = now + (res.deferred ? 5 : 30) * 6e4; break; } // deferred: a sales mailbox is at its limit, spacing sends or outside hours
       sent[step.key] = now; out.push(step.key); idx++; delete vars.missing;
     }
     if (idx >= S.steps.length) status = 'done';

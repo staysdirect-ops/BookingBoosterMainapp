@@ -4,6 +4,8 @@
 // not send a single step, whatever else is set. Switching one on is a reviewed code change: set `active: true` here,
 // merge and deploy. (Test servers can switch them on with OUTREACH_TEST_ON, which only works with ALLOW_TEST_CLOCK=1.)
 //
+// Every series sends with via: 'sales', from the sales mailboxes (server/sales-mail.js), never through Resend.
+//
 // Copy is stored exactly as approved, with merge fields in curly brackets. At send time every field must have a value,
 // or the step is held back rather than sent with a gap. Each email gets the sender line, {company_footer} and a
 // one-click unsubscribe link added under the copy.
@@ -16,7 +18,7 @@ const series = {
   // Sequence A: scraped UK hosts, 4 emails
   'outreach-a': {
     name: 'Outreach A: scraped UK hosts',
-    active: false,
+    active: false, via: 'sales',
     sources: ['scraped'],
     steps: [
       { key: 'A1', day: 1, subject: '{property_name}: bookings without the commission', body: `Hi {first_name},
@@ -71,7 +73,7 @@ Either way, I wish you a full calendar.
   // Sequence B: Stays Direct and Contractor Stop hosts, 3 emails. {brand} follows the lead's source tag.
   'outreach-b': {
     name: 'Outreach B: Stays Direct and Contractor Stop hosts',
-    active: false,
+    active: false, via: 'sales',
     sources: ['stays-direct', 'contractor-stop'],
     steps: [
       { key: 'B1', day: 1, subject: 'A booking site of your own, {first_name}', body: `Hi {first_name},
@@ -112,7 +114,7 @@ If you want it, start here: {link}. If you have a question first, just reply to 
   // account (taking booking and guest emails with it). These must not go through Resend; a separate sales mailbox is being set up.
   'company-test-a': {
     name: 'Company test A: hosts without online booking',
-    active: false, sources: [], leads: [51, 309, 144, 121, 440, 462, 451, 263, 437, 755, 69], startAt: Date.UTC(2026, 11, 14, 8, 0), spacingMin: 8,
+    active: false, via: 'sales', sources: [], leads: [51, 309, 144, 121, 440, 462, 451, 263, 437, 755, 69], startAt: Date.UTC(2026, 11, 14, 8, 0), spacingMin: 8,
     steps: [{ key: 'CA1', day: 1, subject: '{property_name}: can guests book you in one go?', body: `Hello,
 
 I was looking at {property_name} in {town}. You have a lovely site, but a guest who wants to book has to send an enquiry and wait for a reply. Plenty of them move on to a listing site while they wait, and you pay commission when they book there.
@@ -130,7 +132,7 @@ You're getting this because {property_name} lists this address publicly for busi
   },
   'company-test-b': {
     name: 'Company test B: hosts with a booking system',
-    active: false, sources: [], leads: [202, 226, 120, 718, 154, 264], startAt: Date.UTC(2026, 11, 14, 9, 30), spacingMin: 8,
+    active: false, via: 'sales', sources: [], leads: [202, 226, 120, 718, 154, 264], startAt: Date.UTC(2026, 11, 14, 9, 30), spacingMin: 8,
     steps: [{ key: 'CB1', day: 1, subject: '{property_name}: more direct bookings from Google and AI search', body: `Hello,
 
 I was looking at {property_name} in {town}. You already take bookings online, which puts you ahead of most. The harder part is getting guests to find you before they find you on a listing site that charges commission.
