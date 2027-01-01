@@ -78,6 +78,7 @@ const campaigns = require('./campaigns')({ db, cfg, msg, auth, leads, hostMail, 
 const campaignsAdmin = require('./campaigns-admin');
 const flowsAdmin = require('./flows-admin');
 const outreachAdmin = require('./outreach-admin');
+const hostFinderM = require('./host-finder');
 const adminUi = require('./admin-shell');
 const social = require('./social')({ db });
 const adminContent = require('./admin-content');
@@ -998,6 +999,7 @@ async function route(req, res) {
     return notFound(res);
   }
   if (p === '/admin/sites' || p.startsWith('/admin/sites/')) { if (!await isAdmin(req)) return notFound(res); if (await sitesAdmin(req).route(req, res, p, m, u) === false) return notFound(res); return; }
+  if (p === '/admin/finder' || p.startsWith('/admin/finder/')) { if (!await isAdmin(req)) return notFound(res); if (await hostFinderM.admin(hostFinder, { E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/outreach' || p.startsWith('/admin/outreach/')) { if (!await isAdmin(req)) return notFound(res); if (await outreachAdmin({ db, E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/inbox' || p.startsWith('/admin/inbox/') || p === '/admin/mail' || p.startsWith('/admin/mail/')) { if (!await isAdmin(req)) return notFound(res); if (await inbox().route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/manychat') { if (!await isAdmin(req)) return notFound(res); return await manychatAdmin(req, res, m, u); }
@@ -1268,6 +1270,7 @@ const isAdminEmail = async email => { email = String(email || '').toLowerCase();
   const r = await db.prepare('SELECT v FROM kv WHERE k = ?').get('config:admins'); return !!r && String(r.v).toLowerCase().split(/[\s,]+/).includes(email); };
 const isAdmin = async req => { const u = await me(req); return isAdminEmail(u && u.email); };
 const emailFinder = require('./email-finder')({ db, log });
+const hostFinder = hostFinderM({ db, cfg, log }); // finds more hosts from OpenStreetMap and Companies House (adds them on hold, sends nothing)
 let inboxMod = null;
 const inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, manychat }));
 const sales = req => require('./sales')({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (((req && await me(req)) || {}).email) });
@@ -1734,6 +1737,7 @@ async function runTick(t) {
   if (last.domains === t) bg('tps', dialler(null).screen(25)); // TPS and CTPS screening before anyone calls (only with an API key, within the monthly cap)
   if (last.domains === t) bg('sales', sales(null).nextSteps(t));
   if (!process.env.TEST_SQL || process.env.EMAIL_FINDER === '1') bg('email finder', emailFinder.run(15, 5).then(() => emailFinder.companies(15, 5))); // public contact emails for the call list, from hosts' own websites (research only, sends nothing) // every open deal keeps a next step (every 10 minutes)
+  if (!process.env.TEST_SQL || process.env.HOST_FINDER === '1') bg('host finder', hostFinder.auto(t)); // when switched on: the next area once an hour, new hosts added on hold
   bg('stripe', stripeAuto.ensure(t)); // creates the Stripe prices and webhooks once a key is set
   await emailOps.load();
   bg('email retry', msg.retryDue(t)); // emails that hit a temporary error

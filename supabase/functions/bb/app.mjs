@@ -21734,6 +21734,722 @@ var require_outreach_admin = __commonJS({
   }
 });
 
+// server/lead-import.js
+var require_lead_import = __commonJS({
+  "server/lead-import.js"(exports, module) {
+    var SOURCES = ["scraped", "stays-direct", "contractor-stop"];
+    var MAX_ROWS = 2e4;
+    var REASONS = {
+      no_contact: "No email or phone",
+      invalid_email: "Email address is not valid",
+      invalid_phone: "Phone number is not a valid UK number",
+      invalid_consent_date: "Consent date is not a real past date",
+      duplicate_email: "Email already imported or already a lead",
+      duplicate_phone: "Phone already imported or already a lead",
+      opted_out: "Email has unsubscribed before"
+    };
+    function parseCsv(text) {
+      const s = String(text || "").replace(/^﻿/, "");
+      const rows = [];
+      let row = [], f = "", q = false, i = 0;
+      while (i < s.length) {
+        const c = s[i];
+        if (q) {
+          if (c === '"') {
+            if (s[i + 1] === '"') {
+              f += '"';
+              i += 2;
+              continue;
+            }
+            q = false;
+            i++;
+            continue;
+          }
+          f += c;
+          i++;
+          continue;
+        }
+        if (c === '"' && f === "") {
+          q = true;
+          i++;
+          continue;
+        }
+        if (c === ",") {
+          row.push(f);
+          f = "";
+          i++;
+          continue;
+        }
+        if (c === "\r" || c === "\n") {
+          row.push(f);
+          rows.push(row);
+          row = [];
+          f = "";
+          i += c === "\r" && s[i + 1] === "\n" ? 2 : 1;
+          continue;
+        }
+        f += c;
+        i++;
+      }
+      if (f !== "" || row.length) {
+        row.push(f);
+        rows.push(row);
+      }
+      return rows.filter((r) => r.some((x) => String(x).trim() !== ""));
+    }
+    var norm = (h) => String(h || "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+    function columns(headers) {
+      const H = headers.map(norm), find = (...tests) => {
+        for (const t of tests) {
+          const i = H.findIndex(t);
+          if (i >= 0) return i;
+        }
+        return -1;
+      };
+      return {
+        email: find((h) => /^(e ?mail|email address|business email|contact email)$/.test(h), (h) => /\be ?mail\b/.test(h)),
+        phone: find((h) => /^(phone|telephone|tel|mobile|phone number|public phone)$/.test(h), (h) => /\b(phone|telephone|tel|mobile)\b/.test(h)),
+        name: find((h) => /^(name|contact name|contact|full name|host name|owner)$/.test(h), (h) => /\bcontact name\b/.test(h)),
+        business: find((h) => /^(business|business name|company|property|property name|business property name)$/.test(h), (h) => /\b(business|property)\b/.test(h) && /\bname\b/.test(h)),
+        consent: find((h) => /\bconsent\b/.test(h) || /\bopt ?in\b/.test(h))
+      };
+    }
+    var EMAIL = /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i;
+    function cleanEmail(v) {
+      const e = String(v || "").trim().replace(/^mailto:/i, "").toLowerCase();
+      return e ? EMAIL.test(e) && e.length <= 160 ? e : false : "";
+    }
+    function cleanPhone(v) {
+      let d = String(v || "").trim();
+      if (!d) return "";
+      d = d.replace(/\s*(ext|x)\.?\s*\d+$/i, "").replace(/\(0\)/g, "").replace(/[^\d+]/g, "");
+      if (d.startsWith("+")) d = d.slice(1);
+      else if (d.startsWith("00")) d = d.slice(2);
+      else if (d.startsWith("0")) d = "44" + d.slice(1);
+      if (!/^44[1-37-9]\d{8,9}$/.test(d)) return false;
+      return "+" + d;
+    }
+    function cleanConsent(v, now) {
+      const s = String(v || "").trim();
+      if (!s) return "";
+      let y, m, d, x;
+      if (x = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/)) [y, m, d] = [+x[1], +x[2], +x[3]];
+      else if (x = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/)) [d, m, y] = [+x[1], +x[2], +x[3]];
+      else return false;
+      const t = Date.UTC(y, m - 1, d), dt = new Date(t);
+      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d || y < 2e3 || t > (now || Date.now())) return false;
+      return dt.toISOString().slice(0, 10);
+    }
+    module.exports = function({ db }) {
+      const INS = "INSERT INTO leads (kind, email, name, data, created_at, phone, source, consent_at, has_email, import_batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+      const q = {
+        email: db.prepare("SELECT 1 FROM leads WHERE lower(email) = lower(?) LIMIT 1"),
+        phone: db.prepare("SELECT 1 FROM leads WHERE phone = ? LIMIT 1"),
+        optedOut: db.prepare("SELECT 1 FROM lead_optout WHERE email = lower(?)")
+      };
+      async function importCsv(text, opts = {}) {
+        const source = String(opts.source || "").trim().toLowerCase();
+        if (!SOURCES.includes(source)) return { error: "Choose a source: " + SOURCES.join(", ") + "." };
+        const rows = parseCsv(text);
+        if (rows.length < 2) return { error: "The file has no rows under the header line." };
+        if (rows.length - 1 > MAX_ROWS) return { error: "The file has more than " + MAX_ROWS + " rows. Split it and import each part." };
+        const headers = rows[0].map((h) => String(h).trim()), col = columns(headers);
+        if (col.email < 0 && col.phone < 0) return { error: "The header line needs an email or phone column." };
+        const now = opts.now || Date.now(), batch = opts.batch || "imp_" + now.toString(36) + Math.random().toString(36).slice(2, 6);
+        const seenEmail = /* @__PURE__ */ new Set(), seenPhone = /* @__PURE__ */ new Set(), good = [], rejects = [];
+        const reject = (row, reason, detail) => rejects.push({ row, reason, detail: detail || "" });
+        for (let i = 1; i < rows.length; i++) {
+          const r = rows[i], cell = (k) => col[k] >= 0 ? String(r[col[k]] == null ? "" : r[col[k]]).trim() : "", line = i + 1;
+          const email = cleanEmail(cell("email")), phone = cleanPhone(cell("phone")), consent = cleanConsent(cell("consent"), now);
+          if (email === false) {
+            reject(line, "invalid_email", cell("email"));
+            continue;
+          }
+          if (!email && phone === false) {
+            reject(line, "invalid_phone", cell("phone"));
+            continue;
+          }
+          if (!email && !phone) {
+            reject(line, "no_contact");
+            continue;
+          }
+          if (consent === false) {
+            reject(line, "invalid_consent_date", cell("consent"));
+            continue;
+          }
+          if (email) {
+            if (seenEmail.has(email) || await q.email.get(email)) {
+              reject(line, "duplicate_email", email);
+              continue;
+            }
+            if (await q.optedOut.get(email)) {
+              reject(line, "opted_out", email);
+              continue;
+            }
+          } else if (seenPhone.has(phone) || await q.phone.get(phone)) {
+            reject(line, "duplicate_phone", phone);
+            continue;
+          }
+          if (email) seenEmail.add(email);
+          if (phone) seenPhone.add(phone);
+          const data = { import_row: line };
+          headers.forEach((h, j) => {
+            if (!h || [col.email, col.phone, col.name, col.consent].includes(j)) return;
+            const v = String(r[j] == null ? "" : r[j]).trim();
+            if (v) data[h.slice(0, 80)] = v.slice(0, 2e3);
+          });
+          if (phone === false) data.phone_as_given = cell("phone");
+          const name = (cell("name") || cell("business")).slice(0, 120);
+          good.push(["import", email || null, name, JSON.stringify(data), now, phone || null, source, consent || null, email ? 1 : 0, batch]);
+        }
+        if (!opts.dryRun && good.length) await db.tx(async (t) => {
+          const ins = t.prepare(INS);
+          for (const g of good) await ins.run(...g);
+        });
+        const reasons = {};
+        rejects.forEach((x) => reasons[x.reason] = (reasons[x.reason] || 0) + 1);
+        return {
+          batch,
+          source,
+          dryRun: !!opts.dryRun,
+          total: rows.length - 1,
+          loaded: good.length,
+          rejected: rejects.length,
+          reasons,
+          has_email: good.filter((g) => g[8]).length,
+          no_email: good.filter((g) => !g[8]).length,
+          with_consent: good.filter((g) => g[7]).length,
+          columns: Object.fromEntries(Object.entries(col).map(([k, v]) => [k, v >= 0 ? headers[v] : null])),
+          rejects
+        };
+      }
+      return { importCsv, SOURCES, REASONS };
+    };
+    Object.assign(module.exports, { parseCsv, columns, cleanEmail, cleanPhone, cleanConsent, SOURCES, REASONS });
+    module.exports.multipart = function(buf, contentType) {
+      const m = String(contentType || "").match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+      if (!m) return null;
+      const sep = "--" + (m[1] || m[2]).trim(), s = buf.toString("latin1"), out = {};
+      for (const part of s.split(sep).slice(1)) {
+        if (part.startsWith("--")) break;
+        const end = part.indexOf("\r\n\r\n");
+        if (end < 0) continue;
+        const head = part.slice(0, end), name = (head.match(/name="([^"]*)"/i) || [])[1];
+        if (!name) continue;
+        out[name] = Buffer.from(part.slice(end + 4).replace(/\r\n$/, ""), "latin1").toString("utf8");
+      }
+      return out;
+    };
+  }
+});
+
+// server/host-finder.js
+var require_host_finder = __commonJS({
+  "server/host-finder.js"(exports, module) {
+    var { cleanPhone, cleanEmail } = require_lead_import();
+    var GB_BOX = "(49.8,-8.7,60.9,1.8)";
+    var TYPES = { apartment: "Holiday apartment", chalet: "Chalet / lodge", guest_house: "Guest house / B&B" };
+    var HOLD = "Found by the host finder: no marketing consent yet";
+    var CH_SIC = ["55209", "55201"];
+    var AGENCY = /(^|\.)(airbnb\.[a-z.]+|booking\.com|vrbo\.com|homeaway\.[a-z.]+|expedia\.[a-z.]+|tripadvisor\.[a-z.]+|sykescottages\.co\.uk|sykesholidaycottages\.co\.uk|hoseasons\.co\.uk|cottages\.com|holidaycottages\.co\.uk|originalcottages\.co\.uk|independent-cottages\.co\.uk|helpfulholidays\.co\.uk|uniquehomestays\.com|coastandcountry\.co\.uk|menaiholidays\.co\.uk|classic\.co\.uk|luxurycoastal\.co\.uk|canaryholidays\.co\.uk|cottageandcastle\.co\.uk|lakelandcottages\.co\.uk|dalesholcot\.com|stayinwales\.co\.uk|visitcornwall\.com|facebook\.com|instagram\.com)$/i;
+    var SEVERAL = /\b(cottages|lets|lettings|holidays|apartments|properties|stays|homes|lodges|retreats|escapes)\b/i;
+    var AREAS = [
+      "Cornwall",
+      "Devon",
+      "Dorset",
+      "Somerset",
+      "Cumberland",
+      "Westmorland and Furness",
+      "North Yorkshire",
+      "Northumberland",
+      "Norfolk",
+      "Suffolk",
+      "Isle of Wight",
+      "Gwynedd",
+      "Isle of Anglesey",
+      "Pembrokeshire",
+      "Ceredigion",
+      "Conwy",
+      "Powys",
+      "Highland",
+      "Argyll and Bute",
+      "Fife",
+      "Scottish Borders",
+      "Dumfries and Galloway",
+      "Perth and Kinross",
+      "Derbyshire",
+      "Lincolnshire",
+      "Kent",
+      "East Sussex",
+      "West Sussex",
+      "Herefordshire",
+      "Shropshire",
+      "Gloucestershire",
+      "Wiltshire",
+      "Hampshire",
+      "Lancashire",
+      "East Riding of Yorkshire",
+      "County Durham",
+      "Moray",
+      "Aberdeenshire",
+      "Orkney Islands",
+      "Shetland Islands",
+      "Na h-Eileanan an Iar",
+      "Carmarthenshire",
+      "Monmouthshire",
+      "Denbighshire",
+      "Causeway Coast and Glens",
+      "Newry, Mourne and Down",
+      "Fermanagh and Omagh",
+      "Stirling",
+      "Angus",
+      "East Lothian",
+      "City of Edinburgh",
+      "Glasgow City",
+      "Bath and North East Somerset",
+      "City of York",
+      "Brighton and Hove",
+      "City of Bristol",
+      "Cardiff",
+      "Liverpool",
+      "Manchester",
+      "Birmingham",
+      "Leeds",
+      "Greater London",
+      "Belfast",
+      "Oxfordshire",
+      "Cambridgeshire",
+      "Warwickshire",
+      "Worcestershire",
+      "Staffordshire",
+      "Cheshire East",
+      "North Somerset"
+    ];
+    var slug = (s) => String(s || "").toLowerCase().replace(/&/g, " and ").replace(/\b(ltd|limited|llp|plc)\b/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+    var title = (s) => String(s || "").toLowerCase().replace(/\b([a-z])/g, (c) => c.toUpperCase()).replace(/\b(Ltd|Llp|Plc)\b/g, (w) => w === "Ltd" ? "Ltd" : w.toUpperCase()).replace(/'S\b/g, "'s");
+    var hostOf = (u) => {
+      try {
+        return new URL(u).hostname.replace(/^www\./, "").toLowerCase();
+      } catch (_) {
+        return "";
+      }
+    };
+    var webUrl = (v) => {
+      let s = String(v || "").split(";")[0].trim();
+      if (!s) return "";
+      if (!/^https?:\/\//i.test(s)) s = "https://" + s.replace(/^\/+/, "");
+      return /^https?:\/\/[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(\/[^\s"<>]*)?$/i.test(s) ? s : "";
+    };
+    var cleanArea = (a) => String(a || "").replace(/[^\p{L}\p{N} ,.'()-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 60);
+    function fromOsm(el, area) {
+      const t = el.tags || {}, first = (v) => String(v || "").split(";")[0].trim();
+      const name = String(t.name || t.operator || "").trim();
+      if (!name) return null;
+      const phone = cleanPhone(first(t.phone || t["contact:phone"] || t["contact:mobile"] || t.mobile)) || "";
+      const email = cleanEmail(first(t.email || t["contact:email"])) || "";
+      const site = webUrl(t.website || t["contact:website"] || t.url);
+      if (!phone && !email && !site) return null;
+      const town = t["addr:city"] || t["addr:town"] || t["addr:village"] || t["addr:suburb"] || "";
+      const ltd = /\b(ltd|limited|llp)\b/i.test(name + " " + (t.operator || ""));
+      return {
+        ref: "osm:" + el.type + "/" + el.id,
+        source: "osm",
+        name,
+        type: TYPES[t.tourism] || "Holiday let",
+        phone,
+        email,
+        site,
+        operator: String(t.operator || "").trim(),
+        town,
+        postcode: t["addr:postcode"] || "",
+        street: [t["addr:housenumber"], t["addr:street"]].filter(Boolean).join(" "),
+        area,
+        url: "https://www.openstreetmap.org/" + el.type + "/" + el.id,
+        company: ltd
+      };
+    }
+    function rank(c) {
+      const why = [];
+      let pri = "B";
+      const h = hostOf(c.site), agency = h && AGENCY.test(h);
+      if (c.places > 1) {
+        pri = "A";
+        why.push("Runs " + c.places + " places");
+      }
+      if (c.source === "osm") {
+        if (!c.site) {
+          if (pri !== "A") pri = "A";
+          why.push("No website: pitch a direct booking site");
+        } else if (agency) {
+          pri = "A";
+          why.push("Only listed on " + h + ": paying commission");
+        } else why.push("Has own site: pitch SEO, AI search and lower fees");
+        if (!c.phone && !c.email) {
+          pri = pri === "A" ? "B" : "C";
+          why.push("Website only: find a phone or email");
+        }
+      } else {
+        if (SEVERAL.test(c.name)) {
+          pri = "A";
+          why.push("Name suggests several homes");
+        }
+        if (c.sic && c.sic.some((s) => /^68/.test(s))) {
+          pri = "A";
+          why.push("Also registered for property letting or management");
+        }
+        if (!why.length) why.push("Holiday-let limited company");
+        why.push("No phone or email on the register: find their website");
+      }
+      return Object.assign(c, { pri, why });
+    }
+    function mergeOperators(list) {
+      const by = /* @__PURE__ */ new Map(), out = [];
+      for (const c of list) {
+        const h = hostOf(c.site), keys = [c.phone && "p:" + c.phone, c.email && "e:" + c.email, h && !AGENCY.test(h) && "w:" + h].filter(Boolean);
+        const hit = keys.map((k) => by.get(k)).find(Boolean);
+        if (hit) {
+          hit.places++;
+          hit.names.push(c.name);
+          hit.refs.push(c.ref);
+          if (!hit.phone) hit.phone = c.phone;
+          if (!hit.email) hit.email = c.email;
+          if (!hit.site) hit.site = c.site;
+          keys.forEach((k) => by.set(k, hit));
+          continue;
+        }
+        const m = Object.assign({}, c, { places: 1, names: [c.name], refs: [c.ref] });
+        keys.forEach((k) => by.set(k, m));
+        out.push(m);
+      }
+      for (const m of out) if (m.places > 1 && m.operator) m.name = m.operator;
+      return out;
+    }
+    module.exports = function({ db, cfg, log, now, fetchFn }) {
+      now = now || (() => Date.now());
+      log = log || (() => {
+      });
+      const get = fetchFn || fetch;
+      const env = process.env;
+      const overpass = String(env.OVERPASS_URLS || "https://overpass-api.de/api/interpreter,https://maps.mail.ru/osm/tools/overpass/api/interpreter,https://overpass.kumi.systems/api/interpreter").split(",").map((s) => s.trim()).filter(Boolean);
+      const chBase = String(env.COMPANIES_HOUSE_API_BASE || "https://api.company-information.service.gov.uk").replace(/\/$/, "");
+      const UA = "Bookingbooster-host-finder/1.0 (+" + (cfg && cfg.baseUrl || "https://booking-booster.co.uk") + ")";
+      const kv = {
+        get: async (k) => {
+          const r = await db.prepare("SELECT v FROM kv WHERE k = ?").get(k);
+          if (!r) return null;
+          try {
+            return JSON.parse(r.v);
+          } catch (_) {
+            return null;
+          }
+        },
+        set: (k, v) => db.prepare("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)").run(k, JSON.stringify(v))
+      };
+      const chKey = async () => String(env.COMPANIES_HOUSE_API_KEY || await kv.get("finder:ch_key") || "").trim();
+      async function osmSearch(area) {
+        const a = cleanArea(area).replace(/"/g, ""), tour = '["tourism"~"^(apartment|chalet|guest_house)$"]';
+        const q = '[out:json][timeout:120];(area["name"="' + a + '"]["boundary"="administrative"];area["name:en"="' + a + '"]["boundary"="administrative"];)->.a;node["place"~"^(city|town|village|hamlet)$"]["name"="' + a + '"]' + GB_BOX + "->.p;(nwr(area.a)" + tour + GB_BOX + ";nwr(around.p:3000)" + tour + ";);out center tags 2000;";
+        let last = null;
+        for (const [n, url] of [...overpass, ...overpass].entries()) {
+          if (n >= overpass.length) await new Promise((r) => setTimeout(r, +env.OVERPASS_RETRY_MS || 8e3));
+          try {
+            const r = await get(url, { method: "POST", signal: AbortSignal.timeout(15e4), headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": UA }, body: new URLSearchParams({ data: q }).toString() });
+            if (!r.ok) {
+              last = new Error("OpenStreetMap answered " + r.status);
+              continue;
+            }
+            const j = await r.json();
+            return (j.elements || []).map((el) => fromOsm(el, a)).filter(Boolean);
+          } catch (e) {
+            last = e;
+          }
+        }
+        throw new Error("OpenStreetMap is busy right now (" + (last ? last.message : "no server") + "). Try again in a few minutes.");
+      }
+      async function chSearch(area, key) {
+        const auth = "Basic " + Buffer.from(key + ":").toString("base64"), h = { authorization: auth, "user-agent": UA };
+        const call = async (p) => {
+          const r = await get(chBase + p, { headers: h, signal: AbortSignal.timeout(3e4) });
+          if (r.status === 404) return {};
+          if (r.status === 401) throw new Error("Companies House did not accept the API key.");
+          if (r.status === 429) throw new Error("Companies House asked us to slow down. Try again in five minutes.");
+          if (!r.ok) throw new Error("Companies House answered " + r.status);
+          return r.json();
+        };
+        const j = await call("/advanced-search/companies?" + new URLSearchParams({ sic_codes: CH_SIC.join(","), company_status: "active", location: cleanArea(area), size: "500" }));
+        const items = (j.items || []).filter((x) => /^(ltd|llp|private-limited-guarant-nsc|private-limited-guarant-nsc-limited-exemption|plc)$/.test(x.company_type || "ltd"));
+        return items.map((x) => {
+          const ad = x.registered_office_address || {};
+          return {
+            ref: "ch:" + x.company_number,
+            source: "companies-house",
+            name: title(x.company_name),
+            type: "Holiday lets (limited company)",
+            phone: "",
+            email: "",
+            site: "",
+            company: true,
+            number: x.company_number,
+            companyType: x.company_type,
+            sic: x.sic_codes || [],
+            since: x.date_of_creation || "",
+            town: ad.locality || "",
+            postcode: ad.postal_code || "",
+            street: [ad.address_line_1, ad.address_line_2].filter(Boolean).join(", "),
+            area: cleanArea(area),
+            url: "https://find-and-update.company-information.service.gov.uk/company/" + x.company_number
+          };
+        });
+      }
+      async function directors(number) {
+        const key = await chKey();
+        if (!key) return [];
+        try {
+          const r = await get(chBase + "/company/" + encodeURIComponent(number) + "/officers?items_per_page=20", { headers: { authorization: "Basic " + Buffer.from(key + ":").toString("base64"), "user-agent": UA }, signal: AbortSignal.timeout(2e4) });
+          if (!r.ok) return [];
+          const j = await r.json();
+          return (j.items || []).filter((o) => !o.resigned_on && /director|member/i.test(o.officer_role || "")).map((o) => {
+            const [last, rest] = String(o.name || "").split(",");
+            return title(((rest || "") + " " + (last || "")).trim());
+          }).filter(Boolean).slice(0, 4);
+        } catch (_) {
+          return [];
+        }
+      }
+      async function known() {
+        const rows = await db.prepare("SELECT phone, email, name, data FROM leads").all();
+        const k = { phone: /* @__PURE__ */ new Set(), email: /* @__PURE__ */ new Set(), ref: /* @__PURE__ */ new Set(), name: /* @__PURE__ */ new Set(), company: /* @__PURE__ */ new Set() };
+        for (const r of rows) {
+          if (r.phone) k.phone.add(r.phone);
+          if (r.email) k.email.add(String(r.email).toLowerCase());
+          let d = {};
+          try {
+            d = JSON.parse(r.data || "{}") || {};
+          } catch (_) {
+          }
+          (d.finder && d.finder.refs || []).forEach((x) => k.ref.add(x));
+          const nm = slug(r.name || d["Business / property name"]);
+          if (nm) {
+            k.name.add(nm + "|" + slug(d.Town));
+            k.company.add(nm);
+          }
+          if (d["Company number"]) k.ref.add("ch:" + d["Company number"]);
+          const em = d["Business email (to find)"];
+          if (em) k.email.add(String(em).toLowerCase());
+        }
+        (await db.prepare("SELECT email FROM lead_optout").all()).forEach((r) => k.email.add(String(r.email).toLowerCase()));
+        return k;
+      }
+      function dupWhy(c, k) {
+        if ((c.refs || [c.ref]).some((r) => k.ref.has(r))) return "Already found before";
+        if (c.phone && k.phone.has(c.phone)) return "Phone already on the list";
+        if (c.email && k.email.has(c.email.toLowerCase())) return "Email already on the list or unsubscribed";
+        if (c.source === "companies-house" ? k.company.has(slug(c.name)) : k.name.has(slug(c.name) + "|" + slug(c.town))) return "Same name already on the list";
+        return "";
+      }
+      async function search(source, area) {
+        area = cleanArea(area);
+        if (!area) return { error: "Type a county, council area or town." };
+        let list;
+        if (source === "companies-house") {
+          const key = await chKey();
+          if (!key) return { error: "Add a Companies House API key first (it is free)." };
+          list = await chSearch(area, key);
+        } else {
+          source = "osm";
+          list = mergeOperators(await osmSearch(area));
+        }
+        const k = await known(), at = now();
+        const items = list.map((c) => rank(c)).map((c) => Object.assign(c, { dup: dupWhy(c, k) })).sort((a, b) => !!a.dup - !!b.dup || a.pri.localeCompare(b.pri) || a.name.localeCompare(b.name));
+        const run = { id: at.toString(36) + Math.random().toString(36).slice(2, 6), source, area, at, items, added: 0 };
+        await kv.set("finder:run:" + run.id, run);
+        const runs = (await kv.get("finder:runs") || []).filter((r) => r.id !== run.id);
+        runs.unshift({ id: run.id, source, area, at, found: items.length, fresh: items.filter((x) => !x.dup).length, added: 0 });
+        await kv.set("finder:runs", runs.slice(0, 30));
+        for (const old of runs.slice(30)) await db.prepare("DELETE FROM kv WHERE k = ?").run("finder:run:" + old.id);
+        return run;
+      }
+      async function add(runId, picks) {
+        const run = await kv.get("finder:run:" + runId);
+        if (!run) return { error: "That search has expired. Run it again." };
+        const k = await known(), at = now(), batch = "find_" + new Date(at).toISOString().slice(0, 10) + "_" + slug(run.area).replace(/ /g, "-").slice(0, 30) + "_" + run.source;
+        const chosen = run.items.map((c, i) => [c, i]).filter(([c, i]) => !c.added && (picks === "all" || picks.includes(i)));
+        let added = 0, skipped = 0;
+        const rows = [];
+        for (const [c, i] of chosen) {
+          const why = dupWhy(c, k);
+          if (why) {
+            c.dup = why;
+            skipped++;
+            continue;
+          }
+          if (c.source === "companies-house") c.directors = await directors(c.number);
+          const d = {
+            "Business / property name": c.name,
+            "Accommodation type": c.type,
+            Priority: c.pri,
+            Town: c.town || c.area,
+            County: c.area,
+            Region: "",
+            Website: c.site || "",
+            "Source URL": c.url,
+            "Pitch angle": c.why.join(". "),
+            "Outreach status": "Not contacted",
+            "Entity type (PECR)": c.company ? "Limited company: business email allowed with an opt-out (PECR)" : "Assume sole trader: no cold email until checked",
+            Notes: [c.street, c.postcode].filter(Boolean).join(", "),
+            "Found via": c.source === "osm" ? "OpenStreetMap (\xA9 OpenStreetMap contributors, ODbL)" : "Companies House register",
+            outreach_hold: HOLD,
+            finder: { source: c.source, refs: c.refs || [c.ref], area: run.area, at }
+          };
+          if (c.places > 1) {
+            d.Places = c.places;
+            d["Place names"] = c.names.slice(0, 12).join("; ");
+          }
+          if (c.source === "companies-house") {
+            d["Company number"] = c.number;
+            d["Company type"] = c.companyType;
+            d["SIC codes"] = c.sic.join(", ");
+            d["Incorporated"] = c.since;
+            if (c.directors.length) d["Contact name"] = c.directors.join(", ");
+          }
+          rows.push(["import", c.email || null, c.name.slice(0, 120), JSON.stringify(d), at, c.phone || null, "finder-" + c.source, null, c.email ? 1 : 0, batch]);
+          (c.refs || [c.ref]).forEach((r2) => k.ref.add(r2));
+          if (c.phone) k.phone.add(c.phone);
+          if (c.email) k.email.add(c.email.toLowerCase());
+          k.name.add(slug(c.name) + "|" + slug(c.town));
+          k.company.add(slug(c.name));
+          c.added = true;
+          added++;
+          run.items[i] = c;
+        }
+        if (rows.length) await db.tx(async (t) => {
+          const ins = t.prepare("INSERT INTO leads (kind, email, name, data, created_at, phone, source, consent_at, has_email, import_batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+          for (const r2 of rows) await ins.run(...r2);
+        });
+        run.added = (run.added || 0) + added;
+        await kv.set("finder:run:" + run.id, run);
+        const runs = await kv.get("finder:runs") || [];
+        const r = runs.find((x) => x.id === run.id);
+        if (r) {
+          r.added = run.added;
+          await kv.set("finder:runs", runs);
+        }
+        return { added, skipped, batch };
+      }
+      async function auto(t) {
+        t = t || now();
+        const a = Object.assign({ on: false, idx: 0, last: 0 }, await kv.get("finder:auto") || {});
+        if (!a.on || t - a.last < 55 * 6e4) return null;
+        const area = AREAS[a.idx % AREAS.length], useCh = !!await chKey() && a.idx % 2 === 1;
+        a.last = t;
+        await kv.set("finder:auto", a);
+        try {
+          const run = await search(useCh ? "companies-house" : "osm", area);
+          const res = run.error ? { added: 0 } : await add(run.id, "all");
+          a.idx++;
+          a.lastResult = { area, source: useCh ? "companies-house" : "osm", added: res.added, found: run.items ? run.items.length : 0, at: t };
+          a.fails = 0;
+        } catch (e) {
+          a.lastResult = { area, source: useCh ? "companies-house" : "osm", error: e.message, at: t };
+          log("host finder", area, e.message);
+          a.fails = (a.fails || 0) + 1;
+          if (a.fails >= 3) {
+            a.idx++;
+            a.fails = 0;
+          }
+        }
+        await kv.set("finder:auto", a);
+        return a.lastResult;
+      }
+      async function stats() {
+        const rows = await db.prepare(`SELECT source, COUNT(*) AS n, COUNT(*) FILTER (WHERE phone IS NOT NULL) AS ph, COUNT(*) FILTER (WHERE COALESCE(email, '') <> '') AS em, COUNT(*) FILTER (WHERE data LIKE '%"Priority":"A"%') AS a FROM leads WHERE source LIKE 'finder-%' GROUP BY source`).all();
+        const by = Object.fromEntries(rows.map((r) => [r.source, { n: +r.n, phone: +r.ph, email: +r.em, a: +r.a }]));
+        return { osm: by["finder-osm"] || { n: 0, phone: 0, email: 0, a: 0 }, ch: by["finder-companies-house"] || { n: 0, phone: 0, email: 0, a: 0 } };
+      }
+      return { search, add, auto, stats, known, kv, chKey, AREAS };
+    };
+    Object.assign(module.exports, { fromOsm, rank, mergeOperators, slug, AREAS, HOLD, AGENCY });
+    module.exports.admin = function(finder, { E, ui, email, send, redirect, formBody }) {
+      const page = async (res, o) => send(res, 200, ui.shell(Object.assign({ email: await email(), active: "finder" }, o)), "text/html; charset=utf-8", { "cache-control": "no-store" });
+      const when = (t) => new Date(t).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      const srcName = (s) => s === "companies-house" ? "Companies House" : "OpenStreetMap";
+      const CSS = "<style>.x-app .hf-form{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}.x-app .hf-form .field{margin:0;min-width:200px}.x-app .hf-rules{font-size:13.5px;line-height:1.55;margin:0;padding-left:18px}.x-app .hf-rules li{margin:0 0 4px}.x-app .hf-muted{opacity:.55}</style>";
+      async function home(res, u, note, err) {
+        const s = await finder.stats(), runs = await finder.kv.get("finder:runs") || [], a = Object.assign({ on: false, idx: 0 }, await finder.kv.get("finder:auto") || {}), key = await finder.chKey();
+        const kpis = '<div class="adm-kpis">' + ui.kpi("Found from the map", s.osm.n, "", s.osm.phone + " with a phone, " + s.osm.a + " priority A") + ui.kpi("Found at Companies House", s.ch.n, "", "limited companies, " + s.ch.a + " priority A") + ui.kpi("Searches run", runs.length, "", runs.length ? "last " + when(runs[0].at) : "none yet") + ui.kpi("Automatic finder", a.on ? "On" : "Off", "", a.on ? "next: " + E(finder.AREAS[a.idx % finder.AREAS.length]) : "switch it on below", a.on) + "</div>";
+        const srcOpts = [["osm", "OpenStreetMap: holiday lets with phones and websites"], ["companies-house", "Companies House: holiday-let limited companies" + (key ? "" : " (needs a free key)")]];
+        const searchCard = ui.card("Find hosts in an area", "", '<form method="post" action="/admin/finder/search" class="hf-form">' + ui.field("area", "", "County, council area or town", { req: true, ph: "e.g. Cornwall, Whitby, Highland", extra: ' list="hf-areas"' }) + '<datalist id="hf-areas">' + finder.AREAS.map((x) => '<option value="' + E(x) + '">').join("") + "</datalist>" + ui.field("source", "osm", "Where to look", { options: srcOpts }) + '<button class="btn primary">Find hosts</button></form><p class="adm-help" style="margin:10px 0 0">You see the results first, with the hosts we already have greyed out. Nothing is added until you press Add. A big county can take a minute.</p>');
+        const autoCard = ui.card(
+          "Keep finding automatically",
+          a.on ? ui.pill("good", "On") : ui.pill("muted", "Off"),
+          '<p class="adm-help" style="margin:0 0 10px">Once an hour it searches the next area on a list of ' + finder.AREAS.length + " holiday-let counties and cities" + (key ? ", taking turns between the map and Companies House" : "") + ", and adds every new host to the outreach list, on hold. It never contacts anyone and costs nothing.</p>" + (a.lastResult ? '<p class="adm-help" style="margin:0 0 10px">Last run: ' + E(a.lastResult.area) + " (" + srcName(a.lastResult.source) + "), " + when(a.lastResult.at) + ": " + (a.lastResult.error ? "failed, " + E(a.lastResult.error) : a.lastResult.added + " new of " + a.lastResult.found + " found") + ".</p>" : "") + '<form method="post" action="/admin/finder/auto"><input type="hidden" name="on" value="' + (a.on ? "0" : "1") + '"><button class="btn' + (a.on ? "" : " primary") + '">' + (a.on ? "Switch off" : "Switch on") + "</button></form>"
+        );
+        const keyCard = ui.card(
+          "Companies House key",
+          key ? ui.pill("good", "Connected") : ui.pill("muted", "Not set"),
+          '<p class="adm-help" style="margin:0 0 10px">' + (key ? "The key works for searches and directors' names. Paste a new one to replace it." : 'Free, takes two minutes: register at <a href="https://developer.company-information.service.gov.uk/" target="_blank" rel="noopener">developer.company-information.service.gov.uk</a>, create an application, add a <b>REST</b> API key, and paste it here.') + '</p><form method="post" action="/admin/finder/key" class="hf-form">' + ui.field("key", "", "API key", { type: "password", ph: key ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : "Paste the key" }) + '<button class="btn sm">Save key</button></form>'
+        );
+        const runRows = runs.map((r) => '<tr><td><a href="/admin/finder?run=' + E(r.id) + '"><b>' + E(r.area) + "</b></a><small>" + srcName(r.source) + "</small></td><td>" + when(r.at) + '</td><td class="r num">' + r.found + '</td><td class="r num">' + r.fresh + '</td><td class="r num">' + r.added + "</td></tr>");
+        const rules = ui.card("The rules for found hosts", "", `<ul class="hf-rules"><li>Finding a host sends nothing. Every found host goes onto the outreach list <b>on hold</b>, because they haven't agreed to marketing. They stay out of the dialler, the weekly pick and every email series until cleared.</li><li>Sole traders: phone only, after a TPS check. Limited companies (Companies House, or Ltd in the name): a business email is allowed, with an opt-out.</li><li>Each host keeps where it came from. Map data is \xA9 OpenStreetMap contributors, used under the ODbL.</li></ul>`);
+        return page(res, {
+          title: "Host finder",
+          heading: "Host finder",
+          sub: "Finds more UK holiday-let hosts from free, open sources and adds the new ones to the outreach list, with no duplicates.",
+          note,
+          err,
+          body: CSS + kpis + searchCard + '<div class="adm-grid2" style="display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin:16px 0">' + autoCard + keyCard + '</div><section class="a-card a-flush"><div class="a-card-h"><h3>Recent searches</h3></div>' + ui.table(["Area", "When", ">Found", ">New", ">Added"], runRows, "No searches yet. Try your first area above.") + '</section><div style="margin-top:16px">' + rules + "</div>"
+        });
+      }
+      async function review(res, id, note, err) {
+        const run = await finder.kv.get("finder:run:" + id);
+        if (!run) return home(res, null, "", "That search has expired. Run it again.");
+        const fresh = run.items.filter((c) => !c.dup && !c.added).length;
+        const rows = run.items.map((c, i) => {
+          const off = c.dup || c.added, site = c.site ? '<a href="' + E(c.site) + '" target="_blank" rel="noopener">' + E(c.site.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "").slice(0, 40)) + "</a>" : "No website";
+          return '<tr class="' + (off ? "hf-muted" : "") + '"><td>' + (off ? "" : '<input type="checkbox" name="p' + i + '" value="1" checked aria-label="Add ' + E(c.name) + '">') + "</td><td><b>" + E(c.name) + "</b><small>" + E(c.type) + (c.places > 1 ? " \xB7 " + c.places + " places" : "") + ' \xB7 <a href="' + E(c.url) + '" target="_blank" rel="noopener">Source</a></small></td><td>' + E(c.town || c.area) + "<small>" + E(c.postcode || "") + "</small></td><td>" + (c.phone ? '<span class="num">' + E(c.phone.replace(/^\+44/, "0")) + "</span>" : "") + (c.email ? "<small>" + E(c.email) + "</small>" : "") + "<small>" + site + "</small></td><td>" + ui.pill(c.pri === "A" ? "good" : c.pri === "B" ? "info" : "muted", "Priority " + c.pri) + (c.company ? " " + ui.pill("info", "Ltd company") : " " + ui.pill("muted", "Sole trader?")) + '</td><td class="wrap">' + E(c.why.join(". ")) + "</td><td>" + (c.added ? ui.pill("good", "Added") : c.dup ? "<small>" + E(c.dup) + "</small>" : ui.pill("info", "New")) + "</td></tr>";
+        });
+        const form = '<form method="post" action="/admin/finder/add"><input type="hidden" name="run" value="' + E(run.id) + '">' + (fresh ? '<div class="adm-inline" style="margin:0 0 12px"><button class="btn primary">Add the ticked hosts (on hold)</button><span class="adm-help">' + fresh + " new of " + run.items.length + " found</span></div>" : '<p class="adm-help">No new hosts in this search: everyone here is already on the list.</p>') + '<section class="a-card a-flush">' + ui.table(["", "Host", "Where", "Contact", "Fit", "Why", "Status"], rows, "The search found no holiday lets with contact details here. Try a nearby town or the county name.") + "</section></form>";
+        return page(res, { title: "Host finder", heading: run.area + ": " + run.items.length + " found", back: ["/admin/finder", "Host finder"], sub: srcName(run.source) + ", " + when(run.at) + ". Priority A first: several homes, paying an agency, or no website.", note, err, body: CSS + form });
+      }
+      return async function(req, res, p, m, u) {
+        if (p === "/admin/finder" && m === "GET") return u.searchParams.get("run") ? review(res, u.searchParams.get("run")) : home(res, u);
+        if (m !== "POST") return false;
+        const f = await formBody(req);
+        if (p === "/admin/finder/search") {
+          let r;
+          try {
+            r = await finder.search(f.source, f.area);
+          } catch (e) {
+            return home(res, u, "", e.message);
+          }
+          if (r.error) return home(res, u, "", r.error);
+          return redirect(res, "/admin/finder?run=" + encodeURIComponent(r.id));
+        }
+        if (p === "/admin/finder/add") {
+          const picks = Object.keys(f).filter((k) => /^p\d+$/.test(k) && f[k]).map((k) => +k.slice(1));
+          const r = await finder.add(String(f.run || ""), picks);
+          if (r.error) return home(res, u, "", r.error);
+          return review(res, String(f.run), "Added " + r.added + " host" + (r.added === 1 ? "" : "s") + " to the outreach list, on hold." + (r.skipped ? " " + r.skipped + " were already there." : ""));
+        }
+        if (p === "/admin/finder/auto") {
+          const a = Object.assign({ idx: 0, last: 0 }, await finder.kv.get("finder:auto") || {});
+          a.on = f.on === "1";
+          if (a.on) a.last = 0;
+          await finder.kv.set("finder:auto", a);
+          return home(res, u, a.on ? "The automatic finder is on. Its first area runs within the next few minutes." : "The automatic finder is off.");
+        }
+        if (p === "/admin/finder/key") {
+          const k = String(f.key || "").trim();
+          if (!/^[A-Za-z0-9-]{20,60}$/.test(k)) return home(res, u, "", "That doesn't look like a Companies House API key.");
+          await finder.kv.set("finder:ch_key", k);
+          return home(res, u, "Companies House key saved.");
+        }
+        return false;
+      };
+    };
+  }
+});
+
 // server/admin-shell.js
 var require_admin_shell = __commonJS({
   "server/admin-shell.js"(exports, module) {
@@ -21756,12 +22472,13 @@ var require_admin_shell = __commonJS({
       doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
       share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
       phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/>',
-      pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'
+      pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+      find: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'
     };
     var icon = (k, cls) => '<svg class="ic ' + (cls || "") + '" viewBox="0 0 24 24" aria-hidden="true">' + (I[k] || I.spark) + "</svg>";
     var MARK = '<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2747F5"/><path d="M22 54 L50 28 L78 54" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 74 L50 57 L68 74" fill="none" stroke="#FFC42E" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     var NAV = [
-      ["Team", [["overview", "/admin", "dash", "Overview"], ["inbox", "/admin/inbox", "mail", "Unified Inbox"], ["mail", "/admin/mail", "pen", "Mail"], ["sales", "/admin/sales", "check", "Sales today"], ["leads", "/admin/leads", "users", "Leads"], ["outreach", "/admin/outreach", "phone", "Outreach"], ["dialler", "/admin/dialler", "phone", "Dialler"], ["hosts", "/admin/hosts", "home", "Users"], ["sites", "/admin/sites", "check", "Sites to finish"], ["partners", "/admin/affiliates", "share", "Partners"]]],
+      ["Team", [["overview", "/admin", "dash", "Overview"], ["inbox", "/admin/inbox", "mail", "Unified Inbox"], ["mail", "/admin/mail", "pen", "Mail"], ["sales", "/admin/sales", "check", "Sales today"], ["leads", "/admin/leads", "users", "Leads"], ["finder", "/admin/finder", "find", "Host finder"], ["outreach", "/admin/outreach", "phone", "Outreach"], ["dialler", "/admin/dialler", "phone", "Dialler"], ["hosts", "/admin/hosts", "home", "Users"], ["sites", "/admin/sites", "check", "Sites to finish"], ["partners", "/admin/affiliates", "share", "Partners"]]],
       ["Marketing", [["flows", "/admin/flows", "spark", "Sales flows"], ["sending", "/admin/sending", "mail", "Emails sent"], ["campaigns", "/admin/campaigns", "mail", "Email campaigns"], ["emails", "/admin/emails", "doc", "Email templates"], ["social", "/admin/social", "share", "Social posts"]]],
       ["Settings", [["manychat", "/admin/manychat", "share", "ManyChat"], ["settings", "/admin/settings", "gear", "Stripe, links and backups"]]]
     ];
@@ -31589,215 +32306,6 @@ var require_sales = __commonJS({
   }
 });
 
-// server/lead-import.js
-var require_lead_import = __commonJS({
-  "server/lead-import.js"(exports, module) {
-    var SOURCES = ["scraped", "stays-direct", "contractor-stop"];
-    var MAX_ROWS = 2e4;
-    var REASONS = {
-      no_contact: "No email or phone",
-      invalid_email: "Email address is not valid",
-      invalid_phone: "Phone number is not a valid UK number",
-      invalid_consent_date: "Consent date is not a real past date",
-      duplicate_email: "Email already imported or already a lead",
-      duplicate_phone: "Phone already imported or already a lead",
-      opted_out: "Email has unsubscribed before"
-    };
-    function parseCsv(text) {
-      const s = String(text || "").replace(/^﻿/, "");
-      const rows = [];
-      let row = [], f = "", q = false, i = 0;
-      while (i < s.length) {
-        const c = s[i];
-        if (q) {
-          if (c === '"') {
-            if (s[i + 1] === '"') {
-              f += '"';
-              i += 2;
-              continue;
-            }
-            q = false;
-            i++;
-            continue;
-          }
-          f += c;
-          i++;
-          continue;
-        }
-        if (c === '"' && f === "") {
-          q = true;
-          i++;
-          continue;
-        }
-        if (c === ",") {
-          row.push(f);
-          f = "";
-          i++;
-          continue;
-        }
-        if (c === "\r" || c === "\n") {
-          row.push(f);
-          rows.push(row);
-          row = [];
-          f = "";
-          i += c === "\r" && s[i + 1] === "\n" ? 2 : 1;
-          continue;
-        }
-        f += c;
-        i++;
-      }
-      if (f !== "" || row.length) {
-        row.push(f);
-        rows.push(row);
-      }
-      return rows.filter((r) => r.some((x) => String(x).trim() !== ""));
-    }
-    var norm = (h) => String(h || "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
-    function columns(headers) {
-      const H = headers.map(norm), find = (...tests) => {
-        for (const t of tests) {
-          const i = H.findIndex(t);
-          if (i >= 0) return i;
-        }
-        return -1;
-      };
-      return {
-        email: find((h) => /^(e ?mail|email address|business email|contact email)$/.test(h), (h) => /\be ?mail\b/.test(h)),
-        phone: find((h) => /^(phone|telephone|tel|mobile|phone number|public phone)$/.test(h), (h) => /\b(phone|telephone|tel|mobile)\b/.test(h)),
-        name: find((h) => /^(name|contact name|contact|full name|host name|owner)$/.test(h), (h) => /\bcontact name\b/.test(h)),
-        business: find((h) => /^(business|business name|company|property|property name|business property name)$/.test(h), (h) => /\b(business|property)\b/.test(h) && /\bname\b/.test(h)),
-        consent: find((h) => /\bconsent\b/.test(h) || /\bopt ?in\b/.test(h))
-      };
-    }
-    var EMAIL = /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i;
-    function cleanEmail(v) {
-      const e = String(v || "").trim().replace(/^mailto:/i, "").toLowerCase();
-      return e ? EMAIL.test(e) && e.length <= 160 ? e : false : "";
-    }
-    function cleanPhone(v) {
-      let d = String(v || "").trim();
-      if (!d) return "";
-      d = d.replace(/\s*(ext|x)\.?\s*\d+$/i, "").replace(/\(0\)/g, "").replace(/[^\d+]/g, "");
-      if (d.startsWith("+")) d = d.slice(1);
-      else if (d.startsWith("00")) d = d.slice(2);
-      else if (d.startsWith("0")) d = "44" + d.slice(1);
-      if (!/^44[1-37-9]\d{8,9}$/.test(d)) return false;
-      return "+" + d;
-    }
-    function cleanConsent(v, now) {
-      const s = String(v || "").trim();
-      if (!s) return "";
-      let y, m, d, x;
-      if (x = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/)) [y, m, d] = [+x[1], +x[2], +x[3]];
-      else if (x = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/)) [d, m, y] = [+x[1], +x[2], +x[3]];
-      else return false;
-      const t = Date.UTC(y, m - 1, d), dt = new Date(t);
-      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d || y < 2e3 || t > (now || Date.now())) return false;
-      return dt.toISOString().slice(0, 10);
-    }
-    module.exports = function({ db }) {
-      const INS = "INSERT INTO leads (kind, email, name, data, created_at, phone, source, consent_at, has_email, import_batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-      const q = {
-        email: db.prepare("SELECT 1 FROM leads WHERE lower(email) = lower(?) LIMIT 1"),
-        phone: db.prepare("SELECT 1 FROM leads WHERE phone = ? LIMIT 1"),
-        optedOut: db.prepare("SELECT 1 FROM lead_optout WHERE email = lower(?)")
-      };
-      async function importCsv(text, opts = {}) {
-        const source = String(opts.source || "").trim().toLowerCase();
-        if (!SOURCES.includes(source)) return { error: "Choose a source: " + SOURCES.join(", ") + "." };
-        const rows = parseCsv(text);
-        if (rows.length < 2) return { error: "The file has no rows under the header line." };
-        if (rows.length - 1 > MAX_ROWS) return { error: "The file has more than " + MAX_ROWS + " rows. Split it and import each part." };
-        const headers = rows[0].map((h) => String(h).trim()), col = columns(headers);
-        if (col.email < 0 && col.phone < 0) return { error: "The header line needs an email or phone column." };
-        const now = opts.now || Date.now(), batch = opts.batch || "imp_" + now.toString(36) + Math.random().toString(36).slice(2, 6);
-        const seenEmail = /* @__PURE__ */ new Set(), seenPhone = /* @__PURE__ */ new Set(), good = [], rejects = [];
-        const reject = (row, reason, detail) => rejects.push({ row, reason, detail: detail || "" });
-        for (let i = 1; i < rows.length; i++) {
-          const r = rows[i], cell = (k) => col[k] >= 0 ? String(r[col[k]] == null ? "" : r[col[k]]).trim() : "", line = i + 1;
-          const email = cleanEmail(cell("email")), phone = cleanPhone(cell("phone")), consent = cleanConsent(cell("consent"), now);
-          if (email === false) {
-            reject(line, "invalid_email", cell("email"));
-            continue;
-          }
-          if (!email && phone === false) {
-            reject(line, "invalid_phone", cell("phone"));
-            continue;
-          }
-          if (!email && !phone) {
-            reject(line, "no_contact");
-            continue;
-          }
-          if (consent === false) {
-            reject(line, "invalid_consent_date", cell("consent"));
-            continue;
-          }
-          if (email) {
-            if (seenEmail.has(email) || await q.email.get(email)) {
-              reject(line, "duplicate_email", email);
-              continue;
-            }
-            if (await q.optedOut.get(email)) {
-              reject(line, "opted_out", email);
-              continue;
-            }
-          } else if (seenPhone.has(phone) || await q.phone.get(phone)) {
-            reject(line, "duplicate_phone", phone);
-            continue;
-          }
-          if (email) seenEmail.add(email);
-          if (phone) seenPhone.add(phone);
-          const data = { import_row: line };
-          headers.forEach((h, j) => {
-            if (!h || [col.email, col.phone, col.name, col.consent].includes(j)) return;
-            const v = String(r[j] == null ? "" : r[j]).trim();
-            if (v) data[h.slice(0, 80)] = v.slice(0, 2e3);
-          });
-          if (phone === false) data.phone_as_given = cell("phone");
-          const name = (cell("name") || cell("business")).slice(0, 120);
-          good.push(["import", email || null, name, JSON.stringify(data), now, phone || null, source, consent || null, email ? 1 : 0, batch]);
-        }
-        if (!opts.dryRun && good.length) await db.tx(async (t) => {
-          const ins = t.prepare(INS);
-          for (const g of good) await ins.run(...g);
-        });
-        const reasons = {};
-        rejects.forEach((x) => reasons[x.reason] = (reasons[x.reason] || 0) + 1);
-        return {
-          batch,
-          source,
-          dryRun: !!opts.dryRun,
-          total: rows.length - 1,
-          loaded: good.length,
-          rejected: rejects.length,
-          reasons,
-          has_email: good.filter((g) => g[8]).length,
-          no_email: good.filter((g) => !g[8]).length,
-          with_consent: good.filter((g) => g[7]).length,
-          columns: Object.fromEntries(Object.entries(col).map(([k, v]) => [k, v >= 0 ? headers[v] : null])),
-          rejects
-        };
-      }
-      return { importCsv, SOURCES, REASONS };
-    };
-    Object.assign(module.exports, { parseCsv, columns, cleanEmail, cleanPhone, cleanConsent, SOURCES, REASONS });
-    module.exports.multipart = function(buf, contentType) {
-      const m = String(contentType || "").match(/boundary=(?:"([^"]+)"|([^;]+))/i);
-      if (!m) return null;
-      const sep = "--" + (m[1] || m[2]).trim(), s = buf.toString("latin1"), out = {};
-      for (const part of s.split(sep).slice(1)) {
-        if (part.startsWith("--")) break;
-        const end = part.indexOf("\r\n\r\n");
-        if (end < 0) continue;
-        const head = part.slice(0, end), name = (head.match(/name="([^"]*)"/i) || [])[1];
-        if (!name) continue;
-        out[name] = Buffer.from(part.slice(end + 4).replace(/\r\n$/, ""), "latin1").toString("utf8");
-      }
-      return out;
-    };
-  }
-});
-
 // server/admin-sites.js
 var require_admin_sites = __commonJS({
   "server/admin-sites.js"(exports, module) {
@@ -32136,6 +32644,7 @@ var require_server = __commonJS({
     var campaignsAdmin = require_campaigns_admin();
     var flowsAdmin = require_flows_admin();
     var outreachAdmin = require_outreach_admin();
+    var hostFinderM = require_host_finder();
     var adminUi = require_admin_shell();
     var social = require_social()({ db });
     var adminContent = require_admin_content();
@@ -33452,6 +33961,11 @@ Disallow: /
         if (await sitesAdmin(req).route(req, res, p, m, u) === false) return notFound(res);
         return;
       }
+      if (p === "/admin/finder" || p.startsWith("/admin/finder/")) {
+        if (!await isAdmin(req)) return notFound(res);
+        if (await hostFinderM.admin(hostFinder, { E, ui: adminUi, email: async () => (await me(req) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res);
+        return;
+      }
       if (p === "/admin/outreach" || p.startsWith("/admin/outreach/")) {
         if (!await isAdmin(req)) return notFound(res);
         if (await outreachAdmin({ db, E, ui: adminUi, email: async () => (await me(req) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res);
@@ -33916,6 +34430,7 @@ Disallow: /
       return isAdminEmail(u && u.email);
     };
     var emailFinder = require_email_finder()({ db, log });
+    var hostFinder = hostFinderM({ db, cfg, log });
     var inboxMod = null;
     var inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, manychat }));
     var sales = (req) => require_sales()({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (req && await me(req) || {}).email });
@@ -34457,6 +34972,7 @@ Disallow: /
       if (last.domains === t) bg("tps", dialler(null).screen(25));
       if (last.domains === t) bg("sales", sales(null).nextSteps(t));
       if (!process.env.TEST_SQL || process.env.EMAIL_FINDER === "1") bg("email finder", emailFinder.run(15, 5).then(() => emailFinder.companies(15, 5)));
+      if (!process.env.TEST_SQL || process.env.HOST_FINDER === "1") bg("host finder", hostFinder.auto(t));
       bg("stripe", stripeAuto.ensure(t));
       await emailOps.load();
       bg("email retry", msg.retryDue(t));
