@@ -136,3 +136,19 @@ test('through Twilio: rings the agent, connects the host from our number, and ke
     assert.match((await tw.call('/admin/dialler/stats?range=today')).body, /Marc/);
   } finally { tw.stop(); }
 });
+
+test('a host imported on hold is never offered, cannot be called and cannot be picked for the week', async () => {
+  const id = (await ids())['Gull Barn'];
+  const [row] = await t.sql('SELECT data FROM leads WHERE id = ' + id); const d = JSON.parse(row.data);
+  const put = o => t.sql("UPDATE leads SET data = '" + JSON.stringify(o).replace(/'/g, "''") + "' WHERE id = " + id);
+  await put(Object.assign({}, d, { outreach_hold: 'Not cleared for outreach yet', 'Outreach status': 'Not contacted', week: undefined }));
+  assert.match(await page('/admin/dialler?lead=' + id), /On hold: Not cleared for outreach yet/);
+  const r = await form('/admin/dialler/start', { lead: id }, { accept: 'application/json' });
+  assert.equal(r.status, 409); assert.match((await r.json()).error, /on hold/);
+  assert.doesNotMatch(await page('/admin/dialler'), new RegExp('data-lead="' + id + '"|name="lead" value="' + id + '"'), 'not offered in the dialler');
+  await form('/admin/outreach/week', { count: 200, back: '/admin/outreach' });
+  const [after] = await t.sql('SELECT data FROM leads WHERE id = ' + id);
+  assert.equal(JSON.parse(after.data).week, undefined, 'not picked for the week');
+  assert.match(await page('/admin/outreach?view=all'), /On hold/);
+  await put(d);
+});

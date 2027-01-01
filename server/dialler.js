@@ -105,9 +105,9 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     const pending = new Set(fu.map(f => Number(f.lead_id)));
     const free = r => !lk.has(r.id) || lk.get(r.id) === me;
     const mine = fu.filter(f => f.agent === me && Number(f.follow_up_at) <= t).map(f => all.find(r => r.id === Number(f.lead_id)))
-      .filter(r => r && r.status !== 'Do not contact' && free(r));
+      .filter(r => r && r.status !== 'Do not contact' && !r.d.outreach_hold && free(r));
     if (mine.length) return { lead: mine[0], why: 'Follow-up due' };
-    const ok = r => r.phone && CALLABLE.includes(r.status) && !pending.has(r.id) && free(r) && r.d.dial_skip !== today && !(r.d.tps && r.d.tps.state === 'listed') &&
+    const ok = r => r.phone && !r.d.outreach_hold && CALLABLE.includes(r.status) && !pending.has(r.id) && free(r) && r.d.dial_skip !== today && !(r.d.tps && r.d.tps.state === 'listed') &&
       (!st.get(r.id) || (st.get(r.id).n < MAX_TRIES && t - st.get(r.id).last > RETRY_GAP));
     const rank = r => r.inbound ? -1 : (r.d.week === wk ? 0 : 2) + (off || tpsOk(r.d, t) ? 0 : 4); // a DM lead asked us, so TPS screening does not hold them back
     const PRI = { A: 0, B: 1, C: 2 };
@@ -154,9 +154,9 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     else {
       const r = pick.lead, d = r.d, history = await db.prepare('SELECT * FROM dial_calls WHERE lead_id = ? ORDER BY started_at DESC LIMIT 20').all(r.id);
       const site = /^https?:\/\/[^\s"<>]+$/i.test(d.Website || '') ? d.Website : '', src = /^https?:\/\/[^\s"<>]+$/i.test(d['Source URL'] || '') ? d['Source URL'] : '';
-      const off = await tpsOff(), screened = tpsOk(d, t), listed = d.tps && d.tps.state === 'listed', dnc = r.status === 'Do not contact';
-      const canCall = (screened || (off && !listed)) && !dnc && hours && !(lockedBy && lockedBy !== me);
-      const why = dnc ? 'Marked do not contact.' : listed ? 'This number is on TPS or CTPS. Do not call it.' : !screened && !off ? 'Screen this number against TPS and CTPS before calling.' : !hours ? 'Outside calling hours.' : lockedBy && lockedBy !== me ? nm(lockedBy) + ' has this host open.' : '';
+      const off = await tpsOff(), screened = tpsOk(d, t), listed = d.tps && d.tps.state === 'listed', dnc = r.status === 'Do not contact', held = !!d.outreach_hold;
+      const canCall = (screened || (off && !listed)) && !dnc && !held && hours && !(lockedBy && lockedBy !== me);
+      const why = dnc ? 'Marked do not contact.' : held ? 'On hold: ' + String(d.outreach_hold) : listed ? 'This number is on TPS or CTPS. Do not call it.' : !screened && !off ? 'Screen this number against TPS and CTPS before calling.' : !hours ? 'Outside calling hours.' : lockedBy && lockedBy !== me ? nm(lockedBy) + ' has this host open.' : '';
       const callId = q.get('call') && /^\d+$/.test(q.get('call')) ? q.get('call') : '';
       const tpsForm = '<form method="post" action="/admin/dialler/tps" class="adm-inline" style="margin-top:8px"><input type="hidden" name="lead" value="' + r.id + '">' +
         '<button class="btn sm" name="state" value="clear">Screened: not on TPS or CTPS</button><button class="btn sm ghost" name="state" value="listed">On TPS or CTPS</button></form>';
@@ -372,6 +372,7 @@ module.exports = function ({ db, cfg, E, ui, email, send, redirect, formBody, js
     const r = await lead(f.lead), t = now(), out = (code, msg) => wantsJson ? json(res, { error: msg }, code) : dialPage(res, new URL('http://x' + backLead(f.lead)), '', msg);
     if (!r || !r.phone) return out(404, 'That host has no phone number.');
     if (r.status === 'Do not contact') return out(409, 'This host asked not to be called.');
+    if (r.d.outreach_hold) return out(409, 'This host is on hold: not cleared for outreach yet.');
     if (r.d.tps && r.d.tps.state === 'listed') return out(409, 'This number is on TPS or CTPS. Do not call it.');
     if (!tpsOk(r.d, t) && !await tpsOff()) return out(409, 'Screen this number against TPS and CTPS first.');
     if (!dc.anyHour && !inHours(t)) return out(409, 'Calls are allowed ' + HOURS_TEXT + '.');

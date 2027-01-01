@@ -70,6 +70,8 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
   // Cold email to companies must name the sender's registered company number and office (Companies Act trading disclosures).
   const companyReady = () => !!(cfg.company.number && cfg.company.address && !/to be confirmed/i.test(cfg.company.address));
   const companyLine = () => companyReady() ? 'Registered in England and Wales, company number ' + cfg.company.number + '. Registered office: ' + cfg.company.address + '.' : '';
+  // A lead imported with outreach_hold set (a list whose consent is not yet confirmed) is never enrolled or offered for calls.
+  const held = lead => { try { return !!(JSON.parse(lead.data || '{}') || {}).outreach_hold; } catch (_) { return false; } };
   const OUT_DEFAULTS = { link: '', sender_name: '', company_footer: '' };
   // A listed one-off series (company-test-a/b): enrols exactly its lead ids, spaced from startAt. Returns how many were added.
   async function outEnrollListed(now) {
@@ -77,7 +79,7 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
     for (const [seq, S] of Object.entries(OUT.series)) {
       if (!S.leads || !outActive(seq) || now < S.startAt - 36e5) continue;
       for (let i = 0; i < S.leads.length; i++) {
-        const lead = await oq.lead.get(S.leads[i]); if (!lead || !lead.email || lead.kind !== 'import') continue;
+        const lead = await oq.lead.get(S.leads[i]); if (!lead || !lead.email || lead.kind !== 'import' || held(lead)) continue;
         if (await q.optedOut.get(lead.email) || await q.hasUser.get(lead.email)) continue;
         const r = await q.ins.run(lead.id, seq, 'active', S.startAt + i * (S.spacingMin || 0) * 6e4, '{}', JSON.stringify({ enrolled_at: S.startAt + i * (S.spacingMin || 0) * 6e4 }), now);
         if (r.changes) n++;
@@ -126,6 +128,7 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
     const lead = await oq.lead.get(leadId); if (!lead) return { error: 'No such lead' };
     const seq = OUT.forSource(lead.source); if (!seq) return { error: 'No outreach series for this source' };
     if (!outActive(seq)) return { error: 'This outreach series is an inactive draft', seq };
+    if (held(lead)) return { error: 'On hold: not cleared for outreach', seq };
     if (!lead.email) return { error: 'No email address', seq };
     if (await q.optedOut.get(lead.email)) return { error: 'Unsubscribed', seq };
     if (await q.hasUser.get(lead.email)) return { error: 'Already a customer', seq };

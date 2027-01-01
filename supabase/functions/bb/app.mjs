@@ -19620,6 +19620,13 @@ var require_leads = __commonJS({
       const UK_BANK_HOLIDAYS = ["2026-12-25", "2026-12-28", "2027-01-01", "2027-03-26", "2027-03-29", "2027-05-03", "2027-05-31", "2027-08-30", "2027-12-27", "2027-12-28"];
       const companyReady = () => !!(cfg.company.number && cfg.company.address && !/to be confirmed/i.test(cfg.company.address));
       const companyLine = () => companyReady() ? "Registered in England and Wales, company number " + cfg.company.number + ". Registered office: " + cfg.company.address + "." : "";
+      const held = (lead) => {
+        try {
+          return !!(JSON.parse(lead.data || "{}") || {}).outreach_hold;
+        } catch (_) {
+          return false;
+        }
+      };
       const OUT_DEFAULTS = { link: "", sender_name: "", company_footer: "" };
       async function outEnrollListed(now) {
         now = now || Date.now();
@@ -19628,7 +19635,7 @@ var require_leads = __commonJS({
           if (!S.leads || !outActive(seq) || now < S.startAt - 36e5) continue;
           for (let i = 0; i < S.leads.length; i++) {
             const lead = await oq.lead.get(S.leads[i]);
-            if (!lead || !lead.email || lead.kind !== "import") continue;
+            if (!lead || !lead.email || lead.kind !== "import" || held(lead)) continue;
             if (await q.optedOut.get(lead.email) || await q.hasUser.get(lead.email)) continue;
             const r = await q.ins.run(lead.id, seq, "active", S.startAt + i * (S.spacingMin || 0) * 6e4, "{}", JSON.stringify({ enrolled_at: S.startAt + i * (S.spacingMin || 0) * 6e4 }), now);
             if (r.changes) n++;
@@ -19688,6 +19695,7 @@ var require_leads = __commonJS({
         const seq = OUT.forSource(lead.source);
         if (!seq) return { error: "No outreach series for this source" };
         if (!outActive(seq)) return { error: "This outreach series is an inactive draft", seq };
+        if (held(lead)) return { error: "On hold: not cleared for outreach", seq };
         if (!lead.email) return { error: "No email address", seq };
         if (await q.optedOut.get(lead.email)) return { error: "Unsubscribed", seq };
         if (await q.hasUser.get(lead.email)) return { error: "Already a customer", seq };
@@ -21643,14 +21651,14 @@ var require_outreach_admin = __commonJS({
         const opts = STATUSES.map((s) => "<option" + (s === r.status ? " selected" : "") + ">" + E(s) + "</option>").join("");
         const statusPill = r.status === "Spoke, interested" || r.status === "Demo booked" ? "good" : r.status === "Do not contact" || r.status === "Spoke, not interested" || r.status === "Wrong number" ? "bad" : r.status === "Not contacted" ? "muted" : "info";
         const form = '<form method="post" action="/admin/outreach/status" class="or-st"><input type="hidden" name="id" value="' + r.id + '"><input type="hidden" name="back" value="' + E(back) + '"><select name="status" aria-label="Call result">' + opts + '</select><input name="note" placeholder="Note" value="' + E(d.Response || "") + '" aria-label="Note"><button class="btn sm">Save</button></form>' + (inWeek ? '<form method="post" action="/admin/outreach/week/remove" style="margin-top:6px"><input type="hidden" name="id" value="' + r.id + '"><input type="hidden" name="back" value="' + E(back) + '"><button class="btn sm ghost">Take off this week</button></form>' : "");
-        return "<tr><td><b>" + E(r.name || d["Business / property name"] || "") + "</b><small>" + E(d["Accommodation type"] || "") + (site ? ' \xB7 <a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : " \xB7 No website") + (src ? ' \xB7 <a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : "") + "</small></td><td>" + E(d.Town || "") + "<small>" + E([d.County, d.Region].filter(Boolean).join(" \xB7 ")) + "</small></td><td>" + tel + (d.Notes && !/^Postcode /.test(d.Notes) ? "<small>" + E(d.Notes) + "</small>" : "") + "</td><td>" + ui.pill(d.Priority === "A" ? "good" : d.Priority === "B" ? "info" : "muted", "Priority " + (d.Priority || "?")) + '</td><td class="wrap">' + E(d["Pitch angle"] || "") + (/sole trader/i.test(d["Entity type (PECR)"] || "") ? "<small>Sole trader: phone only, no cold email</small>" : "") + '</td><td style="min-width:250px">' + ui.pill(statusPill, r.status) + (d["Date contacted"] ? "<small>Last update " + E(d["Date contacted"]) + "</small>" : "") + '<div style="margin-top:6px">' + form + "</div></td></tr>";
+        return "<tr><td><b>" + E(r.name || d["Business / property name"] || "") + "</b><small>" + E(d["Accommodation type"] || "") + (site ? ' \xB7 <a href="' + E(site) + '" target="_blank" rel="noopener">Website</a>' : " \xB7 No website") + (src ? ' \xB7 <a href="' + E(src) + '" target="_blank" rel="noopener">Listing</a>' : "") + "</small></td><td>" + E(d.Town || "") + "<small>" + E([d.County, d.Region].filter(Boolean).join(" \xB7 ")) + "</small></td><td>" + tel + (d.Notes && !/^Postcode /.test(d.Notes) ? "<small>" + E(d.Notes) + "</small>" : "") + "</td><td>" + (d.outreach_hold ? ui.pill("bad", "On hold") + " " : "") + ui.pill(d.Priority === "A" ? "good" : d.Priority === "B" ? "info" : "muted", "Priority " + (d.Priority || "?")) + '</td><td class="wrap">' + E(d["Pitch angle"] || "") + (/sole trader/i.test(d["Entity type (PECR)"] || "") ? "<small>Sole trader: phone only, no cold email</small>" : "") + '</td><td style="min-width:250px">' + ui.pill(statusPill, r.status) + (d["Date contacted"] ? "<small>Last update " + E(d["Date contacted"]) + "</small>" : "") + '<div style="margin-top:6px">' + form + "</div></td></tr>";
       }
       const HEADS = ["Host", "Where", "Phone", "Priority", "What to pitch", "Call result"];
       async function list(res, u, note, err) {
         const all = await load(), wk = weekOf(now()), q = u.searchParams;
         const view = q.get("view") === "all" ? "all" : "week";
         const week = all.filter((r) => r.d.week === wk).sort(order);
-        const open = all.filter((r) => r.status === "Not contacted" && !r.d.week && r.d.skipped !== wk);
+        const open = all.filter((r) => r.status === "Not contacted" && !r.d.outreach_hold && !r.d.week && r.d.skipped !== wk);
         const done = week.filter((r) => r.status !== "Not contacted").length;
         const kpis = '<div class="adm-kpis">' + ui.kpi("This week", week.length, "", done + " called or updated") + ui.kpi("Hosts on the list", all.length, "", all.filter((r) => r.d.Priority === "A").length + " are priority A") + ui.kpi("Not picked yet", open.length, "", "waiting for a later week") + ui.kpi("Interested", all.filter((r) => r.status === "Spoke, interested").length, "", "said yes to hearing more", true) + "</div>";
         const rules = ui.card("Before you call", "", '<ul class="or-rules"><li>Phone first. Check each number against the TPS do-not-call register before you ring it.</li><li>Most of these hosts are sole traders, so no cold emails unless Companies House shows a limited company.</li><li>If someone asks not to be contacted, set <b>Do not contact</b>. Nothing on this page sends emails or texts.</li></ul>');
@@ -21702,7 +21710,7 @@ var require_outreach_admin = __commonJS({
         }
         if (p === "/admin/outreach/week") {
           const n = Math.max(1, Math.min(200, parseInt(f.count, 10) || 50)), wk = weekOf(now());
-          const pickable = (await load()).filter((r) => r.status === "Not contacted" && !r.d.week && r.d.skipped !== wk).sort(order).slice(0, n);
+          const pickable = (await load()).filter((r) => r.status === "Not contacted" && !r.d.outreach_hold && !r.d.week && r.d.skipped !== wk).sort(order).slice(0, n);
           for (const r of pickable) {
             r.d.week = wk;
             await save(r);
@@ -30523,9 +30531,9 @@ var require_dialler = __commonJS({
         const t = now(), all = await leads(), st = await callStats(), lk = await locks(), fu = await openFollowUps(), today = uk(t).day, wk = O.weekOf(t), off = await tpsOff();
         const pending = new Set(fu.map((f) => Number(f.lead_id)));
         const free = (r) => !lk.has(r.id) || lk.get(r.id) === me;
-        const mine = fu.filter((f) => f.agent === me && Number(f.follow_up_at) <= t).map((f) => all.find((r) => r.id === Number(f.lead_id))).filter((r) => r && r.status !== "Do not contact" && free(r));
+        const mine = fu.filter((f) => f.agent === me && Number(f.follow_up_at) <= t).map((f) => all.find((r) => r.id === Number(f.lead_id))).filter((r) => r && r.status !== "Do not contact" && !r.d.outreach_hold && free(r));
         if (mine.length) return { lead: mine[0], why: "Follow-up due" };
-        const ok = (r) => r.phone && CALLABLE.includes(r.status) && !pending.has(r.id) && free(r) && r.d.dial_skip !== today && !(r.d.tps && r.d.tps.state === "listed") && (!st.get(r.id) || st.get(r.id).n < MAX_TRIES && t - st.get(r.id).last > RETRY_GAP);
+        const ok = (r) => r.phone && !r.d.outreach_hold && CALLABLE.includes(r.status) && !pending.has(r.id) && free(r) && r.d.dial_skip !== today && !(r.d.tps && r.d.tps.state === "listed") && (!st.get(r.id) || st.get(r.id).n < MAX_TRIES && t - st.get(r.id).last > RETRY_GAP);
         const rank = (r) => r.inbound ? -1 : (r.d.week === wk ? 0 : 2) + (off || tpsOk(r.d, t) ? 0 : 4);
         const PRI = { A: 0, B: 1, C: 2 };
         const pool = all.filter(ok).sort((a, b) => rank(a) - rank(b) || (PRI[a.d.Priority] ?? 9) - (PRI[b.d.Priority] ?? 9) || (+a.d.import_row || 0) - (+b.d.import_row || 0) || a.id - b.id);
@@ -30557,9 +30565,9 @@ var require_dialler = __commonJS({
         else {
           const r = pick.lead, d = r.d, history = await db.prepare("SELECT * FROM dial_calls WHERE lead_id = ? ORDER BY started_at DESC LIMIT 20").all(r.id);
           const site = /^https?:\/\/[^\s"<>]+$/i.test(d.Website || "") ? d.Website : "", src = /^https?:\/\/[^\s"<>]+$/i.test(d["Source URL"] || "") ? d["Source URL"] : "";
-          const off = await tpsOff(), screened = tpsOk(d, t), listed = d.tps && d.tps.state === "listed", dnc = r.status === "Do not contact";
-          const canCall = (screened || off && !listed) && !dnc && hours && !(lockedBy && lockedBy !== me);
-          const why = dnc ? "Marked do not contact." : listed ? "This number is on TPS or CTPS. Do not call it." : !screened && !off ? "Screen this number against TPS and CTPS before calling." : !hours ? "Outside calling hours." : lockedBy && lockedBy !== me ? nm(lockedBy) + " has this host open." : "";
+          const off = await tpsOff(), screened = tpsOk(d, t), listed = d.tps && d.tps.state === "listed", dnc = r.status === "Do not contact", held = !!d.outreach_hold;
+          const canCall = (screened || off && !listed) && !dnc && !held && hours && !(lockedBy && lockedBy !== me);
+          const why = dnc ? "Marked do not contact." : held ? "On hold: " + String(d.outreach_hold) : listed ? "This number is on TPS or CTPS. Do not call it." : !screened && !off ? "Screen this number against TPS and CTPS before calling." : !hours ? "Outside calling hours." : lockedBy && lockedBy !== me ? nm(lockedBy) + " has this host open." : "";
           const callId = q.get("call") && /^\d+$/.test(q.get("call")) ? q.get("call") : "";
           const tpsForm = '<form method="post" action="/admin/dialler/tps" class="adm-inline" style="margin-top:8px"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn sm" name="state" value="clear">Screened: not on TPS or CTPS</button><button class="btn sm ghost" name="state" value="listed">On TPS or CTPS</button></form>';
           const callBtn = !canCall ? '<button class="btn primary big" disabled>' + ui.icon("phone") + 'Call</button><span class="adm-help">' + E(why) + "</span>" : tw ? '<form method="post" action="/admin/dialler/start" style="display:inline"><input type="hidden" name="lead" value="' + r.id + '"><button class="btn primary big">' + ui.icon("phone") + "Call " + E(local(r.phone)) + "</button></form>" : '<a class="btn primary big" id="dl-call" href="tel:' + E(r.phone) + '" data-lead="' + r.id + '">' + ui.icon("phone") + "Call " + E(local(r.phone)) + "</a>";
@@ -30766,6 +30774,7 @@ var require_dialler = __commonJS({
         const r = await lead(f.lead), t = now(), out = (code, msg) => wantsJson ? json(res, { error: msg }, code) : dialPage(res, new URL("http://x" + backLead(f.lead)), "", msg);
         if (!r || !r.phone) return out(404, "That host has no phone number.");
         if (r.status === "Do not contact") return out(409, "This host asked not to be called.");
+        if (r.d.outreach_hold) return out(409, "This host is on hold: not cleared for outreach yet.");
         if (r.d.tps && r.d.tps.state === "listed") return out(409, "This number is on TPS or CTPS. Do not call it.");
         if (!tpsOk(r.d, t) && !await tpsOff()) return out(409, "Screen this number against TPS and CTPS first.");
         if (!dc.anyHour && !inHours(t)) return out(409, "Calls are allowed " + HOURS_TEXT + ".");
