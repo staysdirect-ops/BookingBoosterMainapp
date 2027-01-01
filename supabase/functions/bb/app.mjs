@@ -11284,7 +11284,11 @@ body.p-lock { overflow: hidden; }
     const ob = inst.st.ob, p = plan(ob.plan), total = perMonth(p, ob.annual) + addonP(ob), u = inst.uid;
     // Founding host offer (from /founding): monthly only, the first month at the founding price, then the normal price.
     const fo = ob.founding && !ob.annual, first = fo ? ob.offerPrice + addonP(ob) : total;
-    const banner = ob.founding ? '<p class="s-ob-sub" role="note"><b>Founding host offer: your first month is \xA3' + ob.offerPrice + '</b>, then \xA3' + p.price + ' a month. For the first 100 hosts only, on monthly billing. Cancel before your second month and you pay nothing more.</p>' : '';
+    // A personal discount code (from /start?code=\u2026): monthly only, the plan at the code's price for its months, then full price.
+    const co = !fo && ob.code && !ob.annual, cp = co ? Math.round((ob.codePrice + addonP(ob)) * 100) / 100 : 0, cps = n => n % 1 ? n.toFixed(2) : String(n);
+    const banner = ob.code && !ob.founding ? '<p class="s-ob-sub" role="note"><b>Code ' + esc(ob.code) + ': ' + ob.codePercent + '% off for ' + ob.codeMonths + ' months.</b> ' + (ob.annual ? 'It is for monthly billing, so choose Monthly to use it.' : 'Your plan is \xA3' + cps(ob.codePrice) + ' a month for your first ' + ob.codeMonths + ' months, then \xA3' + p.price + ' a month. Cancel anytime.') + '</p>'
+      : ob.codeEnded && !ob.founding ? '<p class="s-ob-sub" role="note">That discount code has expired or is not valid, so the price below is our normal price.</p>'
+      : ob.founding ? '<p class="s-ob-sub" role="note"><b>Founding host offer: your first month is \xA3' + ob.offerPrice + '</b>, then \xA3' + p.price + ' a month. For the first 100 hosts only, on monthly billing. Cancel before your second month and you pay nothing more.</p>' : '';
     const tabs = '<div class="s-tabs s-dmode" role="tablist" aria-label="Billing">' + [['m', 'Monthly'], ['y', 'Yearly, 2 months free']].map(([k, t]) => '<button type="button" role="tab" aria-selected="' + (ob.annual === (k === 'y')) + '" data-obbill="' + k + '">' + t + '</button>').join('') + '</div>';
     return '<div class="s-ob s-ob-pay"><header class="s-ob-top"><div class="s-w s-ob-top-in"><button class="s-logo" data-act="home" aria-label="Back to the Bookingbooster home page">' + BB.lockup() + '</button>' +
       '<button class="btn ghost sm" data-act="home"><span class="s-exit-l">Back to the home page</span><span class="s-exit-s">Exit</span></button></div></header>' +
@@ -11293,12 +11297,13 @@ body.p-lock { overflow: hidden; }
         banner + tabs +
         '<div class="s-obplans"><div class="s-obplan on"><span class="s-obplan-h"><b>' + p.name + '</b></span>' +
           (fo ? '<span class="s-amt"><b class="num">\xA3' + ob.offerPrice + '</b><span>first month</span></span><span class="s-plan-tag">Then \xA3' + p.price + ' a month, billed monthly, inc. VAT. No setup fee. Cancel anytime.</span>'
+            : co ? '<span class="s-amt"><b class="num">\xA3' + cps(ob.codePrice) + '</b><span>/ month for ' + ob.codeMonths + ' months</span></span><span class="s-plan-tag">Then \xA3' + p.price + ' a month, billed monthly, inc. VAT. No setup fee. Cancel anytime.</span>'
             : '<span class="s-amt"><b class="num">\xA3' + perMonth(p, ob.annual) + '</b><span>/ month</span></span><span class="s-plan-tag">' + (ob.annual ? 'Billed ' + $(p.price * 10) + ' a year' : 'Billed monthly') + ', inc. VAT. No setup fee. Cancel anytime.</span>') +
           '<ul>' + p.feats.map(f => '<li>' + icon('check') + f + '</li>').join('') + '</ul></div></div>' +
         addonCard(ob, u) +
         '<form data-form="pay" class="s-ob-form" novalidate>' + acctFields(inst) +
-          '<div class="s-ob-nav"><span></span><button class="btn primary lg s-glow" type="submit"' + (ob.paying ? ' disabled' : '') + '>' + icon('lock') + (ob.paying ? 'Opening Stripe\u2026' : 'Pay \xA3' + (ob.annual ? (p.price * 10 + addonP(ob) * 12).toLocaleString('en-GB') + ' and start' : first + ' and start')) + '</button></div>' +
-          '<p class="s-fine">' + icon('lock') + 'You pay securely with Stripe. ' + (ob.annual ? 'The plan renews every year.' : fo ? 'From your second month the plan is \xA3' + total + ' a month.' : 'The plan renews every month.') + ' Prices include VAT.</p></form>' +
+          '<div class="s-ob-nav"><span></span><button class="btn primary lg s-glow" type="submit"' + (ob.paying ? ' disabled' : '') + '>' + icon('lock') + (ob.paying ? 'Opening Stripe\u2026' : 'Pay \xA3' + (ob.annual ? (p.price * 10 + addonP(ob) * 12).toLocaleString('en-GB') + ' and start' : (co ? cps(cp) : first) + ' and start')) + '</button></div>' +
+          '<p class="s-fine">' + icon('lock') + 'You pay securely with Stripe. ' + (ob.annual ? 'The plan renews every year.' : fo ? 'From your second month the plan is \xA3' + total + ' a month.' : co ? 'The plan renews every month at \xA3' + cps(cp) + ' for ' + ob.codeMonths + ' months, then \xA3' + total + ' a month.' : 'The plan renews every month.') + ' Prices include VAT.</p></form>' +
       '</main></div></div>';
   }
   // Unfinished sign-ups: once the name and a valid email are filled in, save them as a lead (see /api/signup-lead), so the
@@ -11317,8 +11322,8 @@ body.p-lock { overflow: hidden; }
     const ob = inst.st.ob, a = ob.acct || {}, e = acctError(a);
     if (e) { ob.acctErr = e; inst.render(); return; }
     ob.paying = true; inst.render();
-    BB.api.call(BB.BOOT.signupUrl, { utm: (window.bbUtm && window.bbUtm()) || null, account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon, offer: ob.founding && !ob.annual ? 'founding' : '' })
-      .then(j => { const to = j.redirect || '/app/pay', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); T('InitiateCheckout', { value: ob.annual ? 1970 : ob.founding ? ob.offerPrice : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
+    BB.api.call(BB.BOOT.signupUrl, { utm: (window.bbUtm && window.bbUtm()) || null, account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon, offer: ob.founding && !ob.annual ? 'founding' : '', code: ob.code && !ob.founding ? ob.code : '' })
+      .then(j => { const to = j.redirect || '/app/pay', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); T('InitiateCheckout', { value: ob.annual ? 1970 : ob.founding ? ob.offerPrice : ob.code ? ob.codePrice : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
   }
 
   function onboard(inst) {
@@ -11357,7 +11362,7 @@ body.p-lock { overflow: hidden; }
     create(root, opts, inst) {
       inst.uid = Math.random().toString(36).slice(2, 7); inst.timers = []; inst.ref = opts.ref || '';
       Object.assign(inst.st, { view: opts.view || 'home', anim: true, menu: false, rev: 80000, share: 30, tour: 'console', annual: false, faq: 0,
-        ai: { town: 'Keswick', type: 'cabin', phase: 'idle', step: 0, err: '' }, ob: Object.assign(newOb(opts.plan), { annual: !!opts.annual, addon: !!opts.addon, founding: opts.offer === 'founding', offerPrice: +opts.offerPrice || 1 },
+        ai: { town: 'Keswick', type: 'cabin', phase: 'idle', step: 0, err: '' }, ob: Object.assign(newOb(opts.plan), { annual: !!opts.annual, addon: !!opts.addon, founding: opts.offer === 'founding', offerPrice: +opts.offerPrice || 1, code: opts.code || '', codePrice: +opts.codePrice || 0, codePercent: +opts.codePercent || 0, codeMonths: +opts.codeMonths || 0, codeEnded: !!opts.codeEnded },
           opts.email || opts.name || opts.business ? { acct: { name: opts.name || '', email: opts.email || '', password: '', business: opts.business || '', ref: opts.ref || '', terms: false } } : {}) });
       if (opts.view === 'pricing') inst.pendingScroll = 'pricing';
       root.classList.add('x-site');
@@ -17939,6 +17944,7 @@ var require_stripe = __commonJS({
         const headers = { authorization: "Bearer " + keyOf() };
         if (opts && opts.account) headers["Stripe-Account"] = opts.account;
         if (opts && opts.idem) headers["Idempotency-Key"] = opts.idem;
+        if (opts && opts.version) headers["Stripe-Version"] = opts.version;
         let url = (cfg.stripe.apiBase || "https://api.stripe.com") + "/v1" + path, body;
         if (params && method === "GET") url += "?" + new URLSearchParams(form(params));
         else if (params) {
@@ -18063,14 +18069,36 @@ var require_stripe = __commonJS({
           if (!c) c = await api("POST", "/coupons", { id, name: "Founding host: first month \xA3" + F.price, amount_off: off, currency: "gbp", duration: "once", max_redemptions: F.spots, redeem_by: redeemBy, metadata: { offer: "founding" } });
           return c && c.valid !== false ? c.id : null;
         },
-        async subscribe({ customer, customerEmail, plan, addon, tier, annual, successUrl, cancelUrl, meta, coupon }) {
+        // A personal discount code (server/offer-codes.js): a coupon (BB_OFFER_<code>) and a promotion code a host can type,
+        // both made on first use. The promotion code carries the limits (uses, first payment only, expiry), so Stripe refuses
+        // it once it is used or expired. Pinned to an API version where promotion codes take a coupon directly.
+        // Returns the promotion code's id, or null if it can no longer be used.
+        async offerPromo(d) {
+          const V = { version: "2024-06-20" }, id = "BB_OFFER_" + d.code, exp = Math.floor(d.expires / 1e3);
+          if (!(exp > Date.now() / 1e3)) return null;
+          const found = await api("GET", "/promotion_codes", { code: d.code, limit: 10 }, V);
+          const ours = (found && found.data || []).filter((p2) => (p2.coupon && (p2.coupon.id || p2.coupon)) === id);
+          const live = ours.find((p2) => p2.active && (!p2.max_redemptions || p2.times_redeemed < p2.max_redemptions) && (!p2.expires_at || p2.expires_at > Date.now() / 1e3));
+          if (live) return live.id;
+          if (ours.length) return null;
+          let c = null;
+          try {
+            c = await api("GET", "/coupons/" + id, null, V);
+          } catch (e) {
+            if (!e.stripe || e.stripe.code !== "resource_missing") throw e;
+          }
+          if (!c) c = await api("POST", "/coupons", { id, name: d.percent + "% off for " + d.months + " months (" + d.code + ")", percent_off: d.percent, duration: "repeating", duration_in_months: d.months, max_redemptions: d.uses, redeem_by: exp, metadata: { offer: "code", code: d.code } }, V);
+          const p = await api("POST", "/promotion_codes", { coupon: id, code: d.code, max_redemptions: d.uses, expires_at: exp, restrictions: d.newOnly ? { first_time_transaction: true } : void 0, metadata: { offer: "code" } }, V);
+          return p && p.active !== false ? p.id : null;
+        },
+        async subscribe({ customer, customerEmail, plan, addon, tier, annual, successUrl, cancelUrl, meta, coupon, promotionCode }) {
           const P = cfg.stripe.prices, yearly = annual && P[plan + "Annual"];
           const price = yearly ? P[plan + "Annual"] : P[plan];
           if (!price) throw new Error("No Stripe price is set for the " + plan + " plan.");
           const add = tier === "all" ? (yearly ? P.allChannelsAnnual : P.allChannels) || (yearly ? P.addonAnnual : P.addon) : yearly ? P.addonAnnual : P.addon;
           const items = [{ price, quantity: 1 }];
           if (addon && add) items.push({ price: add, quantity: 1 });
-          const s = await api("POST", "/checkout/sessions", Object.assign({ mode: "subscription", customer: customer || void 0, customer_email: customer ? void 0 : customerEmail, line_items: items, success_url: successUrl, cancel_url: cancelUrl, subscription_data: { metadata: meta }, metadata: meta }, coupon ? { discounts: [{ coupon }] } : { allow_promotion_codes: true }));
+          const s = await api("POST", "/checkout/sessions", Object.assign({ mode: "subscription", customer: customer || void 0, customer_email: customer ? void 0 : customerEmail, line_items: items, success_url: successUrl, cancel_url: cancelUrl, subscription_data: { metadata: meta }, metadata: meta }, coupon ? { discounts: [{ coupon }] } : promotionCode ? { discounts: [{ promotion_code: promotionCode }] } : { allow_promotion_codes: true }));
           return { id: s.id, url: s.url };
         },
         // AI credit top-up: a one-off card payment to Bookingbooster (not to the host's own Stripe account).
@@ -18131,6 +18159,44 @@ var require_stripe = __commonJS({
         }
       };
     };
+  }
+});
+
+// server/offer-codes.js
+var require_offer_codes = __commonJS({
+  "server/offer-codes.js"(exports, module) {
+    var PRICE = 197;
+    var CODES = {
+      // Win-back offer for one host who chose Growth monthly and stopped before paying (1 January 2027).
+      EMMA25: { percent: 25, months: 12, uses: 1, newOnly: true, until: "2027-01-15", plan: "Growth" }
+    };
+    try {
+      Object.assign(CODES, JSON.parse(process.env.OFFER_CODES || "{}"));
+    } catch (_) {
+    }
+    function endOfUkDay(day) {
+      const utc = Date.parse(day + "T23:59:59Z"), y = +day.slice(0, 4);
+      const lastSun = (m) => {
+        const d = new Date(Date.UTC(y, m + 1, 0));
+        return Date.UTC(y, m, d.getUTCDate() - d.getUTCDay(), 1);
+      };
+      return utc >= lastSun(2) && utc < lastSun(9) ? utc - 36e5 : utc;
+    }
+    var norm = (c) => String(c || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 30);
+    function find(code, now) {
+      const k = norm(code), d = k && Object.hasOwn(CODES, k) ? CODES[k] : null;
+      if (!d || (now || Date.now()) > endOfUkDay(d.until)) return null;
+      return Object.assign({ code: k, expires: endOfUkDay(d.until) }, d);
+    }
+    var pounds = (n) => "\xA3" + (Math.round(n * 100) % 100 ? n.toFixed(2) : String(Math.round(n)));
+    function monthly(d) {
+      return Math.round(PRICE * (100 - d.percent)) / 100;
+    }
+    function describe(d) {
+      return { price: monthly(d), full: PRICE, text: pounds(monthly(d)) + " a month for your first " + d.months + " months (" + d.percent + "% off with code " + d.code + "), then " + pounds(PRICE) + " a month" };
+    }
+    var active = (now) => Object.keys(CODES).map((k) => find(k, now)).filter(Boolean);
+    module.exports = { CODES, find, describe, monthly, active, endOfUkDay, norm, pounds, PRICE };
   }
 });
 
@@ -32536,6 +32602,7 @@ var require_server = __commonJS({
     var ical = require_ical();
     var msg = require_messaging()(db, cfg);
     var stripe = require_stripe()(cfg);
+    var offerCodes = require_offer_codes();
     var ai = require_ai()(cfg);
     var { seedDemo } = require_engine();
     var log = (...a) => console.log((/* @__PURE__ */ new Date()).toISOString().slice(11, 19), ...a);
@@ -33187,6 +33254,7 @@ var require_server = __commonJS({
       });
       await ws.setMeta(wid, { plan, billing_status: "trial" });
       if (wantsFounding(req, b)) await kvSetQ.run("founding:" + wid, JSON.stringify({ at: Date.now() }));
+      else await rememberCode(wid, b && b.code || cookies(req).bb_code);
       await aff.attach(wid, ref);
       try {
         await saveSignupLead(email, name, Object.assign({ business: a.business, plan, billing: b.annual ? "yearly" : "monthly", finished: "yes" }, utmFields(b.utm)));
@@ -33268,6 +33336,15 @@ var require_server = __commonJS({
     var kvDelQ = db.prepare("DELETE FROM kv WHERE k = ?");
     var isFounding = async (wid) => !!await kvGetQ.get("founding:" + wid);
     var wantsFounding = (req, b) => foundingOpen() && !(b && b.annual) && (b && b.offer === "founding" || cookies(req).bb_offer === "founding");
+    var rememberCode = async (wid, code) => {
+      const d = offerCodes.find(code);
+      if (d) await kvSetQ.run("code:" + wid, d.code);
+      return d;
+    };
+    var codeFor = async (wid) => {
+      const r = await kvGetQ.get("code:" + wid);
+      return r ? offerCodes.find(r.v) : null;
+    };
     async function planCheckout(w) {
       const r = await ws.row(w.id), plan = r.plan || w.state.account.plan;
       let coupon = null;
@@ -33282,7 +33359,20 @@ var require_server = __commonJS({
           return { url: "/app/pay?msg=founding-full" };
         }
       }
-      return stripe.subscribe({ customer: r.stripe_customer || void 0, customerEmail: w.state.account.email, plan, addon: !!w.state.account.addon, tier: w.state.account.tier, annual: !!w.state.account.annual, successUrl: cfg.baseUrl + "/app/pay/done?session={CHECKOUT_SESSION_ID}", cancelUrl: cfg.baseUrl + "/app/pay", meta: Object.assign({ workspace: w.id, kind: "plan", plan }, coupon ? { offer: "founding" } : {}), coupon });
+      let promotionCode = null, code = null;
+      if (!coupon && !w.state.account.annual && (code = await codeFor(w.id))) {
+        try {
+          promotionCode = await stripe.offerPromo(code);
+        } catch (e) {
+          log("offer code", code.code, e.message);
+          code = null;
+        }
+        if (code && !promotionCode) {
+          await kvDelQ.run("code:" + w.id);
+          return { url: "/app/pay?msg=code-ended" };
+        }
+      }
+      return stripe.subscribe({ customer: r.stripe_customer || void 0, customerEmail: w.state.account.email, plan, addon: !!w.state.account.addon, tier: w.state.account.tier, annual: !!w.state.account.annual, successUrl: cfg.baseUrl + "/app/pay/done?session={CHECKOUT_SESSION_ID}", cancelUrl: cfg.baseUrl + "/app/pay", meta: Object.assign({ workspace: w.id, kind: "plan", plan }, coupon ? { offer: "founding" } : promotionCode ? { offer: "code", code: code.code } : {}), coupon, promotionCode });
     }
     async function planPaid(wid, customer, plan) {
       const r = await ws.row(wid);
@@ -33424,13 +33514,15 @@ var require_server = __commonJS({
     }
     async function planPaidTags(w, u) {
       if (u.searchParams.get("paid") !== "1" || (w.row || {}).billing_status !== "active") return "";
-      return tracking.tags(await ourTrack.ids(), [["Purchase", { value: w.state.account.annual ? 1970 : await isFounding(w.id) ? cfg.founding.price : 197, currency: "GBP", id: w.id }]]);
+      return tracking.tags(await ourTrack.ids(), [["Purchase", { value: w.state.account.annual ? 1970 : await isFounding(w.id) ? cfg.founding.price : await codeFor(w.id) ? offerCodes.monthly(await codeFor(w.id)) : 197, currency: "GBP", id: w.id }]]);
     }
-    function payPage(w, note, founding) {
+    function payPage(w, note, founding, code) {
       const s = w.state, price = 197, ended = (w.row || {}).billing_status === "cancelled";
       founding = founding && !ended && !s.account.annual;
-      const due = founding ? "\xA3" + cfg.founding.price + " for your first month (founding host offer), then \xA3" + price + " a month," : s.account.annual ? "\xA3" + price * 10 + (ended ? " for the year" : " for your first year") : "\xA3" + price + (ended ? " for the month" : " for your first month");
-      return authPage(ended ? "Restart your plan" : "Start your plan", (ended ? "<h1>Your plan has ended</h1><p>Your booking site is offline to guests. Pay " + due + " to restart your plan. Everything you set up is still here.</p>" : "<h1>One step left</h1><p>Pay " + due + " to open your console and start setting up " + E((s.properties[0] || {}).name || s.account.business) + ".</p>") + (note ? '<p class="ok" role="status">' + E(note) + "</p>" : "") + '<div class="card"><b>' + E(s.account.plan) + " plan \xB7 " + (s.account.annual ? "\xA3" + price * 10 + " a year" : "\xA3" + price + " a month") + ' inc. VAT</b><p style="margin:6px 0 0">No setup fee. ' + (founding ? "Founding host offer: you pay \xA3" + cfg.founding.price + " today for your first month, then \xA3" + price + " a month from next month. Cancel before then and you pay nothing more." : "You pay " + (s.account.annual ? "the year" : "the first month") + " today, then it renews automatically.") + " No commission on any booking. Guest card fees are passed on at Stripe\u2019s cost (about 1.5% + 20p per payment), with nothing added. Cancel anytime.</p>" + addonLine(s) + '</div><form method="post" action="/app/billing/start"><button>Pay securely with Stripe</button></form><div class="links"><a href="mailto:' + E(cfg.company.support) + '">Questions? Email us</a><a href="/app/account">Your account</a></div><form method="post" action="/logout" style="margin-top:8px"><button class="link" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer">Sign out</button></form>');
+      const off = !founding && code && !s.account.annual ? offerCodes.describe(code) : null;
+      if (!founding && code && s.account.annual && !note) note = "Code " + code.code + " is for monthly billing. Switch to monthly under Your account to use it.";
+      const due = founding ? "\xA3" + cfg.founding.price + " for your first month (founding host offer), then \xA3" + price + " a month," : off ? offerCodes.pounds(off.price) + " for your first month (code " + code.code + ": " + code.percent + "% off for " + code.months + " months, then \xA3" + price + " a month)" : s.account.annual ? "\xA3" + price * 10 + (ended ? " for the year" : " for your first year") : "\xA3" + price + (ended ? " for the month" : " for your first month");
+      return authPage(ended ? "Restart your plan" : "Start your plan", (ended ? "<h1>Your plan has ended</h1><p>Your booking site is offline to guests. Pay " + due + " to restart your plan. Everything you set up is still here.</p>" : "<h1>One step left</h1><p>Pay " + due + " to open your console and start setting up " + E((s.properties[0] || {}).name || s.account.business) + ".</p>") + (note ? '<p class="ok" role="status">' + E(note) + "</p>" : "") + '<div class="card"><b>' + E(s.account.plan) + " plan \xB7 " + (s.account.annual ? "\xA3" + price * 10 + " a year" : "\xA3" + price + " a month") + ' inc. VAT</b><p style="margin:6px 0 0">No setup fee. ' + (founding ? "Founding host offer: you pay \xA3" + cfg.founding.price + " today for your first month, then \xA3" + price + " a month from next month. Cancel before then and you pay nothing more." : off ? "Your code " + E(code.code) + " takes " + code.percent + "% off: " + E(off.text) + ". You pay " + offerCodes.pounds(off.price) + " today, then it renews automatically." : "You pay " + (s.account.annual ? "the year" : "the first month") + " today, then it renews automatically.") + " No commission on any booking. Guest card fees are passed on at Stripe\u2019s cost (about 1.5% + 20p per payment), with nothing added. Cancel anytime.</p>" + addonLine(s) + '</div><form method="post" action="/app/billing/start"><button>Pay securely with Stripe</button></form><div class="links"><a href="mailto:' + E(cfg.company.support) + '">Questions? Email us</a><a href="/app/account">Your account</a></div><form method="post" action="/logout" style="margin-top:8px"><button class="link" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer">Sign out</button></form>');
     }
     async function welcome(wid) {
       const w = await ws.open(wid);
@@ -33858,7 +33950,12 @@ Disallow: /
           pre.offer = "founding";
           pre.offerPrice = cfg.founding.price;
         }
-        const offerCookie = founding && u.searchParams.get("offer") === "founding" ? { "set-cookie": cookie("bb_offer", "founding", 30 * 86400) } : {};
+        let offerCookie = founding && u.searchParams.get("offer") === "founding" ? { "set-cookie": cookie("bb_offer", "founding", 30 * 86400) } : {};
+        const code = p === "/start" && !founding ? offerCodes.find(u.searchParams.get("code") || cookies(req).bb_code) : null;
+        if (code) {
+          Object.assign(pre, { code: code.code, codePrice: offerCodes.monthly(code), codePercent: code.percent, codeMonths: code.months });
+          if (u.searchParams.get("code")) offerCodes.norm(u.searchParams.get("code")) === code.code && (offerCookie = { "set-cookie": cookie("bb_code", code.code, 30 * 86400) });
+        } else if (p === "/start" && !founding && u.searchParams.get("code")) pre.codeEnded = true;
         return send(res, 200, pages.page({
           title: p === "/start" ? "Start your booking site \xB7 Bookingbooster" : mkt.TITLE,
           description: mkt.DESCRIPTION,
@@ -34101,7 +34198,9 @@ Disallow: /
         if (p === "/app/pay") {
           if (!await mustPay(req, w)) return redirect(res, "/app");
           const msgQ = u.searchParams.get("msg");
-          return send(res, 200, payPage(w, msgQ === "pending" ? "We are still confirming your payment with Stripe. Refresh this page in a minute." : msgQ === "founding-full" ? "Sorry, the founding host offer has now closed, so the price below is our normal price. Questions? Email us before you pay." : "", await isFounding(w.id)));
+          if (u.searchParams.get("code") && !await isFounding(w.id)) await rememberCode(w.id, u.searchParams.get("code"));
+          else if (cookies(req).bb_code && !await isFounding(w.id) && !await codeFor(w.id)) await rememberCode(w.id, cookies(req).bb_code);
+          return send(res, 200, payPage(w, msgQ === "pending" ? "We are still confirming your payment with Stripe. Refresh this page in a minute." : msgQ === "founding-full" ? "Sorry, the founding host offer has now closed, so the price below is our normal price. Questions? Email us before you pay." : msgQ === "code-ended" ? "Sorry, that discount code has expired or been used, so the price below is our normal price. Questions? Email us before you pay." : "", await isFounding(w.id), await codeFor(w.id)));
         }
         if (p === "/app/pay/done") {
           const sid = String(u.searchParams.get("session") || "");
@@ -34943,6 +35042,9 @@ Disallow: /
       if (last.domains === t) bg("sales", sales(null).nextSteps(t));
       if (!process.env.TEST_SQL || process.env.EMAIL_FINDER === "1") bg("email finder", emailFinder.run(15, 5).then(() => emailFinder.companies(15, 5)));
       bg("stripe", stripeAuto.ensure(t));
+      if (stripe.enabled) {
+        for (const d of offerCodes.active(t)) if (!await kvGet.get("offer-made:" + d.code)) bg("offer code", stripe.offerPromo(d).then((id) => id && kvSet.run("offer-made:" + d.code, id)));
+      }
       await emailOps.load();
       bg("email retry", msg.retryDue(t));
       bg("email setup", emailOps.ensure(t));
