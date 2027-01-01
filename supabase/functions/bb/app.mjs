@@ -19460,18 +19460,20 @@ Either way, I wish you a full calendar.
         active: false,
         sources: ["stays-direct", "contractor-stop"],
         steps: [
-          { key: "B1", day: 1, subject: "A booking site of your own, {first_name}", body: `Hi {first_name},
+          { key: "B1", day: 1, subject: "A booking site of your own, with no commission", body: `{greeting},
 
-You know us from {brand}, where {property_name} is listed. I am writing because we have built something for hosts like you and I wanted you to hear about it from us first.
+You are getting this because you signed up as a host with {brand} and said you were happy to hear about services for hosts. I am writing about one we have built.
 
-It is called Booking Booster. It gives your property its own booking website, on your own domain, where guests see live availability, book instantly and pay you directly by card. There is no commission on any booking.
+It is called Booking Booster. It gives your holiday let its own booking website, on your own domain, where guests see live availability, book instantly and pay you directly by card. We take no commission on any booking.
 
 Nothing changes with your {brand} listing. This sits alongside it, so the guests who look for you directly have somewhere to book.
 
-It is \xA3197 a month including VAT, with no setup fee and no contract. Have a look: {link}
+It is \xA3197 a month including VAT for up to 3 homes, with no setup fee and no contract. If you run more than 3, reply and I will tell you what it would cost.
+
+Have a look: {link}
 
 {sender_name}` },
-          { key: "B2", day: 5, subject: "Your guests, your list", body: `Hi {first_name},
+          { key: "B2", day: 5, subject: "Your guests, your list", body: `{greeting},
 
 The part of this I would want to know as a host is who owns the relationship with the guest. With Booking Booster, you do.
 
@@ -19480,7 +19482,7 @@ With a Booking Booster site, every guest who books is on your own guest list. Th
 One plan covers up to 3 properties. Details are here: {link}
 
 {sender_name}` },
-          { key: "B3", day: 10, subject: "Last note on this", body: `Hi {first_name},
+          { key: "B3", day: 10, subject: "Last note on this", body: `{greeting},
 
 This is my last email about Booking Booster, so I will keep it short.
 
@@ -19628,6 +19630,7 @@ var require_leads = __commonJS({
         }
       };
       const OUT_DEFAULTS = { link: "", sender_name: "", company_footer: "" };
+      const BUSINESS_NAME = /\b(ltd|limited|llp|plc|propert(y|ies)|accommodations?|stays|estates?|group|apartments|hosts|lets|lettings?|homes|management|services|capital|investments?|living|retreats|rooms|partners)\b/i;
       async function outEnrollListed(now) {
         now = now || Date.now();
         let n = 0;
@@ -19660,10 +19663,13 @@ var require_leads = __commonJS({
           const k = Object.keys(d).find((x) => re.test(x));
           return k ? String(d[k]).trim() : "";
         };
-        const property = key(/(business|property).*name|^property$|^business$/i) || String(lead.name || "").trim();
-        const person = String(lead.name || "").trim();
+        const named = key(/(business|property).*name|^property$|^business$/i), person = String(lead.name || "").trim(), property = named || person;
+        const hostList = !!OUT.BRANDS[lead.source] && !named, business = BUSINESS_NAME.test(person);
+        const fn = person && !business && (hostList || person !== property) ? person.split(/\s+/)[0] : "";
+        const first_name = fn ? fn.charAt(0).toUpperCase() + fn.slice(1) : "";
         return {
-          first_name: person && person !== property ? person.split(/\s+/)[0] : "",
+          first_name,
+          greeting: first_name ? "Hi " + first_name : hostList && person ? "Hello" : "",
           property_name: property,
           town: key(/^(town|city)$/i),
           brand: OUT.BRANDS[lead.source] || "",

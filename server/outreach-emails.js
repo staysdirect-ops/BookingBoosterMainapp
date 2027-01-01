@@ -7,7 +7,8 @@
 // Copy is stored exactly as approved, with merge fields in curly brackets. At send time every field must have a value,
 // or the step is held back rather than sent with a gap. Each email gets the sender line, {company_footer} and a
 // one-click unsubscribe link added under the copy.
-//   {first_name} {property_name} {town} {brand} {link} {sender_name} {company_footer}
+//   {first_name} {greeting} {property_name} {town} {brand} {link} {sender_name} {company_footer}
+// {greeting} is "Hi Sam", or "Hello" when a host-list contact's name is a business.
 'use strict';
 
 const SENDER = 'Faster Software Group trading as Booking Booster';
@@ -74,18 +75,20 @@ Either way, I wish you a full calendar.
     active: false,
     sources: ['stays-direct', 'contractor-stop'],
     steps: [
-      { key: 'B1', day: 1, subject: 'A booking site of your own, {first_name}', body: `Hi {first_name},
+      { key: 'B1', day: 1, subject: 'A booking site of your own, with no commission', body: `{greeting},
 
-You know us from {brand}, where {property_name} is listed. I am writing because we have built something for hosts like you and I wanted you to hear about it from us first.
+You are getting this because you signed up as a host with {brand} and said you were happy to hear about services for hosts. I am writing about one we have built.
 
-It is called Booking Booster. It gives your property its own booking website, on your own domain, where guests see live availability, book instantly and pay you directly by card. There is no commission on any booking.
+It is called Booking Booster. It gives your holiday let its own booking website, on your own domain, where guests see live availability, book instantly and pay you directly by card. We take no commission on any booking.
 
 Nothing changes with your {brand} listing. This sits alongside it, so the guests who look for you directly have somewhere to book.
 
-It is £197 a month including VAT, with no setup fee and no contract. Have a look: {link}
+It is £197 a month including VAT for up to 3 homes, with no setup fee and no contract. If you run more than 3, reply and I will tell you what it would cost.
+
+Have a look: {link}
 
 {sender_name}` },
-      { key: 'B2', day: 5, subject: 'Your guests, your list', body: `Hi {first_name},
+      { key: 'B2', day: 5, subject: 'Your guests, your list', body: `{greeting},
 
 The part of this I would want to know as a host is who owns the relationship with the guest. With Booking Booster, you do.
 
@@ -94,7 +97,7 @@ With a Booking Booster site, every guest who books is on your own guest list. Th
 One plan covers up to 3 properties. Details are here: {link}
 
 {sender_name}` },
-      { key: 'B3', day: 10, subject: 'Last note on this', body: `Hi {first_name},
+      { key: 'B3', day: 10, subject: 'Last note on this', body: `{greeting},
 
 This is my last email about Booking Booster, so I will keep it short.
 

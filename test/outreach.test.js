@@ -28,9 +28,13 @@ test('sequence A is 4 emails for scraped leads, B is 3 for Stays Direct and Cont
   assert.deepEqual(A.steps.map(s => [s.key, s.day]), [['A1', 1], ['A2', 4], ['A3', 9], ['A4', 15]]);
   assert.deepEqual(B.steps.map(s => [s.key, s.day]), [['B1', 1], ['B2', 5], ['B3', 10]]);
   assert.deepEqual([...A.steps, ...B.steps].map(s => s.subject), ['{property_name}: bookings without the commission', 'What the £197 a month covers', 'Can a guest find {property_name} without a platform?', 'Shall I close this off?',
-    'A booking site of your own, {first_name}', 'Your guests, your list', 'Last note on this']);
-  for (const s of [...A.steps, ...B.steps]) { assert.match(s.body, /^Hi \{first_name\},\n\n/); assert.match(s.body, /\{link\}/); assert.match(s.body, /\{sender_name\}/); }
-  assert.match(B.steps[0].body, /You know us from \{brand\}, where \{property_name\} is listed\./);
+    'A booking site of your own, with no commission', 'Your guests, your list', 'Last note on this']);
+  for (const s of A.steps) assert.match(s.body, /^Hi \{first_name\},\n\n/);
+  for (const s of B.steps) assert.match(s.body, /^\{greeting\},\n\n/);
+  for (const s of [...A.steps, ...B.steps]) { assert.match(s.body, /\{link\}/); assert.match(s.body, /\{sender_name\}/); }
+  assert.match(B.steps[0].body, /signed up as a host with \{brand\} and said you were happy to hear about services for hosts\./);
+  assert.match(B.steps[0].body, /£197 a month including VAT for up to 3 homes/);
+  assert.doesNotMatch(B.steps[0].body + B.steps[0].subject, /\{property_name\}/, 'the host lists have no property names');
   assert.equal(OUT.forSource('scraped'), 'outreach-a'); assert.equal(OUT.forSource('stays-direct'), 'outreach-b'); assert.equal(OUT.forSource('contractor-stop'), 'outreach-b'); assert.equal(OUT.forSource('website'), null);
   assert.deepEqual(OUT.BRANDS, { 'stays-direct': 'Stays Direct', 'contractor-stop': 'Contractor Stop' });
   assert.equal(OUT.SENDER, 'Faster Software Group trading as Booking Booster');
@@ -67,7 +71,7 @@ test('the template gallery shows every draft as inactive, merge fields in curly 
     const r = await off.call('/admin/emails/out.' + seq + '.' + k + '/preview');
     assert.equal(r.status, 200, k + ' preview');
     const html = r.body;
-    assert.match(html, /\{first_name\}/, k + ' keeps merge fields');
+    assert.match(html, /\{(first_name|greeting)\}/, k + ' keeps merge fields');
     assert.match(html, /\{company_footer\}/, k + ' has the footer placeholder');
     assert.match(html, /Unsubscribe in one click/, k + ' has the unsubscribe link');
     assert.match(html, /Faster Software Group trading as Booking Booster/, k + ' names the sender');
@@ -87,8 +91,8 @@ test('switched on (test server only): held until every merge field has a value, 
   await on.sql("INSERT INTO kv (k, v) VALUES ('outreach-settings', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", JSON.stringify({ link: 'https://booking-booster.co.uk/demo', sender_name: 'Jay Smith', company_footer: 'Faster Software Group Ltd, registered in England' }));
   await runAt(on, now + 60e3);
   const b1 = await on.until(async () => to('fell@example.co.uk')[0]);
-  assert.equal(b1.subject, 'A booking site of your own, Sam');
-  assert.match(b1.text, /^Hi Sam,\n\nYou know us from Stays Direct, where Fell Barn is listed\./);
+  assert.equal(b1.subject, 'A booking site of your own, with no commission');
+  assert.match(b1.text, /^Hi Sam,\n\nYou are getting this because you signed up as a host with Stays Direct and/);
   assert.match(b1.text, /Nothing changes with your Stays Direct listing\./);
   assert.match(b1.text, /Have a look: https:\/\/booking-booster\.co\.uk\/demo\n\nJay Smith/);
   assert.match(b1.text, /Sent by Faster Software Group trading as Booking Booster\.\nFaster Software Group Ltd, registered in England\n\nUnsubscribe: \S+\/u\/lead\//);
@@ -96,17 +100,25 @@ test('switched on (test server only): held until every merge field has a value, 
   assert.ok(b1.headers['List-Unsubscribe'], 'one-click unsubscribe header');
 
   await runAt(on, now + 3 * DAY); assert.equal(to('fell@example.co.uk').length, 1, 'B2 is day 5');
-  await runAt(on, now + 5 * DAY - 36e5); assert.deepEqual(to('fell@example.co.uk').map(m => m.subject), ['A booking site of your own, Sam', 'Your guests, your list']);
+  await runAt(on, now + 5 * DAY - 36e5); assert.deepEqual(to('fell@example.co.uk').map(m => m.subject), ['A booking site of your own, with no commission', 'Your guests, your list']);
   const unsub = b1.text.match(/Unsubscribe: (\S+)/)[1].replace(/^https?:\/\/[^/]+/, '');
   await on.call(unsub, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: '' });
   await runAt(on, now + 12 * DAY);
   assert.equal(to('fell@example.co.uk').length, 2, 'nothing after unsubscribing');
 
-  // a lead with no contact name is held rather than sent "Hi ,"
+  // a lead with no contact name is held rather than sent ", "
   const id2 = await idOf(on, 'nocontact@example.co.uk');
   await enroll(on, id2, now); await runAt(on, now + 60e3);
   assert.equal(to('nocontact@example.co.uk').length, 0);
-  assert.deepEqual(JSON.parse((await on.sql('SELECT vars FROM lead_seq WHERE lead_id = ?', id2))[0].vars).missing, ['first_name']);
+  assert.deepEqual(JSON.parse((await on.sql('SELECT vars FROM lead_seq WHERE lead_id = ?', id2))[0].vars).missing, ['greeting']);
+
+  // host-list contacts carry the host's own name and no property name: first name, or Hello for a business name
+  await imp(on, 'Name,Email,Town\nsean Stephenson,sean@example.co.uk,Hull\nKinara Properties,kinara@example.co.uk,Solihull\n', 'contractor-stop');
+  for (const [email, hi] of [['sean@example.co.uk', 'Hi Sean,'], ['kinara@example.co.uk', 'Hello,']]) {
+    await enroll(on, await idOf(on, email), now); await runAt(on, now + 60e3);
+    const m = await on.until(async () => to(email)[0]);
+    assert.ok(m.text.startsWith(hi + '\n\nYou are getting this because you signed up as a host with Contractor Stop'), email + ': ' + m.text.slice(0, 80));
+  }
 });
 
 test('phone-only leads and website leads cannot be enrolled', async () => {
