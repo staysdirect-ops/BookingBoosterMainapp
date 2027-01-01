@@ -563,7 +563,20 @@ async function manychatAdmin(req, res, m, u) {
       const k = String(f.api_key || '').trim();
       if (f.api_clear) { await kvDelQ.run('config:manychat_api_key'); return redirect(res, '/admin/manychat?api=off'); }
       if (!/^\d{5,20}:[A-Za-z0-9]{16,80}$/.test(k)) return redirect(res, '/admin/manychat?api=bad');
-      await kvSet.run('config:manychat_api_key', k); return redirect(res, '/admin/manychat?api=1');
+      await kvSet.run('config:manychat_api_key', k);
+      f.push_key = '1'; // with a working API key, fill ManyChat's bb_webhook_key straight away
+    }
+    if (f.push_key) { // put the site's key into ManyChat's bb_webhook_key bot field through the ManyChat API
+      try {
+        const r = await manychat.pushKey();
+        if (r.skipped) return redirect(res, '/admin/manychat?api=' + (f.api_key ? '1' : 'none'));
+        await kvSet.run('manychat:key_pushed', String(Date.now()));
+        return redirect(res, '/admin/manychat?api=pushed');
+      } catch (e) {
+        log('manychat', 'push key', e.message);
+        if (f.api_key) await kvDelQ.run('config:manychat_api_key'); // ManyChat refused this API key, so do not keep it
+        return redirect(res, '/admin/manychat?api=' + (f.api_key ? 'refused' : 'pushfail'));
+      }
     }
     const cur = (await kvGet.get('config:manychat_secret') || {}).v;
     if (!cur && !cfg.manychat.secret) await kvSet.run('config:manychat_secret', crypto.randomBytes(24).toString('hex'));
@@ -592,11 +605,11 @@ async function manychatAdmin(req, res, m, u) {
     adminUi.table(['Paid', 'Email', 'From', 'Setup', 'Account'], sales.map(x => '<tr><td>' + at(x.at) + '</td><td>' + E(x.email) + '</td><td>' + E(x.channel || 'DM') + '</td><td>' + (x.path === 'setup' ? 'Done for them' : 'Self-serve') + '</td><td>' + (x.workspace ? '<a href="/admin/hosts/' + E(x.workspace) + '">Open</a>' : 'Not made yet') + '</td></tr>'), 'No DM sales yet.'));
   const apiCard = adminUi.card('Reply to DMs from the Unified Inbox', apiOn ? adminUi.pill('good', 'API key saved') : adminUi.pill('warn', 'No API key yet'),
     '<p style="margin:0">Every DM a flow sends us shows in the <a href="/admin/inbox">Unified Inbox</a>. To answer from there instead of from ManyChat, add a ManyChat API key.</p>' +
-    '<ol style="margin:12px 0 0;padding-left:20px;line-height:1.7"><li>In ManyChat, open <b>Settings</b>, then <b>API</b>, and press <b>Generate your API Key</b> (or copy the one shown).</li><li>Paste it below and press <b>Save</b>.</li></ol>' +
+    '<ol style="margin:12px 0 0;padding-left:20px;line-height:1.7"><li>In ManyChat, open <b>Settings</b>, then <b>API</b>, and press <b>Generate your API Key</b> (or copy the one shown).</li><li>Paste it below and press <b>Save</b>. The site then fills in ManyChat\'s <b>bb_webhook_key</b> for you, so the copy steps above are done too.</li></ol>' +
     '<form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><input name="api_key" type="password" autocomplete="off" placeholder="' + (apiOn ? 'Saved. Paste a new key to replace it' : 'Paste the ManyChat API key') + '" style="flex:1;min-width:260px;padding:10px;border:1px solid var(--line);border-radius:10px"><button class="btn">Save</button></form>' +
-    (apiOn ? '<form method="post" style="margin-top:8px"><button class="btn ghost" name="api_clear" value="1">Remove the key</button></form>' : '') +
+    (apiOn ? '<form method="post" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" name="push_key" value="1">Send the site key to ManyChat again</button><button class="btn ghost" name="api_clear" value="1">Remove the API key</button></form>' : '') +
     '<p class="adm-help" style="margin-top:8px">Instagram and Messenger let a business reply up to 7 days after the person last wrote. Messages you type inside ManyChat itself are not sent to us, so reply from the inbox to keep the whole chat in one place.</p>');
-  const me0 = await me(req), apiNote = { 1: 'ManyChat API key saved. Replies from the inbox now go out through ManyChat.', bad: 'That does not look like a ManyChat API key. It looks like 1234567:abc123…', off: 'ManyChat API key removed.' }[u.searchParams.get('api')] || '';
+  const me0 = await me(req), apiNote = { 1: 'ManyChat API key saved. Replies from the inbox now go out through ManyChat.', pushed: 'Connected. The ManyChat API key is saved, and the site key is now in ManyChat (bb_webhook_key), so every flow can reach the site.', refused: 'ManyChat did not accept that API key, so it was not saved. Copy it again from ManyChat: Settings, API.', pushfail: 'ManyChat did not take the site key. Try again, or paste it into bb_webhook_key by hand as above.', none: 'Add the ManyChat API key first.', bad: 'That does not look like a ManyChat API key. It looks like 1234567:abc123…', off: 'ManyChat API key removed.' }[u.searchParams.get('api')] || '';
   return send(res, 200, adminUi.shell({ title: 'ManyChat', active: 'manychat', email: me0 && me0.email, note: u.searchParams.get('made') ? 'Key made. Copy it into ManyChat as below.' : apiNote, body: '<div style="display:grid;gap:16px">' + conn + apiCard + dm + '</div>' }), 'text/html; charset=utf-8', { 'cache-control': 'no-store' });
 }
 // Hosts who have not paid yet only see the payment page, their billing and their account. Team members are let through.
