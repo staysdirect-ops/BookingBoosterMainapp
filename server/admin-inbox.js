@@ -263,11 +263,11 @@ module.exports = function ({ db, cfg, msg, leads, auth, E, send, redirect, formB
       body +
       (links.length ? '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px;width:100%">' + links.map(a => '<tr><td style="padding:10px 12px;border:1px solid #E3E7F0;border-radius:10px;font-size:14px"><b style="color:#E5484D">PDF</b> &nbsp;<a href="' + app('/guides/' + a.file) + '" style="color:#2B5CF6;font-weight:600">' + E(a.title) + '</a> <span style="color:#8A90A6">· ' + size(a.bytes) + '</span></td></tr><tr><td style="height:6px"></td></tr>').join('') + '</table>' : '') +
       (o.button && btnUrl ? '<p style="margin:6px 0 24px"><a href="' + E(btnUrl) + '" style="display:inline-block;background:#2B5CF6;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:10px">' + E(fillT(o.button, v)) + '</a></p>' : '') +
-      '<p style="margin:0 0 4px">Kind regards,</p><p style="margin:0 0 24px"><b>' + E(o.signoff || 'BookingBooster Team') + '</b></p></td></tr>' +
+      (o.signoff === 'none' ? '' : '<p style="margin:0 0 4px">Kind regards,</p><p style="margin:0 0 24px"><b>' + E(o.signoff || 'BookingBooster Team') + '</b></p>') + '</td></tr>' + // signoff 'none': the body carries its own sign-off
       '<tr><td style="padding:16px 32px 22px;border-top:1px solid #EEF1F7;font-size:12px;line-height:1.5;color:#8A90A6">' + E(cfg.company.name) + ' · United Kingdom · <a href="' + cfg.baseUrl + '" style="color:#8A90A6">booking-booster.co.uk</a><br>You are getting this email because you were in touch with us. Reply to this email to reach the team.</td></tr>' +
       '</table></td></tr></table></body></html>';
     const text = [heading, clean(o.body).replace(/<li>/g, '- ').replace(/<\/(p|li|h3)>|<br>/g, '\n').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim(), links.map(a => a.title + ': ' + app('/guides/' + a.file)).join('\n'),
-      o.button && btnUrl ? fillT(o.button, v) + ': ' + btnUrl : '', 'Kind regards,\n' + (o.signoff || 'BookingBooster Team')].filter(Boolean).join('\n\n');
+      o.button && btnUrl ? fillT(o.button, v) + ': ' + btnUrl : '', o.signoff === 'none' ? '' : 'Kind regards,\n' + (o.signoff || 'BookingBooster Team')].filter(Boolean).join('\n\n');
     return { html, text: fillT(text.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"), v), subject: fillT(o.subject || '', v) };
   }
   // The from addresses the team can send as: our own sending domains only.

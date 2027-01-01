@@ -89,3 +89,11 @@ test('Mail: a scheduled email waits, then goes out once, from the background job
   assert.equal((await t.call('/admin/mail/run', { body: { at: Date.now() + 4 * 864e5 } })).body.sent, 0);
   assert.equal((await t.sql("SELECT count(*) AS n FROM outbox WHERE subject = 'Following up'"))[0].n, 1);
 });
+
+test('a scheduled email with signoff "none" goes out with only its own sign-off, not "Kind regards"', async () => {
+  const d = { from: 'Bookingbooster <hello@booking-booster.co.uk>', to: 'mark@riverside.example', subject: 'Own sign-off', body: '<p>Hi Mark,</p><p>Best wishes,<br>Booking Booster</p>', style: 'plain', signoff: 'none', sendAt: Date.now() + 864e5, scheduledBy: 'test', updated: Date.now() };
+  await t.sql("INSERT INTO kv (k, v) VALUES ('mail:draft:ownsign1', ?)", JSON.stringify(d));
+  assert.equal((await t.call('/admin/mail/run', { body: { at: Date.now() + 2 * 864e5 } })).body.sent, 1);
+  const o = (await t.sql("SELECT * FROM outbox WHERE subject = 'Own sign-off'"))[0]; const all = JSON.stringify(o);
+  assert.match(all, /Best wishes/); assert.doesNotMatch(all, /Kind regards/);
+});
