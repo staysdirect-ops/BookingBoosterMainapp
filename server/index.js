@@ -284,9 +284,9 @@ async function sitePage(res, w, p, canonical, host, req) {
   const tg = tracking.tags(tracking.hostIds(p)) || tracking.STUB; // the host's own Meta Pixel and GA4, from Search health
   const built = studio.publishedSite(w, p, canonical); // a site designed and published in the Site builder
   if (built) return send(res, 200, tracking.inject(gsv ? built.replace('<head>', '<head>' + gsv) : built, tg), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' });
-  const st = pub.siteState(s, p.id);
+  const st = pub.siteState(s, p.id), lv = seo.live(w, p);
   send(res, 200, pages.page({
-    title: seo.titleOf(p), description: seo.descOf(p), head: gsv + tg + seo.head(s, p, canonical), content: seo.content(s, p, canonical),
+    title: seo.titleOf(p), description: seo.descOf(p), head: gsv + tg + seo.head(s, p, canonical, lv), content: seo.content(s, p, canonical, lv),
     boot: publicBoot(w, 'site', { state: st, focus: p.id, opts: { propertyId: p.id }, siteUrl: canonical }),
     banner: building(p) ? '<b>Preview</b> Only you can see this. ' + E(p.name) + ' goes live when its site checklist is done.' : stripeReady(w) ? null : (w.kind === 'live' ? null : '<b>Demo</b> No real bookings are taken here.'),
   }), 'text/html; charset=utf-8', { 'cache-control': 'no-cache' });
@@ -939,7 +939,7 @@ async function route(req, res) {
     const canonical = 'https://' + host.replace(/:\d+$/, '') + '/';
     if (p === '/robots.txt') return send(res, 200, seo.robots(canonical + 'sitemap.xml'), 'text/plain; charset=utf-8');
     if (p === '/sitemap.xml') return send(res, 200, seo.sitemapFor(w.state, [[prop, canonical]], [canonical + 'llms.txt']), 'application/xml');
-    if (p === '/llms.txt') return send(res, 200, seo.llms(w.state, prop, canonical), 'text/plain; charset=utf-8');
+    if (p === '/llms.txt') return send(res, 200, seo.llms(w.state, prop, canonical, seo.live(w, prop)), 'text/plain; charset=utf-8');
     if (p === '/' + seo.indexNowKey(cfg.secret, w.id) + '.txt') return send(res, 200, seo.indexNowKey(cfg.secret, w.id), 'text/plain; charset=utf-8');
     if (p === '/terms' || p === '/privacy') return send(res, 200, GUEST_LEGAL[p.slice(1)](w.state, prop, canonical), 'text/html; charset=utf-8');
     if (p === '/' || p === '/book') return await sitePage(res, w, prop, canonical, host.replace(/:\d+$/, ''), req);
@@ -957,7 +957,7 @@ async function route(req, res) {
     const canonical = cfg.baseUrl + '/s/' + w.slug + '/' + prop.id;
     if (mm[3] === '/sitemap.xml' || mm[2] === 'sitemap.xml') return send(res, 200, seo.sitemapFor(w.state, w.state.properties.filter(x => !building(x)).map(x => [x, cfg.baseUrl + '/s/' + w.slug + '/' + x.id])), 'application/xml');
     if (building(prop) && !await previewer(req, w)) return comingSoon(res, w);
-    if (mm[3] === '/llms.txt' || mm[2] === 'llms.txt') return send(res, 200, seo.llms(w.state, prop, canonical), 'text/plain; charset=utf-8');
+    if (mm[3] === '/llms.txt' || mm[2] === 'llms.txt') return send(res, 200, seo.llms(w.state, prop, canonical, seo.live(w, prop)), 'text/plain; charset=utf-8');
     if (!mm[2]) return redirect(res, canonical);
     if (mm[3] === '/terms' || mm[3] === '/privacy') return send(res, 200, GUEST_LEGAL[mm[3].slice(1)](w.state, prop, canonical), 'text/html; charset=utf-8');
     return await sitePage(res, w, prop, canonical, null, req);

@@ -42,12 +42,14 @@ test('the site, llms.txt and sitemap carry the new facts and schema', async () =
   const html = await (await fetch(url)).text();
   assert.match(html, /<p id="summary">A 2-bedroom cottage in Whitby\.<\/p>/);
   assert.match(html, /Things to do near/);
+  assert.match(html, /<h2>Prices and next free dates<\/h2>/); assert.match(html, /in total including cleaning/);
   const ld = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1]);
   const types = ld['@graph'].map(n => n['@type']);
   for (const k of ['VacationRental', 'LodgingBusiness', 'WebPage', 'BreadcrumbList', 'FAQPage']) assert.ok(types.includes(k), k);
   const rental = ld['@graph'][0];
   assert.deepEqual(rental.sameAs, ['https://www.airbnb.co.uk/rooms/9']); assert.equal(rental.geo.latitude, 54.486); assert.equal(rental.subjectOf['@type'], 'VideoObject');
   const llms = await (await fetch(url + '/llms.txt')).text();
+  assert.match(llms, /## Next free dates/);
   assert.match(llms, /## In short/); assert.match(llms, /## Nearby/); assert.match(llms, /airbnb\.co\.uk\/rooms\/9/);
   const slug = new URL(url).pathname.split('/')[2];
   const sm = await (await fetch(t.base + '/s/' + slug + '/sitemap.xml')).text();

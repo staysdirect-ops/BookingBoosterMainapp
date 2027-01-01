@@ -76,6 +76,7 @@ test('designs, previews and publishes a site without an AI key, then serves it t
   pubPage = await fetch(url).then(r => r.text());
   assert.match(pubPage, /Italiana/); assert.match(pubPage, /Gulls at <em>breakfast<\/em>/); assert.match(pubPage, /application\/ld\+json/, 'keeps structured data');
   assert.doesNotMatch(pubPage, /noindex/); assert.match(pubPage, /"book":\{"url":"\/api\/public\//);
+  assert.match(pubPage, /class="bw-live"/, 'booking card shows live prices before its calendar loads'); assert.match(pubPage, /Prices and free dates checked/);
   // undo goes back to the previous draft
   const u = await t.call('/api/studio/undo', { body: { propertyId: p.id } }); assert.equal(u.status, 200);
   assert.equal(u.body.state.studio.sites[p.id].draft.direction, 'harbour');

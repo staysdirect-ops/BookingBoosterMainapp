@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const D = require('./design');
 const render = require('./render');
+const seo = require('../seo');
 const FN = require('./funnels');
 const EV = require('./events');
 const G = require('./geo');
@@ -36,7 +37,7 @@ module.exports = function (o) {
   const promosHashed = s => Object.fromEntries(Object.entries(s.promos || {}).map(([k, v]) => [pub.fnv(k), v]));
   function siteCtx(w, p, url, extra) {
     const s = w.state;
-    return Object.assign({ url, bookUrl: '/api/public/' + w.slug + '/book', today: s.today, blocked: blockedNights(s, p.id), promos: promosHashed(s), stripe: stripeReady(w) || w.kind !== 'live', bank: ((pub.siteState(s, p.id) || {}).account || {}).bank || null }, extra || {});
+    return Object.assign({ url, bookUrl: '/api/public/' + w.slug + '/book', today: s.today, live: seo.live(w, p), blocked: blockedNights(s, p.id), promos: promosHashed(s), stripe: stripeReady(w) || w.kind !== 'live', bank: ((pub.siteState(s, p.id) || {}).account || {}).bank || null }, extra || {});
   }
 
   /* ---------- public: the published site for a home ---------- */
