@@ -33,7 +33,7 @@ module.exports = function ({ cfg, kv }) {
   const apiKey = async () => String(cfg.manychat.apiKey || (kv ? (((await kv.get('config:manychat_api_key')) || {}).v || '') : '')).trim();
   async function mcApi(path, body) {
     const k = await apiKey(); if (!k) return { skipped: 'no ManyChat API key' };
-    const r = await fetch((cfg.manychat.apiBase || 'https://api.manychat.com') + path, { method: 'POST', headers: { authorization: 'Bearer ' + k, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch((cfg.manychat.apiBase || 'https://api.manychat.com') + path, body === undefined ? { method: 'GET', headers: { authorization: 'Bearer ' + k } } : { method: 'POST', headers: { authorization: 'Bearer ' + k, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({})); if (!r.ok || j.status === 'error') throw new Error('ManyChat ' + r.status + ' ' + (j.message || ''));
     return j;
   }
@@ -120,6 +120,14 @@ module.exports = function ({ cfg, kv }) {
       { action: 'set_field_value', field_name: 'bb_guide_url', value: g.guide_url },
     ], quick_replies: [] } };
   }
-  return { GUIDES, allowed, markPaid, message, sendText, hasApiKey: async () => !!(await apiKey()), parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
+  // With the API key saved, the site fills ManyChat's bb_webhook_key bot field with its own key, so nobody has to copy it by hand.
+  // Returns { page } (the ManyChat page name) on success, { skipped } with no API key, or throws with ManyChat's error.
+  async function pushKey() {
+    const info = await mcApi('/fb/page/getInfo'); if (info.skipped) return info;
+    const key = (await keys())[0]; if (!key) return { skipped: 'no site key' };
+    await mcApi('/fb/page/setBotFieldByName', { field_name: 'bb_webhook_key', field_value: key });
+    return { page: String(((info.data || {}).name) || 'ManyChat') };
+  }
+  return { GUIDES, allowed, pushKey, markPaid, message, sendText, hasApiKey: async () => !!(await apiKey()), parse, lookup, dynamic, enabled: async () => (await keys()).length > 0 };
 };
 module.exports.GUIDES = GUIDES;
