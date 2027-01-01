@@ -66,7 +66,7 @@ module.exports = function (db, cfg) {
     if (!configured()) return { wait: 'Sales mailboxes are not set up' };
     if (!openNow(now)) return { wait: 'Outside sending hours (UK weekdays, 8am to 6pm)' };
     const box = pick(to), cap = capFor(now);
-    if (!cap) return { wait: 'Sales sending has not started (SALES_RAMP_START)', box };
+    if (!cap) return { wait: 'Sales sending has not started (SALES_RAMP_START)' };
     const u = await usage(box, now);
     if (u.n >= cap) return { wait: 'Daily limit reached for ' + box.user + ' (' + cap + ')', box };
     const gap = (S.gapMin == null ? 3 : S.gapMin) * 6e4;
