@@ -24,6 +24,7 @@ module.exports = function (cfg) {
     const headers = { authorization: 'Bearer ' + keyOf() };
     if (opts && opts.account) headers['Stripe-Account'] = opts.account;
     if (opts && opts.idem) headers['Idempotency-Key'] = opts.idem;
+    if (opts && opts.version) headers['Stripe-Version'] = opts.version;
     let url = (cfg.stripe.apiBase || 'https://api.stripe.com') + '/v1' + path, body;
     if (params && method === 'GET') url += '?' + new URLSearchParams(form(params));
     else if (params) { body = new URLSearchParams(form(params)); headers['content-type'] = 'application/x-www-form-urlencoded'; }
@@ -108,14 +109,32 @@ module.exports = function (cfg) {
       if (!c) c = await api('POST', '/coupons', { id, name: 'Founding host: first month £' + F.price, amount_off: off, currency: 'gbp', duration: 'once', max_redemptions: F.spots, redeem_by: redeemBy, metadata: { offer: 'founding' } });
       return c && c.valid !== false ? c.id : null;
     },
-    async subscribe({ customer, customerEmail, plan, addon, tier, annual, successUrl, cancelUrl, meta, coupon }) {
+    // A personal discount code (server/offer-codes.js): a coupon (BB_OFFER_<code>) and a promotion code a host can type,
+    // both made on first use. The promotion code carries the limits (uses, first payment only, expiry), so Stripe refuses
+    // it once it is used or expired. Pinned to an API version where promotion codes take a coupon directly.
+    // Returns the promotion code's id, or null if it can no longer be used.
+    async offerPromo(d) {
+      const V = { version: '2024-06-20' }, id = 'BB_OFFER_' + d.code, exp = Math.floor(d.expires / 1000);
+      if (!(exp > Date.now() / 1000)) return null;
+      const found = await api('GET', '/promotion_codes', { code: d.code, limit: 10 }, V);
+      const ours = ((found && found.data) || []).filter(p => (p.coupon && (p.coupon.id || p.coupon)) === id);
+      const live = ours.find(p => p.active && (!p.max_redemptions || p.times_redeemed < p.max_redemptions) && (!p.expires_at || p.expires_at > Date.now() / 1000));
+      if (live) return live.id;
+      if (ours.length) return null; // made before and now used up or switched off: never make a second one
+      let c = null;
+      try { c = await api('GET', '/coupons/' + id, null, V); } catch (e) { if (!e.stripe || e.stripe.code !== 'resource_missing') throw e; }
+      if (!c) c = await api('POST', '/coupons', { id, name: d.percent + '% off for ' + d.months + ' months (' + d.code + ')', percent_off: d.percent, duration: 'repeating', duration_in_months: d.months, max_redemptions: d.uses, redeem_by: exp, metadata: { offer: 'code', code: d.code } }, V);
+      const p = await api('POST', '/promotion_codes', { coupon: id, code: d.code, max_redemptions: d.uses, expires_at: exp, restrictions: d.newOnly ? { first_time_transaction: true } : undefined, metadata: { offer: 'code' } }, V); // Stripe refuses a second active code with the same name
+      return p && p.active !== false ? p.id : null;
+    },
+    async subscribe({ customer, customerEmail, plan, addon, tier, annual, successUrl, cancelUrl, meta, coupon, promotionCode }) {
       // Annual billing (2 months free) uses the yearly prices; the add-on then bills yearly too, at 12 × £15.
       // No setup fee and no free month: the first month (or year) is paid at checkout, before the host sets anything up.
       const P = cfg.stripe.prices, yearly = annual && P[plan + 'Annual'];
       const price = yearly ? P[plan + 'Annual'] : P[plan]; if (!price) throw new Error('No Stripe price is set for the ' + plan + ' plan.');
       const add = tier === 'all' ? (yearly ? P.allChannelsAnnual : P.allChannels) || (yearly ? P.addonAnnual : P.addon) : yearly ? P.addonAnnual : P.addon;
       const items = [{ price, quantity: 1 }]; if (addon && add) items.push({ price: add, quantity: 1 });
-      const s = await api('POST', '/checkout/sessions', Object.assign({ mode: 'subscription', customer: customer || undefined, customer_email: customer ? undefined : customerEmail, line_items: items, success_url: successUrl, cancel_url: cancelUrl, subscription_data: { metadata: meta }, metadata: meta }, coupon ? { discounts: [{ coupon }] } : { allow_promotion_codes: true }));
+      const s = await api('POST', '/checkout/sessions', Object.assign({ mode: 'subscription', customer: customer || undefined, customer_email: customer ? undefined : customerEmail, line_items: items, success_url: successUrl, cancel_url: cancelUrl, subscription_data: { metadata: meta }, metadata: meta }, coupon ? { discounts: [{ coupon }] } : promotionCode ? { discounts: [{ promotion_code: promotionCode }] } : { allow_promotion_codes: true }));
       return { id: s.id, url: s.url };
     },
     // AI credit top-up: a one-off card payment to Bookingbooster (not to the host's own Stripe account).

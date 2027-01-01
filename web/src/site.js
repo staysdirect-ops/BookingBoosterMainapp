@@ -774,7 +774,11 @@
     const ob = inst.st.ob, p = plan(ob.plan), total = perMonth(p, ob.annual) + addonP(ob), u = inst.uid;
     // Founding host offer (from /founding): monthly only, the first month at the founding price, then the normal price.
     const fo = ob.founding && !ob.annual, first = fo ? ob.offerPrice + addonP(ob) : total;
-    const banner = ob.founding ? '<p class="s-ob-sub" role="note"><b>Founding host offer: your first month is £' + ob.offerPrice + '</b>, then £' + p.price + ' a month. For the first 100 hosts only, on monthly billing. Cancel before your second month and you pay nothing more.</p>' : '';
+    // A personal discount code (from /start?code=…): monthly only, the plan at the code's price for its months, then full price.
+    const co = !fo && ob.code && !ob.annual, cp = co ? Math.round((ob.codePrice + addonP(ob)) * 100) / 100 : 0, cps = n => n % 1 ? n.toFixed(2) : String(n);
+    const banner = ob.code && !ob.founding ? '<p class="s-ob-sub" role="note"><b>Code ' + esc(ob.code) + ': ' + ob.codePercent + '% off for ' + ob.codeMonths + ' months.</b> ' + (ob.annual ? 'It is for monthly billing, so choose Monthly to use it.' : 'Your plan is £' + cps(ob.codePrice) + ' a month for your first ' + ob.codeMonths + ' months, then £' + p.price + ' a month. Cancel anytime.') + '</p>'
+      : ob.codeEnded && !ob.founding ? '<p class="s-ob-sub" role="note">That discount code has expired or is not valid, so the price below is our normal price.</p>'
+      : ob.founding ? '<p class="s-ob-sub" role="note"><b>Founding host offer: your first month is £' + ob.offerPrice + '</b>, then £' + p.price + ' a month. For the first 100 hosts only, on monthly billing. Cancel before your second month and you pay nothing more.</p>' : '';
     const tabs = '<div class="s-tabs s-dmode" role="tablist" aria-label="Billing">' + [['m', 'Monthly'], ['y', 'Yearly, 2 months free']].map(([k, t]) => '<button type="button" role="tab" aria-selected="' + (ob.annual === (k === 'y')) + '" data-obbill="' + k + '">' + t + '</button>').join('') + '</div>';
     return '<div class="s-ob s-ob-pay"><header class="s-ob-top"><div class="s-w s-ob-top-in"><button class="s-logo" data-act="home" aria-label="Back to the Bookingbooster home page">' + BB.lockup() + '</button>' +
       '<button class="btn ghost sm" data-act="home"><span class="s-exit-l">Back to the home page</span><span class="s-exit-s">Exit</span></button></div></header>' +
@@ -783,12 +787,13 @@
         banner + tabs +
         '<div class="s-obplans"><div class="s-obplan on"><span class="s-obplan-h"><b>' + p.name + '</b></span>' +
           (fo ? '<span class="s-amt"><b class="num">£' + ob.offerPrice + '</b><span>first month</span></span><span class="s-plan-tag">Then £' + p.price + ' a month, billed monthly, inc. VAT. No setup fee. Cancel anytime.</span>'
+            : co ? '<span class="s-amt"><b class="num">£' + cps(ob.codePrice) + '</b><span>/ month for ' + ob.codeMonths + ' months</span></span><span class="s-plan-tag">Then £' + p.price + ' a month, billed monthly, inc. VAT. No setup fee. Cancel anytime.</span>'
             : '<span class="s-amt"><b class="num">£' + perMonth(p, ob.annual) + '</b><span>/ month</span></span><span class="s-plan-tag">' + (ob.annual ? 'Billed ' + $(p.price * 10) + ' a year' : 'Billed monthly') + ', inc. VAT. No setup fee. Cancel anytime.</span>') +
           '<ul>' + p.feats.map(f => '<li>' + icon('check') + f + '</li>').join('') + '</ul></div></div>' +
         addonCard(ob, u) +
         '<form data-form="pay" class="s-ob-form" novalidate>' + acctFields(inst) +
-          '<div class="s-ob-nav"><span></span><button class="btn primary lg s-glow" type="submit"' + (ob.paying ? ' disabled' : '') + '>' + icon('lock') + (ob.paying ? 'Opening Stripe…' : 'Pay £' + (ob.annual ? (p.price * 10 + addonP(ob) * 12).toLocaleString('en-GB') + ' and start' : first + ' and start')) + '</button></div>' +
-          '<p class="s-fine">' + icon('lock') + 'You pay securely with Stripe. ' + (ob.annual ? 'The plan renews every year.' : fo ? 'From your second month the plan is £' + total + ' a month.' : 'The plan renews every month.') + ' Prices include VAT.</p></form>' +
+          '<div class="s-ob-nav"><span></span><button class="btn primary lg s-glow" type="submit"' + (ob.paying ? ' disabled' : '') + '>' + icon('lock') + (ob.paying ? 'Opening Stripe…' : 'Pay £' + (ob.annual ? (p.price * 10 + addonP(ob) * 12).toLocaleString('en-GB') + ' and start' : (co ? cps(cp) : first) + ' and start')) + '</button></div>' +
+          '<p class="s-fine">' + icon('lock') + 'You pay securely with Stripe. ' + (ob.annual ? 'The plan renews every year.' : fo ? 'From your second month the plan is £' + total + ' a month.' : co ? 'The plan renews every month at £' + cps(cp) + ' for ' + ob.codeMonths + ' months, then £' + total + ' a month.' : 'The plan renews every month.') + ' Prices include VAT.</p></form>' +
       '</main></div></div>';
   }
   // Unfinished sign-ups: once the name and a valid email are filled in, save them as a lead (see /api/signup-lead), so the
@@ -807,8 +812,8 @@
     const ob = inst.st.ob, a = ob.acct || {}, e = acctError(a);
     if (e) { ob.acctErr = e; inst.render(); return; }
     ob.paying = true; inst.render();
-    BB.api.call(BB.BOOT.signupUrl, { utm: (window.bbUtm && window.bbUtm()) || null, account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon, offer: ob.founding && !ob.annual ? 'founding' : '' })
-      .then(j => { const to = j.redirect || '/app/pay', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); T('InitiateCheckout', { value: ob.annual ? 1970 : ob.founding ? ob.offerPrice : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
+    BB.api.call(BB.BOOT.signupUrl, { utm: (window.bbUtm && window.bbUtm()) || null, account: { name: a.name, email: a.email, password: a.password, business: a.business }, ref: a.ref || '', plan: plan(ob.plan).name, annual: ob.annual, addon: ob.addon, offer: ob.founding && !ob.annual ? 'founding' : '', code: ob.code && !ob.founding ? ob.code : '' })
+      .then(j => { const to = j.redirect || '/app/pay', T = window.bbTrack || function () {}; T('CompleteRegistration', {}); T('InitiateCheckout', { value: ob.annual ? 1970 : ob.founding ? ob.offerPrice : ob.code ? ob.codePrice : 197, currency: 'GBP' }); setTimeout(() => { location.href = to; }, 300); }, er => { ob.paying = false; ob.acctErr = er.message; inst.render(); });
   }
 
   function onboard(inst) {
@@ -847,7 +852,7 @@
     create(root, opts, inst) {
       inst.uid = Math.random().toString(36).slice(2, 7); inst.timers = []; inst.ref = opts.ref || '';
       Object.assign(inst.st, { view: opts.view || 'home', anim: true, menu: false, rev: 80000, share: 30, tour: 'console', annual: false, faq: 0,
-        ai: { town: 'Keswick', type: 'cabin', phase: 'idle', step: 0, err: '' }, ob: Object.assign(newOb(opts.plan), { annual: !!opts.annual, addon: !!opts.addon, founding: opts.offer === 'founding', offerPrice: +opts.offerPrice || 1 },
+        ai: { town: 'Keswick', type: 'cabin', phase: 'idle', step: 0, err: '' }, ob: Object.assign(newOb(opts.plan), { annual: !!opts.annual, addon: !!opts.addon, founding: opts.offer === 'founding', offerPrice: +opts.offerPrice || 1, code: opts.code || '', codePrice: +opts.codePrice || 0, codePercent: +opts.codePercent || 0, codeMonths: +opts.codeMonths || 0, codeEnded: !!opts.codeEnded },
           opts.email || opts.name || opts.business ? { acct: { name: opts.name || '', email: opts.email || '', password: '', business: opts.business || '', ref: opts.ref || '', terms: false } } : {}) });
       if (opts.view === 'pricing') inst.pendingScroll = 'pricing';
       root.classList.add('x-site');
