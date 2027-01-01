@@ -364,7 +364,7 @@ module.exports = function ({ db, cfg, msg, leads, auth, E, send, redirect, formB
     const side = '<div class="sbiz">' + ic('inbox', 'big') + '<span><b>BookingBooster Connect</b><em>Unified Communications</em></span></div><nav class="snav">' +
       '<a href="/admin">' + ic('overview') + '<span>Overview</span></a><a href="/admin/inbox" class="on">' + ic('inbox') + '<span>Unified Inbox</span><i class="badge">' + totalOpen + '</i></a>' +
       '<a href="/admin/mail">' + ic('mail') + '<span>Email</span></a>' + KEYS.filter(k => k !== 'email').map(k => '<a href="/admin/inbox?ch=' + k + '" class="ch">' + (k === 'chat' ? ic('chat') : mark(k, 20)) + '<span>' + E(CH[k].side) + '</span></a>').join('') +
-      '<hr><a href="/admin/leads">' + ic('users') + '<span>Contacts &amp; Guests</span></a><a href="/admin/hosts">' + ic('cal') + '<span>Reservations</span></a><a href="/admin/mail?tab=template">' + ic('tpl') + '<span>Templates</span></a>' +
+      '<hr><a href="/admin/contacts">' + ic('users') + '<span>Contacts &amp; Guests</span></a><a href="/admin/hosts">' + ic('cal') + '<span>Reservations</span></a><a href="/admin/mail?tab=template">' + ic('tpl') + '<span>Templates</span></a>' +
       '<a href="/admin/flows">' + ic('auto') + '<span>Automations</span></a><a href="/admin/campaigns">' + ic('camp') + '<span>Campaigns</span></a><a href="/admin/sending">' + ic('reports') + '<span>Reports</span></a></nav>' + sideFoot;
 
     const tiles = '<div class="tiles">' + KEYS.map(k => '<a class="tile' + (chs.length === 1 && chs[0] === k ? ' on' : '') + (st[k][0] === 'off' ? ' off' : '') + '" href="' + qs({ ch: chs.length === 1 && chs[0] === k ? '' : k, page: '', c: '' }) + '" title="' + E(CH[k].label + ': ' + st[k][1]) + '">' + mark(k, 30) + '<span><em>' + E(CH[k].label) + '</em><b>' + counts[k] + '</b></span></a>').join('') +
@@ -561,7 +561,7 @@ module.exports = function ({ db, cfg, msg, leads, auth, E, send, redirect, formB
       fl('inbox', 'inbox', 'Inbox', inboxL.length) + fl('assigned', 'user', 'Assigned to me', FOLD.assigned.length) +
       '<details class="tgrp" open><summary>' + ic('team') + '<span>Team inboxes</span>' + ic('down') + '</summary>' + TEAMS.map(([k, l]) => fl('team-' + k, 'mail', l, FOLD['team-' + k].length)).join('') + '</details>' +
       fl('sent', 'sent', 'Sent', 0) + fl('drafts', 'drafts', 'Drafts', dr.filter(x => !x.sendAt).length) + fl('scheduled', 'clock', 'Scheduled', dr.filter(x => x.sendAt).length) + fl('archive', 'archive', 'Archive', 0) + fl('spam', 'spam', 'Spam', 0) + fl('trash', 'trash', 'Trash', 0) +
-      '<p class="sgrp">Workspaces</p><a href="/admin/leads">' + ic('users') + '<span>Contacts &amp; Companies</span></a><a href="/admin/emails">' + ic('tpl') + '<span>Templates</span></a><a href="/admin/campaigns">' + ic('camp') + '<span>Campaigns</span></a>' +
+      '<p class="sgrp">Workspaces</p><a href="/admin/contacts">' + ic('users') + '<span>Contacts &amp; Companies</span></a><a href="/admin/emails">' + ic('tpl') + '<span>Templates</span></a><a href="/admin/campaigns">' + ic('camp') + '<span>Campaigns</span></a>' +
       '<a href="/admin/flows">' + ic('auto') + '<span>Automations</span></a><a href="/admin/mail?f=attachments"' + (f === 'attachments' ? ' class="on"' : '') + '>' + ic('clip') + '<span>Attachments</span></a><a href="/admin/sending">' + ic('reports') + '<span>Reports</span></a><a href="/admin/settings">' + ic('settings') + '<span>Settings</span></a></nav>' + sideFoot;
 
     // the message list
@@ -649,7 +649,7 @@ module.exports = function ({ db, cfg, msg, leads, auth, E, send, redirect, formB
 
     const menus = [['Mail', [['New message', '/admin/mail?new=1'], ['Inbox', '/admin/mail'], ['Unified Inbox', '/admin/inbox']]], ['File', [['New message', '/admin/mail?new=1'], ['Drafts', '/admin/mail?f=drafts'], ['Download leads (CSV)', '/admin/hosts/export.csv']]],
       ['Edit', [['Templates', '/admin/mail?tab=template'], ['Builder', '/admin/mail?tab=builder']]], ['View', [['Inbox', '/admin/mail'], ['Sent', '/admin/mail?f=sent'], ['Scheduled', '/admin/mail?f=scheduled'], ['Archive', '/admin/mail?f=archive']]],
-      ['Go', [['Team overview', '/admin'], ['Leads', '/admin/leads'], ['Sales today', '/admin/sales'], ['Users', '/admin/hosts']]], ['Tools', [['Email templates', '/admin/emails'], ['Email campaigns', '/admin/campaigns'], ['Sales flows', '/admin/flows'], ['Email sending', '/admin/sending']]],
+      ['Go', [['Team overview', '/admin'], ['Contacts', '/admin/contacts'], ['Sales today', '/admin/sales'], ['Users', '/admin/hosts']]], ['Tools', [['Email templates', '/admin/emails'], ['Email campaigns', '/admin/campaigns'], ['Sales flows', '/admin/flows'], ['Email sending', '/admin/sending']]],
       ['Teams', TEAMS.map(([k, l]) => [l, '/admin/mail?f=team-' + k])], ['Window', [['Unified Inbox', '/admin/inbox'], ['Mail', '/admin/mail']]], ['Help', [['Email the team', 'mailto:' + cfg.company.support], ['Email sending status', '/admin/sending']]]];
     const topLeft = '<nav class="menus">' + menus.map(([l, L]) => '<details class="dd"><summary' + (l === 'Mail' ? ' class="on"' : '') + '>' + l + '</summary><div class="menu">' + L.map(([a, h]) => '<a href="' + E(h) + '">' + E(a) + '</a>').join('') + '</div></details>').join('') + '</nav>';
     const body = tabs + '<div class="mcols">' + listH + composer + preview + right + '</div>';
