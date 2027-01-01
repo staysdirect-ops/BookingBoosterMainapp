@@ -19809,6 +19809,7 @@ var require_leads = __commonJS({
         save: db.prepare("UPDATE lead_seq SET idx = ?, status = ?, next_at = ?, sent = ?, vars = ?, updated_at = ? WHERE lead_id = ?"),
         all: db.prepare("SELECT * FROM lead_seq"),
         optedOut: db.prepare("SELECT 1 FROM lead_optout WHERE email = lower(?)"),
+        leadOnly: db.prepare("SELECT id, email FROM leads WHERE id = ?"),
         optOut: db.prepare("INSERT OR IGNORE INTO lead_optout (email, at) VALUES (?, ?)"),
         stopFor: db.prepare("UPDATE lead_seq SET status = ?, next_at = NULL, updated_at = ? WHERE status IN ('active', 'waiting') AND lead_id IN (SELECT id FROM leads WHERE email = ? COLLATE NOCASE)"),
         hasUser: db.prepare("SELECT 1 FROM users WHERE lower(email) = lower(?)"),
@@ -20174,8 +20175,8 @@ var require_leads = __commonJS({
         return true;
       }
       async function unsubscribe(leadId) {
-        const row = await q.get.get(leadId);
-        if (!row) return false;
+        const row = await q.get.get(leadId) || await q.leadOnly.get(leadId);
+        if (!row || !row.email) return false;
         await q.optOut.run(String(row.email).toLowerCase(), Date.now());
         await q.stopFor.run("unsubscribed", Date.now(), row.email);
         return true;
@@ -22988,11 +22989,15 @@ var require_admin_inbox = __commonJS({
       ["partnerships", "Partnerships", /partner|affiliate|agency/],
       ["marketing", "Marketing", /guide|newsletter|webinar|checklist|playbook/]
     ];
-    module.exports = function({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, channex, manychat }) {
+    module.exports = function({ db, cfg, msg, leads, auth, E, send, redirect, formBody, json, jsonBody, me, log, channex, manychat }) {
       const q = {
         leads: db.prepare("SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE coalesce(kind, '') <> 'import' AND coalesce(source, '') <> 'import' ORDER BY id DESC LIMIT 1000"),
         lead: db.prepare("SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE id = ?"),
         leadByEmail: db.prepare("SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE lower(email) = lower(?) ORDER BY id DESC LIMIT 1"),
+        leadsByEmail: db.prepare("SELECT id, kind, email, name, phone, data, created_at, source FROM leads WHERE lower(email) = lower(?) ORDER BY id DESC LIMIT 20"),
+        contacts: db.prepare("SELECT email, name FROM leads WHERE email IS NOT NULL AND email <> '' ORDER BY id DESC LIMIT 3000"),
+        optedOut: db.prepare("SELECT at FROM lead_optout WHERE email = lower(?)"),
+        suppress: db.prepare("SELECT reason FROM email_suppress WHERE email = lower(?)"),
         mails: db.prepare("SELECT id, recipient, subject, body, html, status, meta, created_at FROM outbox WHERE lower(recipient) = lower(?) AND channel = ? ORDER BY id ASC LIMIT 60"),
         lastMail: db.prepare("SELECT lower(recipient) AS r, max(created_at) AS at FROM outbox WHERE channel = 'email' GROUP BY lower(recipient)"),
         teamSent: db.prepare(`SELECT id, recipient, subject, body, html, status, meta, created_at FROM outbox WHERE channel = 'email' AND meta LIKE '%"team":%' ORDER BY id DESC LIMIT 200`),
@@ -23111,6 +23116,14 @@ var require_admin_inbox = __commonJS({
           return c;
         }).sort((a, b) => b.last - a.last);
       }
+      async function contactFor(email, list) {
+        if (!email) return null;
+        const e = String(email).toLowerCase();
+        const c = (list || await conversations()).find((x) => x.email.toLowerCase() === e);
+        if (c) return c;
+        const l = await q.leadByEmail.get(e);
+        return l ? convo(l, await kvJ("inbox:c:" + l.id)) : null;
+      }
       async function setState(id, patch, ev) {
         const k = "inbox:c:" + id, s = await kvJ(k);
         Object.assign(s, patch);
@@ -23176,11 +23189,48 @@ var require_admin_inbox = __commonJS({
         return [...new Set(list)].filter((f) => /booking-booster\.co\.uk>?$/i.test(f));
       }
       const fromOk = (f) => froms().includes(f) ? f : froms()[0] || cfg.email.from;
-      async function sendTeamEmail({ to, from, cc, subject, html, text, by, convoId, kind }) {
+      const isImport = (l) => String(l.kind || "") === "import" || String(l.source || "") === "import";
+      async function reach(to) {
+        const email = String(to || "").trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: "Add a valid email address to send to." };
+        const rows = await q.leadsByEmail.all(email), ds = rows.map((l) => P0(l.data));
+        const name = (rows.find((l) => l.name) || {}).name || email;
+        const opt = await q.optedOut.get(email).catch(() => null);
+        if (opt) return { ok: false, blocked: true, error: name + " unsubscribed" + (opt.at ? " on " + (/* @__PURE__ */ new Date(+opt.at)).toLocaleDateString("en-GB", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" }) : "") + ", so they cannot be emailed from here." };
+        const sup = await q.suppress.get(email).catch(() => null);
+        if (sup) return { ok: false, blocked: true, error: sup.reason === "bounce" ? "Emails to " + email + " bounced before, so it is on the do-not-email list." : sup.reason === "complaint" ? name + " marked one of our emails as spam, so they cannot be emailed." : email + " is on the do-not-email list." };
+        if (ds.some((d2) => String(d2["Outreach status"] || "") === "Do not contact" || d2.dnc)) return { ok: false, blocked: true, error: name + " is marked Do not contact." };
+        const lead = rows[0] || null, warm = rows.some((l) => !isImport(l));
+        if (!rows.length || warm) return { ok: true, via: "team", lead };
+        const imp = rows.find(isImport), d = P0(imp.data);
+        if (d.outreach_hold) return { ok: false, blocked: true, error: name + " is an imported host whose list is on hold (" + String(d.outreach_hold).slice(0, 120) + "), so they cannot be emailed yet." };
+        if (!msg.sales || !msg.sales.configured()) return { ok: false, blocked: true, error: name + " is an imported host. Imported hosts can only be emailed from the sales mailboxes, which are not set up yet, so this cannot be sent yet." };
+        return { ok: true, via: "sales", lead: imp, mailbox: msg.sales.pick(email).user };
+      }
+      function salesWrap(r, lead) {
+        const unsub = cfg.baseUrl + "/u/lead/" + lead.id + "/" + auth.sign("lead", lead.id);
+        const foot = '<tr><td style="padding:0 32px 22px;font-size:12px;line-height:1.5;color:#8A90A6">Do not want to hear from us? <a href="' + E(unsub) + '" style="color:#8A90A6">Unsubscribe</a> and we will not email you again.</td></tr>';
+        const html = r.html.replace("You are getting this email because you were in touch with us. Reply to this email to reach the team.", "We found your holiday let listed publicly and thought this might help. Reply to this email to reach us.").replace("</table></td></tr></table></body>", foot + "</table></td></tr></table></body>");
+        return { html, text: r.text + "\n\n--\n" + cfg.company.name + ", United Kingdom.\nUnsubscribe: " + unsub, unsub };
+      }
+      async function sendTeamEmail({ to, from, cc, subject, html, text, by, convoId, kind, self }) {
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to || ""))) return { ok: false, error: "Add a valid email address to send to." };
         if (!String(subject || "").trim()) return { ok: false, error: "Add a subject." };
+        const rc = self ? { ok: true, via: "team" } : await reach(to);
+        if (!rc.ok) {
+          log && log("team mail", to, "refused:", rc.error);
+          return rc;
+        }
+        if (rc.via === "sales") {
+          if (String(cc || "").trim()) return { ok: false, error: "Cc is not available when emailing an imported host. Remove the Cc and send again." };
+          const w = salesWrap({ html, text }, rc.lead);
+          const r2 = await msg.sendEmail({ to, subject, text: w.text, html: w.html, via: "sales", unsubscribeUrl: w.unsub, meta: { team: by || "team", inbox: convoId || void 0, kind: kind || "mail", lead: rc.lead.id } });
+          if (r2.deferred) return { ok: false, deferred: true, error: "Not sent yet: " + r2.error + ". Imported hosts are emailed from the sales mailboxes, which only send within their daily limits." };
+          log && log("team mail (sales)", to, r2.ok ? "sent" : r2.error);
+          return Object.assign(r2, { via: "sales", mailbox: rc.mailbox });
+        }
         const r = await msg.sendEmail({ to, subject, text, html, from: fromOk(from), replyTo: cfg.company.support, meta: { team: by || "team", inbox: convoId || void 0, kind: kind || "mail" } });
-        for (const c of String(cc || "").split(/[\s,;]+/).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).slice(0, 5)) await msg.sendEmail({ to: c, subject, text, html, from: fromOk(from), replyTo: cfg.company.support, meta: { team: by || "team", cc: true } });
+        for (const c of String(cc || "").split(/[\s,;]+/).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).slice(0, 5)) if ((await reach(c)).via === "team") await msg.sendEmail({ to: c, subject, text, html, from: fromOk(from), replyTo: cfg.company.support, meta: { team: by || "team", cc: true } });
         if (convoId) await setState(convoId, { lastAt: now(), draft: "" }, { by, what: "Replied by email" + (r.ok ? "" : " (failed)") });
         log && log("team mail", to, r.ok ? "sent" : r.error);
         return r;
@@ -23434,11 +23484,13 @@ var require_admin_inbox = __commonJS({
         const spam = await q.spam.all().catch(() => []);
         let d = sp.get("d") ? dr.concat(trash).find((x) => x.id === sp.get("d")) : null;
         const sentSel = sp.get("s") ? await q.sentOne.get(+sp.get("s")) : null;
-        const toC = sp.get("to") ? all.find((c2) => c2.email.toLowerCase() === sp.get("to").toLowerCase()) : null;
+        const toC = sp.get("to") ? await contactFor(sp.get("to"), all) : null;
         const tplKey = sp.get("tpl") || (d ? d.tpl : "") || "intro", tpl = TPLS.find((t) => t.key === tplKey) || TEMPLATES[0];
         if (!d) d = { id: "", from: froms()[0], to: sp.get("to") || "", toName: toC ? toC.lead.name || "" : "", subject: tpl.subject, heading: tpl.heading, body: tpl.body, button: tpl.button, url: tpl.url, tpl: tpl.key, style: "designed", attach: [] };
         else if (sp.get("tpl")) Object.assign(d, { subject: tpl.subject, heading: tpl.heading, body: tpl.body, button: tpl.button, url: tpl.url, tpl: tpl.key });
-        const recip = d.to ? all.find((c2) => c2.email.toLowerCase() === String(d.to).toLowerCase()) || null : null;
+        const recip = d.to ? await contactFor(d.to, all) : null;
+        const rc = d.to ? await reach(d.to) : null;
+        const reachH = !rc ? "" : !rc.ok ? '<div class="flash bad reach" role="status">' + E(rc.error) + "</div>" : rc.via === "sales" ? '<div class="flash reach" role="status">Imported host: this goes from the sales mailbox ' + E(rc.mailbox) + " with an unsubscribe link, never from the team address. It sends on UK weekdays, 8am to 6pm, within the mailbox\u2019s daily limit. Replies land in that mailbox.</div>" : "";
         const rendered = emailHtml(d, vars(recip, { first_name: firstName(d.toName || recip && recip.lead.name) || "there" }));
         const qs = (o) => {
           const x = new URLSearchParams(sp);
@@ -23474,7 +23526,7 @@ var require_admin_inbox = __commonJS({
         } else if (f === "drafts" || f === "scheduled" || f === "trash") {
           const L = f === "trash" ? trash : dr.filter((x) => f === "scheduled" ? x.sendAt : !x.sendAt);
           title = f[0].toUpperCase() + f.slice(1);
-          items = L.map((x) => ({ at: x.sendAt || x.updated, href: qs({ d: x.id, s: "", tpl: "" }), on: d.id === x.id, av: initials(x.toName, x.to || "BB"), h: hue(x.to), name: x.to || "(no recipient)", sub: x.subject || "(no subject)", pre: x.sendAt ? "Goes out " + when(x.sendAt, true) : x.approval ? "Needs approval" : "Draft", bb: !x.to }));
+          items = L.map((x) => ({ at: x.sendAt || x.updated, href: qs({ d: x.id, s: "", tpl: "" }), on: d.id === x.id, av: initials(x.toName, x.to || "BB"), h: hue(x.to), name: x.to || "(no recipient)", sub: x.subject || "(no subject)", pre: x.sendAt ? x.waiting ? "Waiting for the sales mailbox: " + x.waiting : "Goes out " + when(x.sendAt, true) : x.approval ? "Needs approval" : "Draft", bb: !x.to }));
           emptyMsg = f === "scheduled" ? "Schedule an email and it waits here until it goes." : f === "trash" ? "Deleted drafts land here." : "Save a draft and it waits here.";
         } else if (f === "spam") {
           title = "Spam";
@@ -23497,13 +23549,13 @@ var require_admin_inbox = __commonJS({
         const canvas = '<div class="canvas' + (d.style === "plain" ? " plain" : "") + '" id="cv"><div class="chead"><img src="/email-img/mail-header.jpg" alt="bookingbooster"></div><div class="cbody"><h1 contenteditable="true" id="ehd" spellcheck="true">' + E(d.heading || "") + '</h1><i class="bar"></i><div contenteditable="true" id="ebd" spellcheck="true">' + clean(d.body) + '</div><p class="cbtn"' + (d.button ? "" : " hidden") + '><span id="ebt">' + E(d.button || "") + "</span></p></div></div>";
         const builder = '<div class="bld"><label class="fl"><span>Headline</span><input id="bh" value="' + E(d.heading || "") + '"></label><label class="fl"><span>Button label (leave empty for none)</span><input name="button" id="bbtn" value="' + E(d.button || "") + '"></label><label class="fl"><span>Button link</span><input name="url" value="' + E(d.url || "") + '" placeholder="https:// or {{book_call_url}}"></label><label class="fl"><span>Look</span><select name="style" id="bst"><option value="designed"' + (d.style !== "plain" ? " selected" : "") + '>Designed, with the header image</option><option value="plain"' + (d.style === "plain" ? " selected" : "") + '>Plain, like a personal email</option></select></label><label class="fl"><span>Preview text (shown after the subject in the inbox)</span><input name="preview" value="' + E(d.preview || "") + '"></label><p class="muted">Fill-ins: {{first_name}}, {{name}}, {{business}}, {{email}}, {{book_call_url}}, {{signup_url}}, {{dashboard_url}}</p></div>';
         const att = (d.attach || []).map((k) => ASSETS.find((a) => a.key === k)).filter(Boolean);
-        const composer = '<section class="panel comp"><form method="post" action="/admin/mail/save" id="mf"><input type="hidden" name="id" value="' + E(d.id) + '"><input type="hidden" name="tpl" value="' + E(d.tpl || "") + '"><input type="hidden" name="heading" id="fh" value="' + E(d.heading || "") + '"><input type="hidden" name="body" id="fb" value="' + E(clean(d.body)) + '"><input type="hidden" name="attach" id="fa" value="' + E((d.attach || []).join(",")) + '"><div class="ch2">' + ic("mail") + "<b>" + (d.id ? d.sendAt ? "Scheduled message" : "Draft" : "New message") + '</b><span class="sp"></span><button class="btn ghost sm" name="act" value="save">Save draft</button><details class="dd"><summary class="btn ghost sm">' + ic("clock") + '<span>Schedule</span></summary><div class="menu right pad"><label class="fl"><span>Send at (UK time)</span><input type="datetime-local" name="at" value="' + (d.sendAt ? new Date(d.sendAt).toLocaleString("sv-SE", { timeZone: TZ }).slice(0, 16).replace(" ", "T") : "") + '"></label><button class="btn primary sm" name="act" value="schedule">Schedule</button>' + (d.sendAt ? '<button class="btn sm" name="act" value="unschedule">Cancel the schedule</button>' : "") + '</div></details><details class="dd"><summary class="ib">' + ic("dots") + '</summary><div class="menu right"><button name="act" value="savetpl">Save as my template</button>' + (d.id ? '<button name="act" value="' + (d.trashed ? "restore" : "trash") + '">' + (d.trashed ? "Restore draft" : "Delete draft") + "</button>" : "") + '<a href="/admin/emails">All system emails</a></div></details></div><div class="frow"><span>From</span>' + fromSel + '</div><div class="frow"><span>To</span><div class="tobox">' + (d.to ? '<span class="tochip" id="tochip">' + E(d.toName || recip && recip.lead.name || "") + " <span>&lt;" + E(d.to) + '&gt;</span><a href="#" data-unto title="Remove">' + ic("x") + "</a></span>" : "") + '<input name="to" list="tolist" value="' + E(d.to || "") + '" placeholder="name@example.co.uk" autocomplete="off" id="toi"' + (d.to ? " hidden" : "") + '><input type="hidden" name="toName" value="' + E(d.toName || recip && recip.lead.name || "") + '"><a href="#" data-show="ccr">Cc</a><a href="#" data-show="ccr">Bcc</a></div></div><datalist id="tolist">' + all.slice(0, 200).map((c2) => '<option value="' + E(c2.email) + '">' + E(c2.lead.name || "") + "</option>").join("") + '</datalist><div class="frow" id="ccr"' + (d.cc ? "" : " hidden") + '><span>Cc</span><input name="cc" value="' + E(d.cc || "") + '" placeholder="Copies, separated by commas"></div><div class="frow"><span>Subject</span><input name="subject" value="' + E(d.subject || "") + '" id="fs"></div><nav class="mtabs">' + [["write", "Write"], ["template", "Template"], ["builder", "Builder"]].map(([k, l]) => '<a href="#" data-mode="' + k + '"' + (k === mode ? ' class="on"' : "") + ">" + l + "</a>").join("") + '</nav><div class="mode-t"' + (mode === "template" ? "" : " hidden") + '><div class="trow"><span>Template</span><details class="dd tsel"><summary>' + E(tpl.name) + ic("down") + '</summary><div class="menu">' + TPLS.map((t) => '<a href="' + qs({ tpl: t.key }) + '">' + E(t.name) + "<small>" + E(t.cat) + "</small></a>").join("") + '</div></details><span class="sp"></span><details class="dd"><summary class="btn ghost sm">' + ic("braces") + "<span>Personalise</span>" + ic("down") + '</summary><div class="menu right">' + [["first_name", "First name"], ["name", "Full name"], ["business", "Business"], ["email", "Email"], ["book_call_url", "Book a call link"]].map(([k, l]) => '<a href="#" data-ins="{{' + k + '}}">' + l + "</a>").join("") + '</div></details></div></div><div class="mode-b"' + (mode === "builder" ? "" : " hidden") + ">" + builder + '</div><div class="mode-e"' + (mode === "builder" ? " hidden" : "") + ">" + toolbar + '<div class="cwrap">' + canvas + "</div>" + (att.length ? '<div class="atts">' + att.map((a) => '<span class="att"><b>PDF</b>' + E(a.title) + '<a href="#" data-unattach="' + a.key + '">' + ic("x") + "</a></span>").join("") + "</div>" : "") + '</div><div class="tpls"><nav>' + catsH + '<a class="va" href="/admin/emails">View all ' + ic("ext") + '</a></nav><div class="tcar"><button type="button" class="ib" data-scroll="-1">' + ic("left") + '</button><div class="tcards" id="tcards">' + cards + '</div><button type="button" class="ib" data-scroll="1">' + ic("right") + '</button></div></div><div class="mfoot">' + ["textA", "clip", "image", "drive", "cal", "sched", "sig"].map((i, n) => '<button type="button" class="ib" data-foot="' + ["format", "attach", "attach", "attach", "book", "schedule", "sig"][n] + '" title="' + ["Formatting", "Link a guide", "Image", "Shared files", "Insert book-a-call link", "Schedule", "Signature"][n] + '">' + ic(i) + "</button>").join("") + '<span class="sp"></span><label class="tog"><input type="checkbox" name="approval" value="1"' + (d.approval ? " checked" : "") + '><i></i><span>Request approval</span></label><button type="button" class="ib" title="Copy the HTML" data-copyhtml>' + ic("approve") + '</button><button class="btn ghost" name="act" value="test" title="Sends to ' + E(who.email) + '">' + ic("mail") + '<span>Send test</span></button><span class="split"><button class="btn primary" name="act" value="send">' + ic("send") + '<span>Send</span></button><button type="button" class="btn primary caret" data-open-menu="msend">' + ic("down") + '</button><div class="menu up right" id="msend"><button name="act" value="save">Save draft</button><button name="act" value="savetpl">Save as my template</button></div></span></div><div class="menu assets-pop" id="apop" hidden>' + ASSETS.map((a) => '<a href="#" data-attach-key="' + a.key + '"><b class="pdfi">PDF</b>' + E(a.title) + "<small>" + size(a.bytes) + "</small></a>").join("") + "</div></form></section>";
+        const composer = '<section class="panel comp"><form method="post" action="/admin/mail/save" id="mf"><input type="hidden" name="id" value="' + E(d.id) + '"><input type="hidden" name="tpl" value="' + E(d.tpl || "") + '"><input type="hidden" name="heading" id="fh" value="' + E(d.heading || "") + '"><input type="hidden" name="body" id="fb" value="' + E(clean(d.body)) + '"><input type="hidden" name="attach" id="fa" value="' + E((d.attach || []).join(",")) + '"><div class="ch2">' + ic("mail") + "<b>" + (d.id ? d.sendAt ? "Scheduled message" : "Draft" : "New message") + '</b><span class="sp"></span><button class="btn ghost sm" name="act" value="save">Save draft</button><details class="dd"><summary class="btn ghost sm">' + ic("clock") + '<span>Schedule</span></summary><div class="menu right pad"><label class="fl"><span>Send at (UK time)</span><input type="datetime-local" name="at" value="' + (d.sendAt ? new Date(d.sendAt).toLocaleString("sv-SE", { timeZone: TZ }).slice(0, 16).replace(" ", "T") : "") + '"></label><button class="btn primary sm" name="act" value="schedule">Schedule</button>' + (d.sendAt ? '<button class="btn sm" name="act" value="unschedule">Cancel the schedule</button>' : "") + '</div></details><details class="dd"><summary class="ib">' + ic("dots") + '</summary><div class="menu right"><button name="act" value="savetpl">Save as my template</button>' + (d.id ? '<button name="act" value="' + (d.trashed ? "restore" : "trash") + '">' + (d.trashed ? "Restore draft" : "Delete draft") + "</button>" : "") + '<a href="/admin/emails">All system emails</a></div></details></div><div class="frow"><span>From</span>' + fromSel + '</div><div class="frow"><span>To</span><div class="tobox">' + (d.to ? '<span class="tochip" id="tochip">' + E(d.toName || recip && recip.lead.name || "") + " <span>&lt;" + E(d.to) + '&gt;</span><a href="#" data-unto title="Remove">' + ic("x") + "</a></span>" : "") + '<input name="to" list="tolist" value="' + E(d.to || "") + '" placeholder="name@example.co.uk" autocomplete="off" id="toi"' + (d.to ? " hidden" : "") + '><input type="hidden" name="toName" value="' + E(d.toName || recip && recip.lead.name || "") + '"><a href="#" data-show="ccr">Cc</a><a href="#" data-show="ccr">Bcc</a></div></div><datalist id="tolist">' + [...new Map((await q.contacts.all()).map((r) => [String(r.email).toLowerCase(), r])).values()].map((r) => '<option value="' + E(r.email) + '">' + E(r.name || "") + "</option>").join("") + '</datalist><div class="frow" id="ccr"' + (d.cc ? "" : " hidden") + '><span>Cc</span><input name="cc" value="' + E(d.cc || "") + '" placeholder="Copies, separated by commas"></div>' + reachH + '<div class="frow"><span>Subject</span><input name="subject" value="' + E(d.subject || "") + '" id="fs"></div><nav class="mtabs">' + [["write", "Write"], ["template", "Template"], ["builder", "Builder"]].map(([k, l]) => '<a href="#" data-mode="' + k + '"' + (k === mode ? ' class="on"' : "") + ">" + l + "</a>").join("") + '</nav><div class="mode-t"' + (mode === "template" ? "" : " hidden") + '><div class="trow"><span>Template</span><details class="dd tsel"><summary>' + E(tpl.name) + ic("down") + '</summary><div class="menu">' + TPLS.map((t) => '<a href="' + qs({ tpl: t.key }) + '">' + E(t.name) + "<small>" + E(t.cat) + "</small></a>").join("") + '</div></details><span class="sp"></span><details class="dd"><summary class="btn ghost sm">' + ic("braces") + "<span>Personalise</span>" + ic("down") + '</summary><div class="menu right">' + [["first_name", "First name"], ["name", "Full name"], ["business", "Business"], ["email", "Email"], ["book_call_url", "Book a call link"]].map(([k, l]) => '<a href="#" data-ins="{{' + k + '}}">' + l + "</a>").join("") + '</div></details></div></div><div class="mode-b"' + (mode === "builder" ? "" : " hidden") + ">" + builder + '</div><div class="mode-e"' + (mode === "builder" ? " hidden" : "") + ">" + toolbar + '<div class="cwrap">' + canvas + "</div>" + (att.length ? '<div class="atts">' + att.map((a) => '<span class="att"><b>PDF</b>' + E(a.title) + '<a href="#" data-unattach="' + a.key + '">' + ic("x") + "</a></span>").join("") + "</div>" : "") + '</div><div class="tpls"><nav>' + catsH + '<a class="va" href="/admin/emails">View all ' + ic("ext") + '</a></nav><div class="tcar"><button type="button" class="ib" data-scroll="-1">' + ic("left") + '</button><div class="tcards" id="tcards">' + cards + '</div><button type="button" class="ib" data-scroll="1">' + ic("right") + '</button></div></div><div class="mfoot">' + ["textA", "clip", "image", "drive", "cal", "sched", "sig"].map((i, n) => '<button type="button" class="ib" data-foot="' + ["format", "attach", "attach", "attach", "book", "schedule", "sig"][n] + '" title="' + ["Formatting", "Link a guide", "Image", "Shared files", "Insert book-a-call link", "Schedule", "Signature"][n] + '">' + ic(i) + "</button>").join("") + '<span class="sp"></span><label class="tog"><input type="checkbox" name="approval" value="1"' + (d.approval ? " checked" : "") + '><i></i><span>Request approval</span></label><button type="button" class="ib" title="Copy the HTML" data-copyhtml>' + ic("approve") + '</button><button class="btn ghost" name="act" value="test" title="Sends to ' + E(who.email) + '">' + ic("mail") + '<span>Send test</span></button><span class="split"><button class="btn primary" name="act" value="send"' + (rc && !rc.ok ? ' disabled title="' + E(rc.error) + '"' : "") + ">" + ic("send") + '<span>Send</span></button><button type="button" class="btn primary caret" data-open-menu="msend">' + ic("down") + '</button><div class="menu up right" id="msend"><button name="act" value="save">Save draft</button><button name="act" value="savetpl">Save as my template</button></div></span></div><div class="menu assets-pop" id="apop" hidden>' + ASSETS.map((a) => '<a href="#" data-attach-key="' + a.key + '"><b class="pdfi">PDF</b>' + E(a.title) + "<small>" + size(a.bytes) + "</small></a>").join("") + "</div></form></section>";
         const showHtml = sentSel ? sentSel.html || '<pre style="font:14px Inter,sans-serif;white-space:pre-wrap;padding:16px">' + E(sentSel.body || "") + "</pre>" : rendered.html;
         const pvSubj = sentSel ? sentSel.subject : rendered.subject, pvTo = sentSel ? sentSel.recipient : d.toName || recip && recip.lead.name || d.to || "the recipient";
         const preview = '<section class="panel pv"><div class="ph"><b>Recipient preview</b><span class="sp"></span><a class="ib" href="#" data-full title="Open full size">' + ic("expand") + '</a></div><div class="pvt"><button type="button" class="dv on" data-w="100%">' + ic("desktop") + '</button><button type="button" class="dv" data-w="300px">' + ic("mobile") + '</button><button type="button" class="dv" data-w="80%">' + ic("tablet") + '</button><span class="sp"></span><select id="cl"><option>Gmail</option><option>Outlook</option><option>Apple Mail</option></select></div><div class="pvbox"><div class="pvc" id="pvc"><div class="gh"><span class="gl" id="gl"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="#EA4335" d="M2 6l10 7 10-7v12H2z" opacity=".15"/><path fill="none" stroke="#EA4335" stroke-width="2.2" d="M2.5 18.5V6.5l9.5 7 9.5-7v12"/></svg><b>Gmail</b></span><span class="sp"></span>' + ic("cal") + ic("trash") + ic("menu") + '</div><div class="gs"><h3 id="pvs">' + E(pvSubj || "(no subject)") + "</h3>" + ic("star") + '</div><div class="gf"><span class="gav">' + BBMARK + "</span><span><b>BookingBooster</b><small>to " + E(pvTo) + " " + ic("down", "tiny") + '</small></span><span class="sp"></span><time>' + E(new Date(sentSel ? +sentSel.created_at : now()).toLocaleTimeString("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })) + '</time></div><div class="pvs"><iframe id="pvf" title="Email preview" sandbox="allow-popups" srcdoc="' + E(showHtml) + '"></iframe></div></div></div>' + (sentSel ? '<p class="muted pvn">Sent ' + E(when(+sentSel.created_at, true)) + " \xB7 " + E(sentSel.status) + "</p>" : '<p class="muted pvn">' + (st.email[0] === "on" ? "Live preview. Fill-ins use " + E(recip ? "this contact\u2019s" : "sample") + " details." : "Email sending is off, so sends are saved to the outbox but not delivered.") + "</p>") + "</section>";
         const rt = sp.get("rt") || "contact", c = recip;
         const mails = c ? await q.mails.all(c.email, "email") : d.to ? await q.mails.all(d.to, "email") : [];
-        const tl = (c ? [{ i: "mail", a: c.title, b: when(c.at, true) + " \xB7 " + CH[c.ch].label + " (inbound)", at: c.at }] : []).concat(mails.map((m) => ({ i: "sent", a: m.subject || "Email", b: when(+m.created_at, true) + " \xB7 Email (outbound)", at: +m.created_at }))).concat(c && c.followUp ? [{ i: "cal", a: "Follow-up", b: c.followUp + " \xB7 Event", at: Date.parse(c.followUp) }] : []).concat(c && (c.st.tags || []).length ? [{ i: "tag", a: "Tagged " + c.st.tags.join(", "), b: "System", at: 0 }] : []).sort((a, b) => b.at - a.at);
+        const tl = (c ? [isImport(c.lead) ? { i: "user", a: "Imported from " + (c.lead.source && c.lead.source !== "import" ? c.lead.source.replace(/-/g, " ").replace(/^./, (x) => x.toUpperCase()) : "a host list"), b: when(c.at, true) + " \xB7 Not in touch with us yet", at: c.at } : { i: "mail", a: c.title, b: when(c.at, true) + " \xB7 " + CH[c.ch].label + " (inbound)", at: c.at }] : []).concat(mails.map((m) => ({ i: "sent", a: m.subject || "Email", b: when(+m.created_at, true) + " \xB7 Email (outbound)", at: +m.created_at }))).concat(c && c.followUp ? [{ i: "cal", a: "Follow-up", b: c.followUp + " \xB7 Event", at: Date.parse(c.followUp) }] : []).concat(c && (c.st.tags || []).length ? [{ i: "tag", a: "Tagged " + c.st.tags.join(", "), b: "System", at: 0 }] : []).sort((a, b) => b.at - a.at);
         const ctab = c || d.to ? '<div class="ct"><span class="bigav" style="--h:' + hue(c ? c.name : d.to) + '">' + E(initials(c && c.lead.name, d.to)) + "</span><div><b>" + E(c ? c.lead.name || c.email : d.to) + "</b><span>" + E(c ? c.d.business || c.d.company || human(c.kind) : "Not in your contacts yet") + '</span></div><span class="sp"></span>' + (c ? '<a class="ib" href="/admin/inbox?c=' + c.id + '" title="Open in Unified Inbox">' + ic("ext") + "</a>" : "") + '</div><ul class="cinfo"><li>' + ic("mail") + "<span>" + E(c ? c.email : d.to) + "</span></li>" + (c && c.phone ? "<li>" + ic("phone") + "<span>" + E(c.phone) + "</span></li>" : "") + (c && (c.d.business || c.d.company) ? "<li>" + ic("building") + "<span>" + E(c.d.business || c.d.company) + "</span></li>" : "") + (c ? "<li>" + ic("tag") + '<span class="tg t1">' + E((c.st.tags || [])[0] || "Prospect") + "</span></li>" : "") + '</ul><div class="h4r"><h4>Communication timeline</h4><span class="pill">All</span></div><ul class="tl step">' + (tl.slice(0, 5).map((x) => '<li><span class="tli">' + ic(x.i) + "</span><span><b>" + E(x.a) + "</b><em>" + E(x.b) + "</em></span></li>").join("") || '<li class="muted">Nothing yet.</li>') + "</ul>" + (c ? '<a class="vft" href="/admin/inbox?c=' + c.id + '&rt=activity">View full timeline ' + ic("arrow") + "</a>" : "") : '<div class="empty">' + ic("user", "big") + "<b>No recipient yet</b><p>Pick someone from the inbox or type an address in To.</p></div>";
         const atab = sp.get("at") || "recent";
         const assetsL = atab === "templates" ? TPLS.slice(0, 6).map((t) => '<li><span class="ficon doc">TPL</span><span><b>' + E(t.name) + "</b><em>" + E(t.cat) + '</em></span><a class="ib" href="' + qs({ tpl: t.key }) + '">' + ic("dots") + "</a></li>").join("") : ASSETS.slice(atab === "shared" ? 3 : 0, atab === "shared" ? 9 : 3).map((a) => '<li><span class="ficon">PDF</span><span><b>' + E(a.title) + "</b><em>" + size(a.bytes) + ' \xB7 free guide</em></span><details class="dd"><summary class="ib">' + ic("dots") + '</summary><div class="menu right"><a href="#" data-attach-key="' + a.key + '">Add to this email</a><a href="/guides/' + a.file + '" target="_blank">Open</a></div></details></li>').join("");
@@ -23573,7 +23625,7 @@ var require_admin_inbox = __commonJS({
         if (p === "/admin/mail/preview") {
           const f2 = await jsonBody(req, 2e5);
           const d2 = draftFrom(f2);
-          const c2 = d2.to ? (await conversations()).find((x) => x.email.toLowerCase() === d2.to.toLowerCase()) : null;
+          const c2 = d2.to ? await contactFor(d2.to) : null;
           const r = emailHtml(d2, vars(c2, { first_name: firstName(d2.toName || c2 && c2.lead.name) || "there" }));
           return json(res, { html: r.html, subject: r.subject });
         }
@@ -23587,7 +23639,7 @@ var require_admin_inbox = __commonJS({
           return k2;
         };
         const back = (k2, note, bad) => redirect(res, "/admin/mail?" + (k2 ? "d=" + k2 + "&" : "") + (bad ? "err=" : "note=") + encodeURIComponent(note));
-        const c = d.to ? (await conversations()).find((x) => x.email.toLowerCase() === d.to.toLowerCase()) : null;
+        const c = d.to ? await contactFor(d.to) : null;
         const render = (to) => emailHtml(d, vars(c, { first_name: firstName(d.toName || c && c.lead.name) || "there", email: to }));
         if (act === "savetpl") {
           const k2 = newId();
@@ -23607,7 +23659,7 @@ var require_admin_inbox = __commonJS({
         if (act === "test") {
           const r = render(by);
           const k2 = await keep();
-          const s = await sendTeamEmail({ to: by, from: d.from, subject: "[Test] " + r.subject, html: r.html, text: r.text, by, kind: "test" });
+          const s = await sendTeamEmail({ to: by, from: d.from, subject: "[Test] " + r.subject, html: r.html, text: r.text, by, kind: "test", self: true });
           await kvPut("mail:draft:" + k2, Object.assign(d, { tested: now() }));
           return back(k2, s.ok ? cfg.email.provider ? "Test sent to " + by + "." : "Test saved to the outbox. Email sending is off, so it was not delivered." : "Test not sent: " + s.error, !s.ok);
         }
@@ -23617,9 +23669,10 @@ var require_admin_inbox = __commonJS({
             const k3 = await keep();
             return back(k3, "Pick a time at least a minute from now.", true);
           }
-          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.to)) {
+          const rs = await reach(d.to);
+          if (!rs.ok) {
             const k3 = await keep();
-            return back(k3, "Add a valid email address to send to.", true);
+            return back(k3, "Not scheduled: " + rs.error, true);
           }
           d.sendAt = at;
           d.scheduledBy = by;
@@ -23639,12 +23692,19 @@ var require_admin_inbox = __commonJS({
           }
           const r = render(d.to);
           const s = await sendTeamEmail({ to: d.to, from: d.from, cc: d.cc, subject: r.subject, html: r.html, text: r.text, by, convoId: c ? c.id : "", kind: "mail" });
+          if (s.deferred) {
+            d.sendAt = now() + 30 * 6e4;
+            d.scheduledBy = by;
+            d.waiting = s.error;
+            const k2 = await keep();
+            return back(k2, "Queued, not sent yet. " + s.error + " It will go from the sales mailbox as soon as it is allowed. You can see it in Scheduled.");
+          }
           if (!s.ok) {
             const k2 = await keep();
-            return back(k2, "Not sent: " + s.error, true);
+            return back(k2, (s.blocked ? "Not sent. " : "Not sent: ") + s.error, true);
           }
           if (id) await q.kvDel.run("mail:draft:" + id);
-          return redirect(res, "/admin/mail?f=sent&note=" + encodeURIComponent(cfg.email.provider ? "Sent to " + d.to + "." : "Saved to the outbox. Email sending is off, so it was not delivered."));
+          return redirect(res, "/admin/mail?f=sent&note=" + encodeURIComponent(s.via === "sales" ? "Sent to " + d.to + " from the sales mailbox " + s.mailbox + "." : cfg.email.provider ? "Sent to " + d.to + "." : "Saved to the outbox. Email sending is off, so it was not delivered."));
         }
         const k = await keep();
         return back(k, "Draft saved.");
@@ -23654,13 +23714,14 @@ var require_admin_inbox = __commonJS({
         for (const d of await drafts()) {
           if (!d.sendAt || d.trashed || d.sendAt > t) continue;
           await kvPut("mail:draft:" + d.id, Object.assign({}, d, { sendAt: 0, sending: t }));
-          const c = (await conversations()).find((x) => x.email.toLowerCase() === String(d.to).toLowerCase()) || null;
+          const c = await contactFor(d.to);
           const r = emailHtml(d, vars(c, { first_name: firstName(d.toName || c && c.lead.name) || "there", email: d.to }));
           const s = await sendTeamEmail({ to: d.to, from: d.from, cc: d.cc, subject: r.subject, html: r.html, text: r.text, by: d.scheduledBy || "schedule", convoId: c ? c.id : "", kind: "scheduled" });
           if (s.ok) {
             await q.kvDel.run("mail:draft:" + d.id);
             n++;
-          } else await kvPut("mail:draft:" + d.id, Object.assign({}, d, { sendAt: 0, error: s.error }));
+          } else if (s.deferred) await kvPut("mail:draft:" + d.id, Object.assign({}, d, { sendAt: t + 30 * 6e4, waiting: s.error }));
+          else await kvPut("mail:draft:" + d.id, Object.assign({}, d, { sendAt: 0, error: s.error }));
         }
         return n;
       }
@@ -34340,7 +34401,7 @@ Disallow: /
     };
     var emailFinder = require_email_finder()({ db, log });
     var inboxMod = null;
-    var inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, E, send, redirect, formBody, json, jsonBody, me, log, manychat }));
+    var inbox = () => inboxMod || (inboxMod = adminInbox({ db, cfg, msg, leads, auth, E, send, redirect, formBody, json, jsonBody, me, log, manychat }));
     var sales = (req) => require_sales()({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, email: async () => (req && await me(req) || {}).email });
     var dialler = (req) => require_dialler()({ db, cfg, E, ui: adminUi, send, redirect, formBody, json, log, email: async () => (await me(req) || {}).email });
     var sitesAdmin = (req) => require_admin_sites()({ db, ws, urls, ui: adminUi, E, send, redirect, formBody, email: async () => (await me(req) || {}).email });
@@ -34380,7 +34441,7 @@ Disallow: /
       const billing = { trial: ["warn", "Not paid yet"], active: ["good", "Paying"], past_due: ["bad", "Payment failed"], cancelled: ["muted", "Cancelled"] };
       const leadActions = (l) => {
         const f = info.get(l.id);
-        let act = "";
+        let act = l.email ? '<a class="btn sm ghost" href="/admin/mail?to=' + encodeURIComponent(l.email) + '" style="margin-bottom:6px">Email</a>' : "";
         if (f && f.status === "waiting" && f.seq === "audit" && f.next === "E2") act = '<details class="adm-x"><summary>Audit is ready</summary><form class="adm-form" method="post" action="/admin/leads/' + l.id + '/audit">' + field("audit_url", "", "Link to the audit report") + field("score", "", "Score out of 100", "number") + field("mentions", "", "Mentioned in how many of 8 questions", "number") + field("top_fix", "", "Top fix, e.g. add a dog policy page") + '<small class="adm-help">Optional, for the follow-up a week later:</small>' + field("top_question", "", "Top question you re-ran on ChatGPT") + field("competitor_count", "", "How many places the answer named", "number") + '<button class="btn primary sm">Send the audit email</button></form></details>';
         if (f && f.seq === "call" && f.next === "E4A") act = '<details class="adm-x"><summary>Call done, send proposal</summary><form class="adm-form" method="post" action="/admin/leads/' + l.id + '/proposal">' + field("proposal_url", "", "Link to the proposal") + '<button class="btn primary sm">Send the proposal email</button></form></details>';
         if (f && ["active", "waiting"].includes(f.status)) act += '<form method="post" action="/admin/leads/' + l.id + '/stop" style="margin-top:6px"><button class="btn sm ghost">Stop emails</button></form>';
