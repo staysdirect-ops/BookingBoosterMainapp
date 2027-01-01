@@ -42,6 +42,7 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
     save: db.prepare('UPDATE lead_seq SET idx = ?, status = ?, next_at = ?, sent = ?, vars = ?, updated_at = ? WHERE lead_id = ?'),
     all: db.prepare('SELECT * FROM lead_seq'),
     optedOut: db.prepare('SELECT 1 FROM lead_optout WHERE email = lower(?)'),
+    leadOnly: db.prepare('SELECT id, email FROM leads WHERE id = ?'),
     optOut: db.prepare('INSERT OR IGNORE INTO lead_optout (email, at) VALUES (?, ?)'),
     stopFor: db.prepare("UPDATE lead_seq SET status = ?, next_at = NULL, updated_at = ? WHERE status IN ('active', 'waiting') AND lead_id IN (SELECT id FROM leads WHERE email = ? COLLATE NOCASE)"),
     hasUser: db.prepare('SELECT 1 FROM users WHERE lower(email) = lower(?)'),
@@ -286,7 +287,8 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
     return true;
   }
   async function unsubscribe(leadId) {
-    const row = await q.get.get(leadId); if (!row) return false;
+    // any lead, with or without a follow-up series (imported hosts and campaign recipients often have none)
+    const row = await q.get.get(leadId) || await q.leadOnly.get(leadId); if (!row || !row.email) return false;
     await q.optOut.run(String(row.email).toLowerCase(), Date.now()); await q.stopFor.run('unsubscribed', Date.now(), row.email); return true;
   }
   async function stop(leadId) { const row = await q.get.get(leadId); if (!row) return false; await q.save.run(row.idx, 'stopped', null, row.sent, row.vars, Date.now(), leadId); return true; }
