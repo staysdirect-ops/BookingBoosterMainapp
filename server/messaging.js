@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { esc } = require('./pages');
+const salesMail = require('./sales-mail');
 
 module.exports = function (db, cfg) {
   const ins = db.prepare('INSERT INTO outbox (workspace_id, channel, recipient, subject, body, html, status, provider, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
@@ -50,9 +51,35 @@ module.exports = function (db, cfg) {
     if (!res.ok || j.ErrorCode) throw Object.assign(new Error(j.Message || 'Postmark error ' + res.status), { status: res.ok ? 422 : res.status });
     return j.MessageID || null;
   }
+  // Outreach to hosts goes from the sales mailboxes (server/sales-mail.js), never through Resend or Postmark.
+  const sales = salesMail(db, cfg);
+  async function sendSales({ to, subject, text, html, from, unsubscribeUrl, meta, at, m, marketing }) {
+    const now = at || Date.now();
+    const sup = await suppressed(to, true);
+    if (sup) {
+      const r = await ins.run(null, 'email', to, subject, text || '', html || null, 'suppressed', 'sales-smtp', JSON.stringify(m), Date.now());
+      await upd.run('suppressed', null, sup === 'complaint' ? 'Not sent: this person marked an earlier email as spam' : 'Not sent: this address bounced before', Number(r.lastInsertRowid));
+      return { ok: true, id: Number(r.lastInsertRowid), suppressed: sup };
+    }
+    const sl = await sales.slot(to, now);
+    if (sl.wait) return { ok: false, deferred: true, error: sl.wait };
+    m.sales = { mailbox: sl.box.user, at: now };
+    const r = await ins.run(null, 'email', to, subject, text || '', html || null, 'sending', 'sales-smtp', JSON.stringify(m), Date.now());
+    const id = Number(r.lastInsertRowid);
+    try {
+      // replies come back to the same mailbox, so no Reply-To
+      const pid = await sales.deliver(sl.box, { to, subject, text, html, from, headers: unsubHeaders(unsubscribeUrl) });
+      await upd.run('sent', String(pid).slice(0, 200), null, id);
+      return { ok: true, id, mailbox: sl.box.user };
+    } catch (e) {
+      // not retried automatically: the caller sees a failure and its own schedule decides what happens next
+      await upd.run('failed', null, String(e.message).slice(0, 300), id);
+      return { ok: false, id, error: e.message, temporary: !e.status || (e.status >= 400 && e.status < 500) };
+    }
+  }
   const unsubHeaders = u => u ? { 'List-Unsubscribe': '<' + u + '>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {};
 
-  async function sendEmail({ workspaceId, to, subject, text, html, from, replyTo, meta, unsubscribeUrl, attachments }) {
+  async function sendEmail({ workspaceId, to, subject, text, html, from, replyTo, meta, unsubscribeUrl, attachments, via, at }) {
     // attachments: [{ filename, content (Buffer or string), type }]
     const att = (attachments || []).map(a => ({ filename: a.filename, type: a.type || 'application/octet-stream', b64: Buffer.from(a.content).toString('base64') }));
     if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return { ok: false, error: 'No valid email address' };
@@ -60,6 +87,7 @@ module.exports = function (db, cfg) {
     const marketing = !!(unsubscribeUrl || (meta && meta.broadcast));
     // what is needed to send it again later (a retry, or a held email released by the team)
     const m = Object.assign({}, meta, att.length ? { attachments: att.map(a => a.filename) } : {}, { send: { from: from || undefined, replyTo: replyTo || undefined, unsub: unsubscribeUrl || undefined } });
+    if (via === 'sales') return att.length ? { ok: false, error: 'Sales emails cannot carry attachments' } : sendSales({ to, subject, text, html, from, unsubscribeUrl, meta, at, m, marketing });
     const sup = await suppressed(to, marketing);
     if (sup) {
       const r = await ins.run(workspaceId || null, 'email', to, subject, text || '', html || null, 'suppressed', provider || 'test-outbox', JSON.stringify(m), Date.now());
@@ -135,5 +163,5 @@ module.exports = function (db, cfg) {
       await upd.run('sent', j.sid || null, null, id); return { ok: true, id };
     } catch (e) { await upd.run('failed', null, String(e.message).slice(0, 300), id); return { ok: false, id, error: e.message }; }
   }
-  return { sendEmail, sendSms, template, outbox: (wid, n) => list.all(wid, n || 50), e164, resend, retryDue, suppressed };
+  return { sendEmail, sales, sendSms, template, outbox: (wid, n) => list.all(wid, n || 50), e164, resend, retryDue, suppressed };
 };

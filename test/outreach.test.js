@@ -5,10 +5,11 @@ const assert = require('node:assert');
 const http = require('node:http');
 const start = require('./harness');
 const OUT = require('../server/outreach-emails');
+const fakeSmtp = require('./smtp-fake');
 
 const DAY = 864e5;
-const mails = [];
-let mock, off, on;
+const resendMails = []; // outreach must never reach Resend
+let mock, off, on, smtpSrv, mails;
 const to = e => mails.filter(m => [].concat(m.to).includes(e));
 const imp = (t, csv, source) => t.call('/admin/leads/import', { body: { csv, source } });
 const enroll = (t, id, at) => t.call('/admin/leads/outreach/enroll', { body: { id, at } });
@@ -37,12 +38,16 @@ test('sequence A is 4 emails for scraped leads, B is 3 for Stays Direct and Cont
 });
 
 test.before(async () => {
-  mock = http.createServer((q, s) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => { try { mails.push(JSON.parse(raw)); } catch (_) {} s.writeHead(200, { 'content-type': 'application/json' }); s.end('{"id":"m_' + mails.length + '"}'); }); }).listen(0);
-  const env = { RESEND_API_KEY: 're_test_fake', EMAIL_API_BASE: 'http://localhost:' + mock.address().port, ADMIN_EMAILS: 'host@example.co.uk', ALLOW_TEST_CLOCK: '1' };
+  mock = http.createServer((q, s) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => { try { resendMails.push(JSON.parse(raw)); } catch (_) {} s.writeHead(200, { 'content-type': 'application/json' }); s.end('{"id":"m_' + resendMails.length + '"}'); }); }).listen(0);
+  smtpSrv = fakeSmtp(); mails = smtpSrv.mails; await new Promise(r => smtpSrv.server.listening ? r() : smtpSrv.server.once('listening', r));
+  const env = { RESEND_API_KEY: 're_test_fake', EMAIL_API_BASE: 'http://localhost:' + mock.address().port, ADMIN_EMAILS: 'host@example.co.uk', ALLOW_TEST_CLOCK: '1',
+    SALES_MAILBOXES: JSON.stringify([{ user: 'jay@getbookingbooster.example', pass: 'p1', name: 'Jay Smith' }, { user: 'jay@trybookingbooster.example', pass: 'p2', name: 'Jay Smith' }]),
+    SALES_SMTP_HOST: '127.0.0.1', SALES_SMTP_PORT: String(smtpSrv.port()), SALES_SMTP_PLAIN: '1', SALES_RAMP_START: '2026-01-01', SALES_GAP_MIN: '0', SALES_ANY_HOUR: '1' };
   off = await start(env); await off.signup();
   on = await start(Object.assign({ OUTREACH_TEST_ON: 'outreach-a,outreach-b,company-test-a,company-test-b', COMPANY_NUMBER: '12345678', COMPANY_ADDRESS: '1 Test Street, Bude EX23 8AA' }, env)); await on.signup();
 });
-test.after(() => { off.stop(); on.stop(); mock.close(); });
+test.after(() => { off.stop(); on.stop(); mock.close(); smtpSrv.close(); });
+test.after(() => assert.equal(resendMails.filter(m => /\/u\/lead\//.test(m.text || '')).length, 0, 'no outreach email ever went through Resend'));
 
 test('while inactive nobody can be enrolled, and a row put there by hand still sends nothing', async () => {
   await imp(off, 'Business name,Town,Email,Contact name\nGull Cottage,Whitby,gull@example.co.uk,Ann Lee\n', 'scraped');

@@ -15603,6 +15603,176 @@ var require_vfs = __commonJS({
   }
 });
 
+// server/smtp.js
+var require_smtp = __commonJS({
+  "server/smtp.js"(exports, module) {
+    var net = __require("node:net");
+    var tls = __require("node:tls");
+    var crypto = __require("crypto");
+    var b64 = (s) => Buffer.from(String(s), "utf8").toString("base64");
+    var hdr = (s) => /^[\x20-\x7e]*$/.test(s) ? s : "=?UTF-8?B?" + b64(s) + "?=";
+    var wrap76 = (s) => s.replace(/.{1,76}/g, "$&\r\n");
+    var addrOf = (s) => {
+      const m = String(s).match(/<([^>]+)>/);
+      return (m ? m[1] : String(s)).trim();
+    };
+    var fromHeader = (s) => {
+      const m = String(s).match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+      return m && m[1] ? hdr(m[1].replace(/^"|"$/g, "")) + " <" + m[2] + ">" : addrOf(s);
+    };
+    function build({ from, to, subject, text, html, replyTo, headers, messageId, date }) {
+      const domain = addrOf(from).split("@")[1] || "localhost";
+      const h = [
+        "From: " + fromHeader(from),
+        "To: " + addrOf(to),
+        "Subject: " + hdr(subject || ""),
+        "Date: " + (date || /* @__PURE__ */ new Date()).toUTCString().replace("GMT", "+0000"),
+        "Message-ID: " + (messageId || "<" + crypto.randomUUID() + "@" + domain + ">"),
+        "MIME-Version: 1.0"
+      ];
+      if (replyTo) h.push("Reply-To: " + addrOf(replyTo));
+      for (const [k, v] of Object.entries(headers || {})) if (v) h.push(k + ": " + v);
+      const part = (type, body) => "Content-Type: " + type + "; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + wrap76(b64(body));
+      if (!html) return h.join("\r\n") + "\r\n" + part("text/plain", text || "");
+      const bnd = "bb_" + crypto.randomBytes(12).toString("hex");
+      return h.join("\r\n") + '\r\nContent-Type: multipart/alternative; boundary="' + bnd + '"\r\n\r\n--' + bnd + "\r\n" + part("text/plain", text || "") + "--" + bnd + "\r\n" + part("text/html", html) + "--" + bnd + "--\r\n";
+    }
+    function send({ host, port, secure, user, pass, timeoutMs }, mail) {
+      return new Promise((resolve, reject) => {
+        const opts = { host, port: port || 465, servername: host };
+        const sock = secure === false ? net.connect(opts) : tls.connect(opts);
+        let buf = "", waiting = null, done = false;
+        const fail = (e) => {
+          if (done) return;
+          done = true;
+          try {
+            sock.destroy();
+          } catch (_) {
+          }
+          reject(e);
+        };
+        sock.setTimeout(timeoutMs || 3e4, () => fail(new Error("SMTP timed out")));
+        sock.on("error", (e) => fail(new Error("SMTP connection failed: " + e.message)));
+        sock.on("close", () => fail(new Error("SMTP connection closed early")));
+        sock.on("data", (d) => {
+          buf += d.toString("utf8");
+          const lines = buf.split("\r\n");
+          const last = lines.length > 1 ? lines[lines.length - 2] : "";
+          if (!/^\d{3}( |$)/.test(last)) return;
+          const reply = buf;
+          buf = "";
+          const w = waiting;
+          waiting = null;
+          if (w) w(reply);
+        });
+        const read = () => new Promise((r) => {
+          waiting = r;
+        });
+        const cmd = async (line, ok) => {
+          const p = read();
+          if (line != null) sock.write(line + "\r\n");
+          const reply = await p, code = +reply.slice(0, 3);
+          if (!ok.includes(code)) throw Object.assign(new Error("SMTP " + reply.trim().split("\r\n").pop()), { status: code });
+          return reply;
+        };
+        (async () => {
+          await cmd(null, [220]);
+          await cmd("EHLO " + (addrOf(mail.from).split("@")[1] || "localhost"), [250]);
+          await cmd("AUTH PLAIN " + b64("\0" + user + "\0" + pass), [235]);
+          await cmd("MAIL FROM:<" + addrOf(mail.from) + ">", [250]);
+          await cmd("RCPT TO:<" + addrOf(mail.to) + ">", [250, 251]);
+          await cmd("DATA", [354]);
+          const reply = await cmd(build(mail) + "\r\n.", [250]);
+          done = true;
+          try {
+            sock.end("QUIT\r\n");
+          } catch (_) {
+          }
+          resolve(reply.trim());
+        })().catch(fail);
+      });
+    }
+    module.exports = { send, build, addrOf };
+  }
+});
+
+// server/sales-mail.js
+var require_sales_mail = __commonJS({
+  "server/sales-mail.js"(exports, module) {
+    var smtp = require_smtp();
+    var UK_BANK_HOLIDAYS = ["2026-12-25", "2026-12-28", "2027-01-01", "2027-03-26", "2027-03-29", "2027-05-03", "2027-05-31", "2027-08-30", "2027-12-27", "2027-12-28"];
+    var ukParts = (t) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", weekday: "short", hourCycle: "h23" }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+      return { day: p.year + "-" + p.month + "-" + p.day, hour: +p.hour, weekday: p.weekday };
+    };
+    var dayNo = (d) => Math.floor(Date.parse(d + "T00:00:00Z") / 864e5);
+    function parseMailboxes(raw) {
+      try {
+        const list = JSON.parse(raw || "[]");
+        return (Array.isArray(list) ? list : []).filter((m) => m && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(m.user || "").trim()) && m.pass).map((m) => ({ user: String(m.user).trim().toLowerCase(), pass: String(m.pass), name: m.name ? String(m.name) : "" }));
+      } catch (_) {
+        return [];
+      }
+    }
+    module.exports = function(db, cfg) {
+      const S = cfg.sales || {};
+      const boxes = S.mailboxes || [];
+      const recent = db.prepare("SELECT meta FROM outbox WHERE provider = 'sales-smtp' AND status IN ('sent', 'sending') ORDER BY id DESC LIMIT 1000");
+      const configured = () => boxes.length > 0;
+      const pick = (to) => {
+        let h = 0;
+        for (const c of String(to).toLowerCase()) h = h * 31 + c.charCodeAt(0) >>> 0;
+        return boxes[h % boxes.length];
+      };
+      function capFor(now) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(S.rampStart || "")) return 0;
+        const d = dayNo(ukParts(now).day) - dayNo(S.rampStart);
+        if (d < 0) return 0;
+        const max = S.dailyMax || 30;
+        return Math.min(max, d < 7 ? 10 : d < 14 ? 20 : max);
+      }
+      function openNow(now) {
+        if (S.anyHour) return true;
+        const u = ukParts(now);
+        return u.weekday !== "Sat" && u.weekday !== "Sun" && u.hour >= 8 && u.hour < 18 && !UK_BANK_HOLIDAYS.includes(u.day);
+      }
+      async function usage(box, now) {
+        const today = ukParts(now).day;
+        let n = 0, last = 0;
+        for (const r of await recent.all()) {
+          let m = {};
+          try {
+            m = JSON.parse(r.meta || "{}") || {};
+          } catch (_) {
+          }
+          if (!m.sales || m.sales.mailbox !== box.user) continue;
+          if (ukParts(m.sales.at).day === today) n++;
+          if (m.sales.at > last) last = m.sales.at;
+        }
+        return { n, last };
+      }
+      async function slot(to, now) {
+        if (!configured()) return { wait: "Sales mailboxes are not set up" };
+        if (!openNow(now)) return { wait: "Outside sending hours (UK weekdays, 8am to 6pm)" };
+        const box = pick(to), cap = capFor(now);
+        if (!cap) return { wait: "Sales sending has not started (SALES_RAMP_START)", box };
+        const u = await usage(box, now);
+        if (u.n >= cap) return { wait: "Daily limit reached for " + box.user + " (" + cap + ")", box };
+        const gap = (S.gapMin == null ? 3 : S.gapMin) * 6e4;
+        if (u.last && gap && now >= u.last && now - u.last < gap) return { wait: "Spacing sends from " + box.user, box };
+        return { box };
+      }
+      async function deliver(box, m) {
+        const from = m.from && smtp.addrOf(m.from) === box.user ? m.from : box.name ? box.name + " <" + box.user + ">" : box.user;
+        return smtp.send({ host: S.host, port: S.port, secure: S.secure, user: box.user, pass: box.pass, timeoutMs: S.timeoutMs }, Object.assign({}, m, { from }));
+      }
+      return { configured, pick, capFor, openNow, usage, slot, deliver, mailboxes: () => boxes.map((b) => b.user) };
+    };
+    module.exports.parseMailboxes = parseMailboxes;
+    module.exports.UK_BANK_HOLIDAYS = UK_BANK_HOLIDAYS;
+  }
+});
+
 // server/config.js
 var require_config = __commonJS({
   "server/config.js"(exports, module) {
@@ -15702,6 +15872,17 @@ var require_config = __commonJS({
       // shared secret ManyChat sends as X-BB-Key (docs/manychat/README.md)
       leads: { from: E.LEADS_FROM || "", signoff: E.LEADS_SIGNOFF || "The Bookingbooster team" },
       company: { name: E.COMPANY_NAME || "Bookingbooster Ltd", address: E.COMPANY_ADDRESS || "Registered address to be confirmed", number: E.COMPANY_NUMBER || "", vat: E.VAT_NUMBER || "", support: E.SUPPORT_EMAIL || "help@booking-booster.co.uk" },
+      // Sales mailboxes for outreach to hosts (server/sales-mail.js). Never Resend. Off until SALES_MAILBOXES is set.
+      sales: {
+        mailboxes: require_sales_mail().parseMailboxes(E.SALES_MAILBOXES),
+        host: (E.SALES_SMTP_HOST || "smtp.stackmail.com").trim(),
+        port: +(E.SALES_SMTP_PORT || 465),
+        secure: E.SALES_SMTP_PLAIN === "1" && E.ALLOW_TEST_CLOCK === "1" ? false : true,
+        rampStart: (E.SALES_RAMP_START || "").trim(),
+        dailyMax: Math.min(50, Math.max(1, +(E.SALES_DAILY_MAX || 30))),
+        gapMin: E.SALES_GAP_MIN != null && E.SALES_GAP_MIN !== "" ? Math.max(0, +E.SALES_GAP_MIN) : 3,
+        anyHour: E.SALES_ANY_HOUR === "1" && E.ALLOW_TEST_CLOCK === "1"
+      },
       email: { apiBase: E.EMAIL_API_BASE, provider: E.RESEND_API_KEY ? "resend" : E.POSTMARK_TOKEN ? "postmark" : null, resendKey: E.RESEND_API_KEY, postmarkToken: E.POSTMARK_TOKEN, from: E.EMAIL_FROM || "Bookingbooster <hello@booking-booster.co.uk>", guestFromDomain: E.GUEST_EMAIL_DOMAIN || "mail.booking-booster.co.uk" },
       // The team's power dialler (/admin/dialler). Calls go through Twilio only when DIALLER_CALLER_ID (a UK number on the
       // Twilio account) is set too; otherwise agents call from their own phones and log the calls.
@@ -17541,6 +17722,7 @@ var require_messaging = __commonJS({
     var fs = require_vfs();
     var path = __require("path");
     var { esc } = require_pages();
+    var salesMail = require_sales_mail();
     module.exports = function(db, cfg) {
       const ins = db.prepare("INSERT INTO outbox (workspace_id, channel, recipient, subject, body, html, status, provider, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       const upd = db.prepare("UPDATE outbox SET status = ?, provider_id = ?, error = ? WHERE id = ?");
@@ -17589,13 +17771,37 @@ var require_messaging = __commonJS({
         if (!res.ok || j.ErrorCode) throw Object.assign(new Error(j.Message || "Postmark error " + res.status), { status: res.ok ? 422 : res.status });
         return j.MessageID || null;
       }
+      const sales = salesMail(db, cfg);
+      async function sendSales({ to, subject, text, html, from, unsubscribeUrl, meta, at, m, marketing }) {
+        const now = at || Date.now();
+        const sup = await suppressed(to, true);
+        if (sup) {
+          const r2 = await ins.run(null, "email", to, subject, text || "", html || null, "suppressed", "sales-smtp", JSON.stringify(m), Date.now());
+          await upd.run("suppressed", null, sup === "complaint" ? "Not sent: this person marked an earlier email as spam" : "Not sent: this address bounced before", Number(r2.lastInsertRowid));
+          return { ok: true, id: Number(r2.lastInsertRowid), suppressed: sup };
+        }
+        const sl = await sales.slot(to, now);
+        if (sl.wait) return { ok: false, deferred: true, error: sl.wait };
+        m.sales = { mailbox: sl.box.user, at: now };
+        const r = await ins.run(null, "email", to, subject, text || "", html || null, "sending", "sales-smtp", JSON.stringify(m), Date.now());
+        const id = Number(r.lastInsertRowid);
+        try {
+          const pid = await sales.deliver(sl.box, { to, subject, text, html, from, headers: unsubHeaders(unsubscribeUrl) });
+          await upd.run("sent", String(pid).slice(0, 200), null, id);
+          return { ok: true, id, mailbox: sl.box.user };
+        } catch (e) {
+          await upd.run("failed", null, String(e.message).slice(0, 300), id);
+          return { ok: false, id, error: e.message, temporary: !e.status || e.status >= 400 && e.status < 500 };
+        }
+      }
       const unsubHeaders = (u) => u ? { "List-Unsubscribe": "<" + u + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {};
-      async function sendEmail({ workspaceId, to, subject, text, html, from, replyTo, meta, unsubscribeUrl, attachments }) {
+      async function sendEmail({ workspaceId, to, subject, text, html, from, replyTo, meta, unsubscribeUrl, attachments, via, at }) {
         const att = (attachments || []).map((a) => ({ filename: a.filename, type: a.type || "application/octet-stream", b64: Buffer.from(a.content).toString("base64") }));
         if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return { ok: false, error: "No valid email address" };
         const provider = cfg.email.provider;
         const marketing = !!(unsubscribeUrl || meta && meta.broadcast);
         const m = Object.assign({}, meta, att.length ? { attachments: att.map((a) => a.filename) } : {}, { send: { from: from || void 0, replyTo: replyTo || void 0, unsub: unsubscribeUrl || void 0 } });
+        if (via === "sales") return att.length ? { ok: false, error: "Sales emails cannot carry attachments" } : sendSales({ to, subject, text, html, from, unsubscribeUrl, meta, at, m, marketing });
         const sup = await suppressed(to, marketing);
         if (sup) {
           const r2 = await ins.run(workspaceId || null, "email", to, subject, text || "", html || null, "suppressed", provider || "test-outbox", JSON.stringify(m), Date.now());
@@ -17706,7 +17912,7 @@ var require_messaging = __commonJS({
           return { ok: false, id, error: e.message };
         }
       }
-      return { sendEmail, sendSms, template, outbox: (wid, n) => list.all(wid, n || 50), e164, resend, retryDue, suppressed };
+      return { sendEmail, sales, sendSms, template, outbox: (wid, n) => list.all(wid, n || 50), e164, resend, retryDue, suppressed };
     };
   }
 });
@@ -19404,6 +19610,7 @@ var require_outreach_emails = __commonJS({
       "outreach-a": {
         name: "Outreach A: scraped UK hosts",
         active: false,
+        via: "sales",
         sources: ["scraped"],
         steps: [
           { key: "A1", day: 1, subject: "{property_name}: bookings without the commission", body: `Hi {first_name},
@@ -19458,6 +19665,7 @@ Either way, I wish you a full calendar.
       "outreach-b": {
         name: "Outreach B: Stays Direct and Contractor Stop hosts",
         active: false,
+        via: "sales",
         sources: ["stays-direct", "contractor-stop"],
         steps: [
           { key: "B1", day: 1, subject: "A booking site of your own, {first_name}", body: `Hi {first_name},
@@ -19499,6 +19707,7 @@ If you want it, start here: {link}. If you have a question first, just reply to 
       "company-test-a": {
         name: "Company test A: hosts without online booking",
         active: false,
+        via: "sales",
         sources: [],
         leads: [51, 309, 144, 121, 440, 462, 451, 263, 437, 755, 69],
         startAt: Date.UTC(2026, 11, 14, 8, 0),
@@ -19521,6 +19730,7 @@ You're getting this because {property_name} lists this address publicly for busi
       "company-test-b": {
         name: "Company test B: hosts with a booking system",
         active: false,
+        via: "sales",
         sources: [],
         leads: [202, 226, 120, 718, 154, 264],
         startAt: Date.UTC(2026, 11, 14, 9, 30),
@@ -19729,8 +19939,8 @@ var require_leads = __commonJS({
             await q.save.run(row.idx, "waiting", null, row.sent, JSON.stringify(Object.assign(vars, { missing: ["company details"] })), now, row.lead_id);
             return [];
           }
-          if (!cfg.email.provider && !cfg.testClock) {
-            await q.save.run(row.idx, "waiting", null, row.sent, JSON.stringify(Object.assign(vars, { missing: ["email provider"] })), now, row.lead_id);
+          if (!(S.via === "sales" ? msg.sales.configured() : cfg.email.provider || cfg.testClock)) {
+            await q.save.run(row.idx, "waiting", null, row.sent, JSON.stringify(Object.assign(vars, { missing: [S.via === "sales" ? "sales mailboxes" : "email provider"] })), now, row.lead_id);
             return [];
           }
           v.sender_name = v.sender_name || "The Booking Booster team";
@@ -19756,10 +19966,12 @@ var require_leads = __commonJS({
             from: cfg.leads.from || void 0,
             replyTo: cfg.company.support,
             unsubscribeUrl: r.unsub,
-            meta: { lead: row.lead_id, seq: row.seq, step: step.key, broadcast: true }
+            meta: { lead: row.lead_id, seq: row.seq, step: step.key, broadcast: true },
+            via: S.via,
+            at: now
           });
           if (!res.ok && !res.test) {
-            nextAt = now + 30 * 6e4;
+            nextAt = now + (res.deferred ? 5 : 30) * 6e4;
             break;
           }
           sent[step.key] = now;
