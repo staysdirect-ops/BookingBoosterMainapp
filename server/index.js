@@ -78,6 +78,7 @@ const campaigns = require('./campaigns')({ db, cfg, msg, auth, leads, hostMail, 
 const campaignsAdmin = require('./campaigns-admin');
 const flowsAdmin = require('./flows-admin');
 const outreachAdmin = require('./outreach-admin');
+const contactsAdmin = require('./contacts-admin');
 const adminUi = require('./admin-shell');
 const social = require('./social')({ db });
 const adminContent = require('./admin-content');
@@ -998,6 +999,7 @@ async function route(req, res) {
     return notFound(res);
   }
   if (p === '/admin/sites' || p.startsWith('/admin/sites/')) { if (!await isAdmin(req)) return notFound(res); if (await sitesAdmin(req).route(req, res, p, m, u) === false) return notFound(res); return; }
+  if (p === '/admin/contacts' || p.startsWith('/admin/contacts/')) { if (!await isAdmin(req)) return notFound(res); if (await contactsAdmin({ db, E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/outreach' || p.startsWith('/admin/outreach/')) { if (!await isAdmin(req)) return notFound(res); if (await outreachAdmin({ db, E, ui: adminUi, email: async () => ((await me(req)) || {}).email, send, redirect, formBody })(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/inbox' || p.startsWith('/admin/inbox/') || p === '/admin/mail' || p.startsWith('/admin/mail/')) { if (!await isAdmin(req)) return notFound(res); if (await inbox().route(req, res, p, m, u) === false) return notFound(res); return; }
   if (p === '/admin/manychat') { if (!await isAdmin(req)) return notFound(res); return await manychatAdmin(req, res, m, u); }
@@ -1305,7 +1307,7 @@ async function adminPage(req, res, note, section, err) {
     let x = {}; try { x = JSON.parse(l.data || '{}'); } catch (_) {}
     const f = info.get(l.id);
     const prog = f ? '<b>' + E(f.name) + '</b><div style="margin:4px 0">' + A.pill(statusPill[f.status] || 'muted', status[f.status] || f.status) + '</div><small>' + f.sent.length + ' of ' + f.total + ' sent' + (f.status === 'active' && f.next_at ? ' · next ' + d(f.next_at) : '') + (f.status === 'waiting' && f.next ? ' · next: ' + E(f.next) : '') + '</small>' : '<small>No emails</small>';
-    return '<tr><td class="num" style="white-space:nowrap">' + d(l.created_at) + '</td><td>' + A.pill('muted', l.kind) + (l.source && l.source !== 'website' ? '<small>' + E(l.source) + '</small>' : '') + '</td><td><b>' + E(l.email || l.phone || '') + '</b><small>' + E(l.name || '') + (l.email && l.phone ? ' · ' + E(l.phone) : '') + (l.consent_at ? ' · consent ' + E(l.consent_at) : '') + '</small></td><td class="wrap">' + E(Object.entries(x).filter(([k]) => !['referrer'].includes(k)).map(([k, v]) => k + ': ' + v).join(' · ')) + '</td><td>' + prog + '</td><td style="min-width:240px">' + leadActions(l) + '</td></tr>';
+    return '<tr><td class="num" style="white-space:nowrap">' + d(l.created_at) + '</td><td>' + A.pill('muted', l.kind) + (l.source && l.source !== 'website' ? '<small>' + E(contactsAdmin.sourceLabel(l.source)) + '</small>' : '') + '</td><td><b>' + E(l.email || l.phone || '') + '</b><small>' + E(l.name || '') + (l.email && l.phone ? ' · ' + E(l.phone) : '') + (l.consent_at ? ' · consent ' + E(l.consent_at) : '') + '</small></td><td class="wrap">' + E(Object.entries(x).filter(([k]) => !['referrer'].includes(k)).map(([k, v]) => k + ': ' + v).join(' · ')) + '</td><td>' + prog + '</td><td style="min-width:240px">' + leadActions(l) + '</td></tr>';
   };
   const LEAD_HEADS = ['When', 'Form', 'Who', 'Answers', 'Emails', ''];
   const hostRow = a => {
@@ -1329,7 +1331,7 @@ async function adminPage(req, res, note, section, err) {
     '<label>CSV file<input type="file" name="file" accept=".csv,text/csv" required></label>' +
     '<label>Source<select name="source" required><option value="">Choose…</option>' + leadImport.SOURCES.map(x => '<option value="' + x + '">' + x + '</option>').join('') + '</select></label>' +
     '<label class="row"><input type="checkbox" name="dry_run" value="1" checked> Check only, do not save</label><div class="row"><button class="btn primary sm">Import</button></div></form>');
-  if (section === 'leads') return shell({ title: 'Leads', active: 'leads', sub: leadRows.length + ' leads from the website forms and imports. Website leads get their follow-up emails by themselves; imported leads get none; anything marked “Waiting for you” needs a person. Imported hosts to phone are worked through on the <a href="/admin/outreach">Outreach</a> page.',
+  if (section === 'leads') return shell({ title: 'Leads', active: 'contacts', actions: '<a class="btn sm" href="/admin/contacts">' + A.icon('users') + 'All contacts</a>', sub: leadRows.length + ' leads from the website forms and imports. Website leads get their follow-up emails by themselves; imported leads get none; anything marked “Waiting for you” needs a person. Imported hosts to phone are worked through on the <a href="/admin/outreach">Outreach</a> page.',
     body: '<details class="adm-x" style="margin-bottom:16px"><summary>' + A.icon('plus') + 'Import leads from a CSV</summary>' + importCard + '</details><section class="a-card a-flush">' + A.table(LEAD_HEADS, leadRows.map(leadRow), 'No leads yet. They arrive here from the forms on the website.') + '</section>' });
   if (section === 'hosts') return shell({ title: 'Host accounts', active: 'hosts', sub: accts.length + ' host accounts · AI credit: each plan includes ' + credits.money(cfg.credits.monthly) + ' a month' + (cfg.credits.markup !== 1 ? ', usage charged at ' + cfg.credits.markup + '× cost' : ', usage charged at cost') + '.',
     body: '<div class="adm-kpis">' + A.kpi('Host accounts', accts.length) + A.kpi('Paying', payingN, '', compN ? compN + ' more on a free plan' : '') + A.kpi('Not paid yet', accts.filter(a => !a.billing_status || a.billing_status === 'trial').length) + A.kpi('AI used, 30 days', credits.money(aiTotal), '', 'by all hosts', true) + '</div>' +
