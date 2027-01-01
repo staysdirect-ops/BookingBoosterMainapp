@@ -73,6 +73,7 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
   // A lead imported with outreach_hold set (a list whose consent is not yet confirmed) is never enrolled or offered for calls.
   const held = lead => { try { return !!(JSON.parse(lead.data || '{}') || {}).outreach_hold; } catch (_) { return false; } };
   const OUT_DEFAULTS = { link: '', sender_name: '', company_footer: '' };
+  const BUSINESS_NAME = /\b(ltd|limited|llp|plc|propert(y|ies)|accommodations?|stays|estates?|group|apartments|hosts|lets|lettings?|homes|management|services|capital|investments?|living|retreats|rooms|partners)\b/i;
   // A listed one-off series (company-test-a/b): enrols exactly its lead ids, spaced from startAt. Returns how many were added.
   async function outEnrollListed(now) {
     now = now || Date.now(); let n = 0;
@@ -98,9 +99,13 @@ module.exports = function ({ db, cfg, msg, auth, log }) {
   function outVars(lead, st) {
     let d = {}; try { d = JSON.parse(lead.data || '{}'); } catch (_) {}
     const key = re => { const k = Object.keys(d).find(x => re.test(x)); return k ? String(d[k]).trim() : ''; };
-    const property = key(/(business|property).*name|^property$|^business$/i) || String(lead.name || '').trim();
-    const person = String(lead.name || '').trim();
-    return { first_name: person && person !== property ? person.split(/\s+/)[0] : '', property_name: property, town: key(/^(town|city)$/i),
+    const named = key(/(business|property).*name|^property$|^business$/i), person = String(lead.name || '').trim(), property = named || person;
+    // Host lists (Stays Direct, Contractor Stop) carry the host's own name and no property name. Use their first name,
+    // unless the name is a business ("Kinara Properties", "Northsnow Ltd"), which gets "Hello" instead of "Hi Kinara".
+    const hostList = !!OUT.BRANDS[lead.source] && !named, business = BUSINESS_NAME.test(person);
+    const fn = person && !business && (hostList || person !== property) ? person.split(/\s+/)[0] : '';
+    const first_name = fn ? fn.charAt(0).toUpperCase() + fn.slice(1) : '';
+    return { first_name, greeting: first_name ? 'Hi ' + first_name : (hostList && person ? 'Hello' : ''), property_name: property, town: key(/^(town|city)$/i),
       brand: OUT.BRANDS[lead.source] || '', link: st.link, sender_name: st.sender_name, company_footer: st.company_footer };
   }
   // One outreach email. With no lead (the team's template gallery) the merge fields stay in curly brackets.
