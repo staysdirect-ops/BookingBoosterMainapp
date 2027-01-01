@@ -14,7 +14,7 @@ const msg = (body, key) => fetch(t.base + '/webhooks/manychat/message', { method
 const contact = (text, extra) => Object.assign({ id: '987654321', name: 'Jo Coast', first_name: 'Jo', ig_id: 555, ig_username: 'jocoast', last_input_text: text, custom_fields: {} }, extra || {});
 
 test.before(async () => {
-  mock = http.createServer((q, s) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => { sent.push({ path: q.url, auth: q.headers.authorization, body: JSON.parse(raw || '{}') }); s.writeHead(200, { 'content-type': 'application/json' }); s.end('{"status":"success"}'); }); }).listen(0);
+  mock = http.createServer((q, s) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => { sent.push({ path: q.url, method: q.method, auth: q.headers.authorization, body: JSON.parse(raw || '{}') }); if (/9999999:/.test(q.headers.authorization || '')) { s.writeHead(401, { 'content-type': 'application/json' }); return s.end('{"status":"error","message":"Wrong token"}'); } s.writeHead(200, { 'content-type': 'application/json' }); s.end('{"status":"success"}'); }); }).listen(0);
   t = await start({ MANYCHAT_SECRET: KEY, MANYCHAT_API_BASE: 'http://localhost:' + mock.address().port });
   await t.signup(); await t.sql('DELETE FROM leads');
   await t.sql("INSERT INTO kv (k, v) VALUES ('config:admins', 'host@example.co.uk') ON CONFLICT (k) DO UPDATE SET v = excluded.v");
@@ -55,7 +55,12 @@ test('replies from the inbox go back through ManyChat once the API key is saved'
   let th = await t.call('/admin/inbox?c=' + id);
   assert.match(th.body, /Add the ManyChat API key to reply from here/);
   assert.equal((await form('/admin/manychat', { api_key: 'not a key' })).headers.get('location'), '/admin/manychat?api=bad');
-  assert.equal((await form('/admin/manychat', { api_key: '1234567:abcdef0123456789abcdef0123456789' })).headers.get('location'), '/admin/manychat?api=1');
+  assert.equal((await form('/admin/manychat', { api_key: '9999999:abcdef0123456789abcdef0123456789' })).headers.get('location'), '/admin/manychat?api=refused', 'a key ManyChat refuses is not kept');
+  assert.equal((await t.sql("SELECT count(*)::int AS n FROM kv WHERE k = 'config:manychat_api_key'"))[0].n, 0);
+  assert.equal((await form('/admin/manychat', { api_key: '1234567:abcdef0123456789abcdef0123456789' })).headers.get('location'), '/admin/manychat?api=pushed');
+  const push = sent.find(s => s.path === '/fb/page/setBotFieldByName' && /1234567:/.test(s.auth));
+  assert.ok(push, 'the site key is put into ManyChat'); assert.deepEqual(push.body, { field_name: 'bb_webhook_key', field_value: KEY });
+  assert.ok(sent.some(s => s.path === '/fb/page/getInfo' && s.method === 'GET'));
   th = await t.call('/admin/inbox?c=' + id);
   assert.match(th.body, /Write your Instagram reply to Jo/);
   const r = await form('/admin/inbox/c/' + id + '/reply', { text: 'Hi {{first_name}}, yes we do. Want a quick call?', via: 'instagram', act: 'send', back: '/admin/inbox?c=' + id });
