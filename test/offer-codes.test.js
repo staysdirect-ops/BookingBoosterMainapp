@@ -78,3 +78,14 @@ test('once the code is used, the host goes to the full-price pay page, never to 
   const page = (await t.call('/app/pay?msg=code-ended')).body;
   assert.match(page, /discount code has expired or been used/); assert.match(page, /£197 for your first month/);
 });
+
+test('JAMES25: 25% off Growth for 12 months is £147.75 a month, one use, new customers, until the end of 16 January 2027 UK time', () => {
+  const d = offerCodes.find('james25', Date.parse('2027-01-02T12:00:00Z'));
+  assert.ok(d);
+  assert.equal(d.code, 'JAMES25');
+  assert.equal(offerCodes.monthly(d), 147.75);
+  assert.equal(d.uses, 1);
+  assert.equal(d.newOnly, true);
+  assert.ok(offerCodes.find('JAMES25', Date.parse('2027-01-16T23:59:00Z')));
+  assert.equal(offerCodes.find('JAMES25', Date.parse('2027-01-17T00:00:01Z')), null, 'expired the next day');
+});
