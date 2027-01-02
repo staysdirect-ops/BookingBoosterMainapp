@@ -18211,7 +18211,9 @@ var require_offer_codes = __commonJS({
     var PRICE = 197;
     var CODES = {
       // Win-back offer for one host who chose Growth monthly and stopped before paying (1 January 2027).
-      EMMA25: { percent: 25, months: 12, uses: 1, newOnly: true, until: "2027-01-15", plan: "Growth" }
+      EMMA25: { percent: 25, months: 12, uses: 1, newOnly: true, until: "2027-01-15", plan: "Growth" },
+      // Same offer for James, a host the owner is already talking to (2 January 2027).
+      JAMES25: { percent: 25, months: 12, uses: 1, newOnly: true, until: "2027-01-16", plan: "Growth" }
     };
     try {
       Object.assign(CODES, JSON.parse(process.env.OFFER_CODES || "{}"));
